@@ -360,7 +360,7 @@ func (s *Server) internalSync(ctx context.Context, in *InternalSyncInput) (*Inte
 	if !tokenOK(in.Token, s.cfg.InternalSyncToken) {
 		return nil, huma.Error401Unauthorized("unauthorized")
 	}
-	if s.q == nil || s.data == nil {
+	if s.q == nil || (s.cfg.DevMode && s.data == nil) {
 		return nil, huma.Error503ServiceUnavailable("sync unavailable")
 	}
 
@@ -369,7 +369,11 @@ func (s *Server) internalSync(ctx context.Context, in *InternalSyncInput) (*Inte
 		return nil, huma.Error500InternalServerError("sync start failed")
 	}
 
-	records, fetchErr := s.data.Fetch(ctx)
+	var records []ports.ExternalRecord
+	var fetchErr error
+	if s.cfg.DevMode {
+		records, fetchErr = s.data.Fetch(ctx)
+	}
 	status := "ok"
 	var errText sql.NullString
 	if fetchErr != nil {
