@@ -21,6 +21,20 @@ export type Cookie = {
   Value: string;
 };
 
+export type DevLoginInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  subject: string;
+};
+
+export type DevUserBody = {
+  displayName: string;
+  email: string;
+  subject: string;
+};
+
 export type ErrorDetail = {
   /**
    * Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
@@ -92,6 +106,14 @@ export type InternalSyncOutputBody = {
   status: string;
 };
 
+export type LoginProvidersOutputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  providers: Array<string> | null;
+};
+
 export type UserBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -100,6 +122,11 @@ export type UserBody = {
   displayName: string;
   email: string;
   id: number;
+  providers: Array<string> | null;
+};
+
+export type DevLoginInputBodyWritable = {
+  subject: string;
 };
 
 export type ErrorModelWritable = {
@@ -146,14 +173,127 @@ export type InternalSyncOutputBodyWritable = {
   status: string;
 };
 
+export type LoginProvidersOutputBodyWritable = {
+  providers: Array<string> | null;
+};
+
 export type UserBodyWritable = {
   displayName: string;
   email: string;
   id: number;
+  providers: Array<string> | null;
 };
 
-export type DevLoginData = {
+export type LogoutData = {
   body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/auth/logout';
+};
+
+export type LogoutErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type LogoutError = LogoutErrors[keyof LogoutErrors];
+
+export type LogoutResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
+
+export type ListLoginProvidersData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/auth/providers';
+};
+
+export type ListLoginProvidersErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListLoginProvidersError = ListLoginProvidersErrors[keyof ListLoginProvidersErrors];
+
+export type ListLoginProvidersResponses = {
+  /**
+   * OK
+   */
+  200: LoginProvidersOutputBody;
+};
+
+export type ListLoginProvidersResponse = ListLoginProvidersResponses[keyof ListLoginProvidersResponses];
+
+export type AuthCallbackData = {
+  body?: never;
+  path: {
+    provider: string;
+  };
+  query?: {
+    code?: string;
+    state?: string;
+    error?: string;
+  };
+  url: '/api/auth/{provider}/callback';
+};
+
+export type AuthCallbackErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AuthCallbackError = AuthCallbackErrors[keyof AuthCallbackErrors];
+
+export type AuthCallbackResponses = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AuthCallbackResponse = AuthCallbackResponses[keyof AuthCallbackResponses];
+
+export type AuthStartData = {
+  body?: never;
+  path: {
+    provider: string;
+  };
+  query?: never;
+  url: '/api/auth/{provider}/start';
+};
+
+export type AuthStartErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AuthStartError = AuthStartErrors[keyof AuthStartErrors];
+
+export type AuthStartResponses = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AuthStartResponse = AuthStartResponses[keyof AuthStartResponses];
+
+export type DevLoginData = {
+  body: DevLoginInputBodyWritable;
   path?: never;
   query?: never;
   url: '/api/dev/login';
@@ -176,6 +316,31 @@ export type DevLoginResponses = {
 };
 
 export type DevLoginResponse = DevLoginResponses[keyof DevLoginResponses];
+
+export type ListDevUsersData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/dev/users';
+};
+
+export type ListDevUsersErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListDevUsersError = ListDevUsersErrors[keyof ListDevUsersErrors];
+
+export type ListDevUsersResponses = {
+  /**
+   * OK
+   */
+  200: Array<DevUserBody> | null;
+};
+
+export type ListDevUsersResponse = ListDevUsersResponses[keyof ListDevUsersResponses];
 
 export type GetHealthData = {
   body?: never;

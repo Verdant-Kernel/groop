@@ -1,31 +1,38 @@
 import { useCallback, useEffect, useState } from "react";
 import "./api/client";
-import { devLogin, getHealth, getMe } from "./api/gen/sdk.gen";
-import type { UserBody } from "./api/gen/types.gen";
+import "./App.css";
+import { devLogin, getMe, listDevUsers, listLoginProviders, logout } from "./api/gen/sdk.gen";
+import type { DevUserBody, UserBody } from "./api/gen/types.gen";
 
-type HealthState = { status: string; db: string } | null;
+type View = "session-finder" | "games" | "upcoming" | "discover" | "needs-info" | "settings";
+
+const NAV: { id: View; label: string; testId: string }[] = [
+  { id: "session-finder", label: "Session Finder", testId: "nav-session-finder" },
+  { id: "games", label: "Games", testId: "nav-games" },
+  { id: "upcoming", label: "Upcoming & Early Access", testId: "nav-upcoming" },
+  { id: "discover", label: "Discover", testId: "nav-discover" },
+  { id: "needs-info", label: "Needs Info", testId: "nav-needs-info" },
+  { id: "settings", label: "Settings", testId: "nav-settings" },
+];
 
 export function App() {
-  const [health, setHealth] = useState<HealthState>(null);
   const [user, setUser] = useState<UserBody | null>(null);
+  const [devUsers, setDevUsers] = useState<DevUserBody[]>([]);
+  const [providers, setProviders] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<View>("session-finder");
+  const [navOpen, setNavOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setError(null);
-    const healthResult = await getHealth();
-    if (healthResult.data) {
-      setHealth({ status: healthResult.data.status, db: healthResult.data.db });
-    } else {
-      setError("Health check failed");
-    }
-
     const meResult = await getMe();
-    if (meResult.data) {
-      setUser(meResult.data);
-    } else {
-      setUser(null);
-    }
+    setUser(meResult.data ?? null);
+
+    const usersResult = await listDevUsers();
+    setDevUsers(usersResult.data ?? []);
+    const providersResult = await listLoginProviders();
+    setProviders(providersResult.data?.providers ?? []);
     setReady(true);
   }, []);
 
@@ -33,32 +40,169 @@ export function App() {
     void refresh();
   }, [refresh]);
 
-  async function onDevLogin() {
+  async function signInDev(subject: string) {
     setError(null);
-    const result = await devLogin();
+    const result = await devLogin({ body: { subject } });
     if (!result.data) {
-      setError("Dev login failed");
+      setError("Development sign-in failed");
       return;
     }
     setUser(result.data);
+    setView("session-finder");
+    setNavOpen(false);
   }
 
+  async function signOut() {
+    setError(null);
+    const result = await logout();
+    if (result.error) {
+      setError("Sign out failed");
+      return;
+    }
+    setUser(null);
+    setNavOpen(false);
+  }
+
+  if (!ready) {
+    return (
+      <main className="boot" data-testid="app-loading">
+        Loading…
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="sign-in" data-testid="sign-in-screen">
+        <div className="sign-in-card">
+          <p className="brand">Groop</p>
+          <h1>Sign in</h1>
+          <p className="lede">Find games your group can play together.</p>
+          {error ? (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          ) : null}
+          {providers.includes("google") ? (
+            <a className="btn primary" href="/api/auth/google/start" data-testid="sign-in-google">
+              Continue with Google
+            </a>
+          ) : null}
+          {devUsers.length > 0 ? (
+            <div className="dev-switcher" data-testid="dev-switcher">
+              <p>Development Users</p>
+              <div className="dev-list">
+                {devUsers.map((persona) => (
+                  <button
+                    key={persona.subject}
+                    type="button"
+                    className="btn"
+                    data-testid={`dev-user-${persona.subject}`}
+                    onClick={() => void signInDev(persona.subject)}
+                  >
+                    {persona.displayName}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </main>
+    );
+  }
+
+  const current = NAV.find((item) => item.id === view) ?? NAV[0];
+
   return (
-    <main>
-      <h1>Groop</h1>
-      <p>Health: {health ? `${health.status} (db ${health.db})` : "checking…"}</p>
-      {error ? <p role="alert">{error}</p> : null}
-      {!ready ? <p>Loading session…</p> : null}
-      {ready && user ? (
-        <p>
-          Signed in as {user.displayName} ({user.email})
-        </p>
-      ) : null}
-      {ready && !user ? (
-        <button type="button" onClick={() => void onDevLogin()}>
-          Dev Login
+    <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
+      <header className="topbar">
+        <button
+          type="button"
+          className="btn nav-toggle"
+          data-testid="nav-toggle"
+          aria-expanded={navOpen}
+          onClick={() => setNavOpen((open) => !open)}
+        >
+          Menu
         </button>
-      ) : null}
-    </main>
+        <span className="brand">Groop</span>
+      </header>
+      <aside className="sidebar" data-testid="sidebar">
+        <div className="sidebar-brand">Groop</div>
+        <p className="group-placeholder" data-testid="group-switcher">
+          No Group yet
+        </p>
+        <nav aria-label="Primary">
+          {NAV.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.id === view ? "nav-item active" : "nav-item"}
+              data-testid={item.testId}
+              aria-current={item.id === view ? "page" : undefined}
+              onClick={() => {
+                setView(item.id);
+                setNavOpen(false);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <footer className="user-footer" data-testid="user-footer">
+          <div>
+            <strong>{user.displayName}</strong>
+            <span>{user.email}</span>
+          </div>
+          {devUsers.length > 0 ? (
+            <div className="dev-switcher compact" data-testid="sidebar-dev-switcher">
+              {devUsers.map((persona) => (
+                <button
+                  key={persona.subject}
+                  type="button"
+                  className="chip"
+                  data-testid={`sidebar-dev-user-${persona.subject}`}
+                  onClick={() => void signInDev(persona.subject)}
+                >
+                  {persona.displayName}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className="btn"
+            data-testid="sign-out"
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
+        </footer>
+      </aside>
+      <main className="stage">
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : null}
+        {view === "settings" ? (
+          <section className="card" data-testid="profile-settings">
+            <h1>Profile Settings</h1>
+            <p>
+              Email: <span data-testid="profile-email">{user.email}</span>
+            </p>
+            <p>
+              Linked login providers:{" "}
+              <span data-testid="profile-providers">{(user.providers ?? []).join(", ")}</span>
+            </p>
+          </section>
+        ) : (
+          <section className="card" data-testid={`view-${view}`}>
+            <h1>{current.label}</h1>
+            <p>This view is a placeholder until later tickets land.</p>
+          </section>
+        )}
+      </main>
+    </div>
   );
 }

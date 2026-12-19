@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DevLoginData, DevLoginErrors, DevLoginResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses } from './types.gen';
+import type { AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthStartData, AuthStartErrors, AuthStartResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
   /**
@@ -19,9 +19,41 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
+ * Sign out
+ */
+export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, LogoutErrors, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, LogoutErrors, ThrowOnError>({ url: '/api/auth/logout', ...options });
+
+/**
+ * List configured login providers
+ */
+export const listLoginProviders = <ThrowOnError extends boolean = false>(options?: Options<ListLoginProvidersData, ThrowOnError>): RequestResult<ListLoginProvidersResponses, ListLoginProvidersErrors, ThrowOnError> => (options?.client ?? client).get<ListLoginProvidersResponses, ListLoginProvidersErrors, ThrowOnError>({ url: '/api/auth/providers', ...options });
+
+/**
+ * Finish login with a named provider
+ */
+export const authCallback = <ThrowOnError extends boolean = false>(options: Options<AuthCallbackData, ThrowOnError>): RequestResult<AuthCallbackResponses, AuthCallbackErrors, ThrowOnError> => (options.client ?? client).get<AuthCallbackResponses, AuthCallbackErrors, ThrowOnError>({ url: '/api/auth/{provider}/callback', ...options });
+
+/**
+ * Start login with a named provider
+ */
+export const authStart = <ThrowOnError extends boolean = false>(options: Options<AuthStartData, ThrowOnError>): RequestResult<AuthStartResponses, AuthStartErrors, ThrowOnError> => (options.client ?? client).get<AuthStartResponses, AuthStartErrors, ThrowOnError>({ url: '/api/auth/{provider}/start', ...options });
+
+/**
  * Development login
  */
-export const devLogin = <ThrowOnError extends boolean = false>(options?: Options<DevLoginData, ThrowOnError>): RequestResult<DevLoginResponses, DevLoginErrors, ThrowOnError> => (options?.client ?? client).post<DevLoginResponses, DevLoginErrors, ThrowOnError>({ url: '/api/dev/login', ...options });
+export const devLogin = <ThrowOnError extends boolean = false>(options: Options<DevLoginData, ThrowOnError>): RequestResult<DevLoginResponses, DevLoginErrors, ThrowOnError> => (options.client ?? client).post<DevLoginResponses, DevLoginErrors, ThrowOnError>({
+  url: '/api/dev/login',
+  ...options,
+  headers: {
+    'Content-Type': 'application/json',
+    ...options.headers
+  }
+});
+
+/**
+ * List development Users
+ */
+export const listDevUsers = <ThrowOnError extends boolean = false>(options?: Options<ListDevUsersData, ThrowOnError>): RequestResult<ListDevUsersResponses, ListDevUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListDevUsersResponses, ListDevUsersErrors, ThrowOnError>({ url: '/api/dev/users', ...options });
 
 /**
  * Health check

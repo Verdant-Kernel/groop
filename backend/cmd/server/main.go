@@ -27,7 +27,7 @@ type Options struct {
 func main() {
 	cli := humacli.New(func(hooks humacli.Hooks, opts *Options) {
 		cfg := mustConfig(opts)
-		authProvider, dataProvider := providers(cfg)
+		login, dataProvider := providers(cfg)
 
 		hooks.OnStart(func() {
 			ctx := context.Background()
@@ -37,7 +37,7 @@ func main() {
 			}
 			defer func() { _ = sqlDB.Close() }()
 
-			handler, _ := api.New(cfg, sqlDB, authProvider, dataProvider)
+			handler, _ := api.New(cfg, sqlDB, login, dataProvider)
 			srv := &http.Server{
 				Addr:              api.ListenAddr(cfg.Port),
 				Handler:           handler,
@@ -55,8 +55,8 @@ func main() {
 		Short: "Print the OpenAPI 3.1 JSON spec without starting the listener",
 		Run: func(_ *cobra.Command, _ []string) {
 			cfg := mustConfig(&Options{})
-			authProvider, dataProvider := providers(cfg)
-			_, apiInst := api.New(cfg, nil, authProvider, dataProvider)
+			login, dataProvider := providers(cfg)
+			_, apiInst := api.New(cfg, nil, login, dataProvider)
 			spec, err := api.OpenAPIJSON(apiInst)
 			if err != nil {
 				log.Fatal(err)
@@ -82,10 +82,14 @@ func mustConfig(opts *Options) config.Config {
 	return cfg
 }
 
-func providers(cfg config.Config) (ports.AuthProvider, ports.ExternalDataProvider) {
-	if cfg.DevMode {
-		return dev.AuthProvider{}, dev.DataProvider{}
+func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.ExternalDataProvider) {
+	login := map[string]ports.AuthProvider{}
+	if cfg.OIDCClientID != "" && cfg.OIDCClientSecret != "" && cfg.OIDCRedirectURL != "" {
+		redirect := cfg.OIDCRedirectURL
+		login["google"] = live.NewGoogleAuth(cfg.OIDCClientID, cfg.OIDCClientSecret, redirect)
 	}
-	return live.NewAuthProvider(cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.OIDCRedirectURL),
-		live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
+	if cfg.DevMode {
+		return login, dev.DataProvider{}
+	}
+	return login, live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
 }
