@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
+	"github.com/Verdant-Kernel/groop/backend/internal/adapters/live"
 	"github.com/Verdant-Kernel/groop/backend/internal/api"
 	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	"github.com/Verdant-Kernel/groop/backend/internal/db"
@@ -339,6 +340,20 @@ func TestInternalSyncRequiresToken(t *testing.T) {
 		t.Fatalf("missing token status %d, want 401", missing.StatusCode)
 	}
 
+	wrong, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong.Header.Set("X-Internal-Token", "wrong-token")
+	wrongResp, err := http.DefaultClient.Do(wrong)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wrongResp.Body.Close() }()
+	if wrongResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong token status %d, want 401", wrongResp.StatusCode)
+	}
+
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -352,6 +367,89 @@ func TestInternalSyncRequiresToken(t *testing.T) {
 	if okResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(okResp.Body)
 		t.Fatalf("sync status %d body %s", okResp.StatusCode, body)
+	}
+	var body struct {
+		Status string `json:"status"`
+		Count  int    `json:"count"`
+	}
+	if err := json.NewDecoder(okResp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "ok" || body.Count != 1 {
+		t.Fatalf("dev sync status=%q count=%d, want fixture catalog count 1", body.Status, body.Count)
+	}
+}
+
+func TestProductionInternalSyncSucceedsWithoutExternalCatalog(t *testing.T) {
+	cfg := testConfig(t, false)
+	catalogHits := 0
+	catalog := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		catalogHits++
+	}))
+	t.Cleanup(catalog.Close)
+	cfg.ExternalDataBaseURL = catalog.URL
+
+	srv := startServerWithData(t, cfg, stubGoogle("user@example.com"), live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey))
+
+	missing, err := http.Post(srv.URL+"/api/internal/sync", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = missing.Body.Close() }()
+	if missing.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("missing token status %d, want 401", missing.StatusCode)
+	}
+
+	wrong, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong.Header.Set("X-Internal-Token", "wrong-token")
+	wrongResp, err := http.DefaultClient.Do(wrong)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wrongResp.Body.Close() }()
+	if wrongResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong token status %d, want 401", wrongResp.StatusCode)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Internal-Token", "test-internal-token")
+	okResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = okResp.Body.Close() }()
+	if okResp.StatusCode < 200 || okResp.StatusCode > 299 {
+		body, _ := io.ReadAll(okResp.Body)
+		t.Fatalf("sync status %d body %s, want 2XX", okResp.StatusCode, body)
+	}
+	if catalogHits != 0 {
+		t.Fatalf("production sync fetched external catalog %d time(s)", catalogHits)
+	}
+}
+
+func TestProductionInternalSyncSucceedsWithoutExternalDataURL(t *testing.T) {
+	cfg := testConfig(t, false)
+	srv := startServerWithData(t, cfg, stubGoogle("user@example.com"), live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey))
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Internal-Token", "test-internal-token")
+	okResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = okResp.Body.Close() }()
+	if okResp.StatusCode < 200 || okResp.StatusCode > 299 {
+		body, _ := io.ReadAll(okResp.Body)
+		t.Fatalf("sync status %d body %s, want 2XX without EXTERNAL_DATA_BASE_URL", okResp.StatusCode, body)
 	}
 }
 
@@ -481,12 +579,17 @@ func devLogin(t *testing.T, base, subject string) *http.Cookie {
 
 func startServer(t *testing.T, cfg config.Config, google ports.AuthProvider) *httptest.Server {
 	t.Helper()
+	return startServerWithData(t, cfg, google, dev.DataProvider{})
+}
+
+func startServerWithData(t *testing.T, cfg config.Config, google ports.AuthProvider, data ports.ExternalDataProvider) *httptest.Server {
+	t.Helper()
 	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": google}, dev.DataProvider{})
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": google}, data)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	return srv
