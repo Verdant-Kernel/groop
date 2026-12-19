@@ -3,11 +3,15 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -27,22 +31,25 @@ type Server struct {
 	cfg    config.Config
 	db     *sql.DB
 	q      *gendb.Queries
-	auth   ports.AuthProvider
+	login  map[string]ports.AuthProvider
 	data   ports.ExternalDataProvider
 	secure bool
 }
 
 // New builds the chi router and Huma API. db may be nil only for OpenAPI export.
-func New(cfg config.Config, sqlDB *sql.DB, authProvider ports.AuthProvider, dataProvider ports.ExternalDataProvider) (http.Handler, huma.API) {
+func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, dataProvider ports.ExternalDataProvider) (http.Handler, huma.API) {
 	var q *gendb.Queries
 	if sqlDB != nil {
 		q = gendb.New(sqlDB)
+	}
+	if login == nil {
+		login = map[string]ports.AuthProvider{}
 	}
 	s := &Server{
 		cfg:    cfg,
 		db:     sqlDB,
 		q:      q,
-		auth:   authProvider,
+		login:  login,
 		data:   dataProvider,
 		secure: !cfg.DevMode,
 	}
@@ -77,6 +84,49 @@ func (s *Server) register(api huma.API) {
 		Summary:     "Current user",
 		Tags:        []string{"auth"},
 	}, s.me)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listLoginProviders",
+		Method:      http.MethodGet,
+		Path:        "/api/auth/providers",
+		Summary:     "List configured login providers",
+		Tags:        []string{"auth"},
+	}, s.listLoginProviders)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "authStart",
+		Method:        http.MethodGet,
+		Path:          "/api/auth/{provider}/start",
+		Summary:       "Start login with a named provider",
+		Tags:          []string{"auth"},
+		DefaultStatus: http.StatusFound,
+	}, s.authStart)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "authCallback",
+		Method:        http.MethodGet,
+		Path:          "/api/auth/{provider}/callback",
+		Summary:       "Finish login with a named provider",
+		Tags:          []string{"auth"},
+		DefaultStatus: http.StatusFound,
+	}, s.authCallback)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "logout",
+		Method:        http.MethodPost,
+		Path:          "/api/auth/logout",
+		Summary:       "Sign out",
+		Tags:          []string{"auth"},
+		DefaultStatus: http.StatusNoContent,
+	}, s.logout)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listDevUsers",
+		Method:      http.MethodGet,
+		Path:        "/api/dev/users",
+		Summary:     "List development Users",
+		Tags:        []string{"auth"},
+	}, s.listDevUsers)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "devLogin",
@@ -123,9 +173,10 @@ type MeInput struct {
 
 // UserBody is the public user representation.
 type UserBody struct {
-	ID          int64  `json:"id"`
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
+	ID          int64    `json:"id"`
+	Email       string   `json:"email"`
+	DisplayName string   `json:"displayName"`
+	Providers   []string `json:"providers"`
 }
 
 // MeOutput is the current-user response.
@@ -141,22 +192,148 @@ func (s *Server) me(ctx context.Context, in *MeInput) (*MeOutput, error) {
 	return &MeOutput{Body: user}, nil
 }
 
+// AuthStartInput selects a login provider.
+type AuthStartInput struct {
+	Provider string `path:"provider"`
+}
+
+// RedirectOutput is a browser redirect with cookies.
+type RedirectOutput struct {
+	Location  string        `header:"Location"`
+	SetCookie []http.Cookie `header:"Set-Cookie"`
+}
+
+// LoginProvidersOutput lists named login providers that can start a session.
+type LoginProvidersOutput struct {
+	Body struct {
+		Providers []string `json:"providers"`
+	}
+}
+
+func (s *Server) listLoginProviders(_ context.Context, _ *struct{}) (*LoginProvidersOutput, error) {
+	out := &LoginProvidersOutput{}
+	out.Body.Providers = make([]string, 0, len(s.login))
+	for name := range s.login {
+		out.Body.Providers = append(out.Body.Providers, name)
+	}
+	sort.Strings(out.Body.Providers)
+	return out, nil
+}
+
+func (s *Server) authStart(_ context.Context, in *AuthStartInput) (*RedirectOutput, error) {
+	provider, ok := s.login[in.Provider]
+	if !ok {
+		return nil, huma.Error404NotFound("not found")
+	}
+	state, err := randomState()
+	if err != nil {
+		return nil, huma.Error500InternalServerError("login failed")
+	}
+	return &RedirectOutput{
+		Location:  provider.AuthorizationURL(state),
+		SetCookie: []http.Cookie{auth.StateCookie(state, s.secure)},
+	}, nil
+}
+
+// AuthCallbackInput completes a provider login.
+type AuthCallbackInput struct {
+	Provider    string      `path:"provider"`
+	Code        string      `query:"code"`
+	State       string      `query:"state"`
+	Error       string      `query:"error"`
+	StateCookie http.Cookie `cookie:"groop_oauth_state"`
+}
+
+func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*RedirectOutput, error) {
+	provider, ok := s.login[in.Provider]
+	if !ok {
+		return nil, huma.Error404NotFound("not found")
+	}
+	if in.Error != "" {
+		return nil, huma.Error400BadRequest("login failed")
+	}
+	if in.Code == "" || !stateOK(in.State, in.StateCookie.Value) {
+		return nil, huma.Error400BadRequest("invalid oauth state")
+	}
+	ident, err := provider.Exchange(ctx, in.Code)
+	if err != nil {
+		return nil, huma.Error502BadGateway("login failed")
+	}
+	ident.Provider = in.Provider
+	user, err := s.ensureIdentity(ctx, ident)
+	if err != nil {
+		if errors.Is(err, errForbidden) {
+			return nil, huma.Error403Forbidden("email not allowed")
+		}
+		return nil, huma.Error500InternalServerError("login failed")
+	}
+	return &RedirectOutput{
+		Location: "/",
+		SetCookie: []http.Cookie{
+			auth.SessionCookie(auth.Sign(user.ID, s.cfg.SessionSecret), s.secure),
+			auth.ClearStateCookie(s.secure),
+		},
+	}, nil
+}
+
+// LogoutOutput clears the session cookie.
+type LogoutOutput struct {
+	SetCookie http.Cookie `header:"Set-Cookie"`
+}
+
+func (s *Server) logout(_ context.Context, _ *struct{}) (*LogoutOutput, error) {
+	return &LogoutOutput{SetCookie: auth.ClearSessionCookie(s.secure)}, nil
+}
+
+// DevUserBody is a seeded development persona.
+type DevUserBody struct {
+	Subject     string `json:"subject"`
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName"`
+}
+
+// DevUsersOutput lists development Users.
+type DevUsersOutput struct {
+	Body []DevUserBody
+}
+
+func (s *Server) listDevUsers(_ context.Context, _ *struct{}) (*DevUsersOutput, error) {
+	if !s.cfg.DevMode {
+		return nil, huma.Error404NotFound("not found")
+	}
+	out := make([]DevUserBody, 0, len(dev.Users))
+	for _, u := range dev.Users {
+		out = append(out, DevUserBody{Subject: u.Subject, Email: u.Email, DisplayName: u.DisplayName})
+	}
+	return &DevUsersOutput{Body: out}, nil
+}
+
+// DevLoginInput selects a seeded persona.
+type DevLoginInput struct {
+	Body struct {
+		Subject string `json:"subject"`
+	}
+}
+
 // DevLoginOutput sets the session cookie and returns the user.
 type DevLoginOutput struct {
 	SetCookie http.Cookie `header:"Set-Cookie"`
 	Body      UserBody
 }
 
-func (s *Server) devLogin(ctx context.Context, _ *struct{}) (*DevLoginOutput, error) {
+func (s *Server) devLogin(ctx context.Context, in *DevLoginInput) (*DevLoginOutput, error) {
 	if !s.cfg.DevMode {
 		return nil, huma.Error404NotFound("not found")
 	}
-	ident, err := dev.AuthProvider{}.Exchange(ctx, "")
-	if err != nil {
-		return nil, huma.Error500InternalServerError("login failed")
+	persona, ok := dev.LookupUser(strings.TrimSpace(in.Body.Subject))
+	if !ok {
+		return nil, huma.Error400BadRequest("unknown development user")
 	}
-	user, err := s.ensureIdentity(ctx, ident)
+	user, err := s.ensureIdentity(ctx, persona.Identity())
 	if err != nil {
+		if errors.Is(err, errForbidden) {
+			return nil, huma.Error403Forbidden("email not allowed")
+		}
 		return nil, huma.Error500InternalServerError("login failed")
 	}
 	return &DevLoginOutput{
@@ -232,31 +409,80 @@ func (s *Server) userFromCookie(ctx context.Context, value string) (UserBody, er
 		}
 		return UserBody{}, huma.Error500InternalServerError("user lookup failed")
 	}
-	return UserBody{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName}, nil
+	return s.userBody(ctx, row)
 }
 
+func (s *Server) userBody(ctx context.Context, row gendb.User) (UserBody, error) {
+	body, err := userBodyFrom(ctx, s.q, row)
+	if err != nil {
+		return UserBody{}, huma.Error500InternalServerError("user lookup failed")
+	}
+	return body, nil
+}
+
+func userBodyFrom(ctx context.Context, q *gendb.Queries, row gendb.User) (UserBody, error) {
+	providers, err := q.ListIdentitiesByUser(ctx, row.ID)
+	if err != nil {
+		return UserBody{}, err
+	}
+	if providers == nil {
+		providers = []string{}
+	}
+	return UserBody{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName, Providers: providers}, nil
+}
+
+var errForbidden = errors.New("email not allowed")
+
 func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (UserBody, error) {
-	existing, err := s.q.GetIdentity(ctx, gendb.GetIdentityParams{
+	ident.Email = strings.ToLower(strings.TrimSpace(ident.Email))
+	if ident.Email == "" || ident.Subject == "" || ident.Provider == "" {
+		return UserBody{}, fmt.Errorf("incomplete identity")
+	}
+	if !s.cfg.EmailAllowed(ident.Email) {
+		return UserBody{}, errForbidden
+	}
+	if s.db == nil {
+		return UserBody{}, fmt.Errorf("database unavailable")
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return UserBody{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+
+	existing, err := q.GetIdentity(ctx, gendb.GetIdentityParams{
 		Provider: ident.Provider,
 		Subject:  ident.Subject,
 	})
 	if err == nil {
-		row, getErr := s.q.GetUser(ctx, existing.UserID)
+		row, getErr := q.GetUser(ctx, existing.UserID)
 		if getErr != nil {
 			return UserBody{}, getErr
 		}
-		return UserBody{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName}, nil
+		if !s.cfg.EmailAllowed(row.Email) {
+			return UserBody{}, errForbidden
+		}
+		body, bodyErr := userBodyFrom(ctx, q, row)
+		if bodyErr != nil {
+			return UserBody{}, bodyErr
+		}
+		if err := tx.Commit(); err != nil {
+			return UserBody{}, err
+		}
+		return body, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return UserBody{}, err
 	}
 
-	user, err := s.q.GetUserByEmail(ctx, ident.Email)
+	user, err := q.GetUserByEmail(ctx, ident.Email)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return UserBody{}, err
 		}
-		user, err = s.q.CreateUser(ctx, gendb.CreateUserParams{
+		user, err = q.CreateUser(ctx, gendb.CreateUserParams{
 			Email:       ident.Email,
 			DisplayName: ident.DisplayName,
 		})
@@ -264,14 +490,21 @@ func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (User
 			return UserBody{}, err
 		}
 	}
-	if err := s.q.CreateIdentity(ctx, gendb.CreateIdentityParams{
+	if err := q.CreateIdentity(ctx, gendb.CreateIdentityParams{
 		UserID:   user.ID,
 		Provider: ident.Provider,
 		Subject:  ident.Subject,
 	}); err != nil {
 		return UserBody{}, err
 	}
-	return UserBody{ID: user.ID, Email: user.Email, DisplayName: user.DisplayName}, nil
+	body, err := userBodyFrom(ctx, q, user)
+	if err != nil {
+		return UserBody{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return UserBody{}, err
+	}
+	return body, nil
 }
 
 func tokenOK(got, want string) bool {
@@ -279,6 +512,21 @@ func tokenOK(got, want string) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+func stateOK(got, want string) bool {
+	if got == "" || want == "" || len(got) != len(want) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+func randomState() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
 }
 
 // ListenAddr formats the bind address for the configured port.

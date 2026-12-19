@@ -21,3 +21,9 @@ WHERE provider = ? AND subject = ?;
 -- name: CreateIdentity :exec
 INSERT INTO user_identities (user_id, provider, subject)
 VALUES (?, ?, ?);
+
+-- name: ListIdentitiesByUser :many
+SELECT provider
+FROM user_identities
+WHERE user_id = ?
+ORDER BY provider;

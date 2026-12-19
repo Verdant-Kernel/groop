@@ -16,7 +16,10 @@ import (
 const (
 	// CookieName is the session cookie name.
 	CookieName = "groop_session"
-	cookieTTL  = 24 * time.Hour
+	// StateCookieName is the OAuth CSRF state cookie name.
+	StateCookieName = "groop_oauth_state"
+	cookieTTL       = 24 * time.Hour
+	stateTTL        = 10 * time.Minute
 )
 
 // Sign returns a cookie value binding userID and expiry to the HMAC secret.
@@ -79,4 +82,31 @@ func SessionCookie(value string, secure bool) http.Cookie {
 		Secure:   secure,
 		MaxAge:   int(cookieTTL.Seconds()),
 	}
+}
+
+// ClearSessionCookie expires the session cookie.
+func ClearSessionCookie(secure bool) http.Cookie {
+	c := SessionCookie("", secure)
+	c.MaxAge = -1
+	return c
+}
+
+// StateCookie stores the OAuth CSRF state.
+func StateCookie(value string, secure bool) http.Cookie {
+	return http.Cookie{
+		Name:     StateCookieName,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   int(stateTTL.Seconds()),
+	}
+}
+
+// ClearStateCookie expires the OAuth CSRF state cookie.
+func ClearStateCookie(secure bool) http.Cookie {
+	c := StateCookie("", secure)
+	c.MaxAge = -1
+	return c
 }

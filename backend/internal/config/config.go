@@ -16,10 +16,11 @@ type Config struct {
 	SessionSecret     string
 	InternalSyncToken string
 
-	OIDCIssuer       string
 	OIDCClientID     string
 	OIDCClientSecret string
 	OIDCRedirectURL  string
+
+	EmailAllowlist []string
 
 	ExternalDataBaseURL string
 	ExternalDataAPIKey  string
@@ -33,16 +34,21 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	redirectFallback := ""
+	if devMode {
+		redirectFallback = "http://localhost:3000/api/auth/google/callback"
+	}
+
 	cfg := Config{
 		DevMode:             devMode,
 		Port:                port,
 		DBPath:              env("DB_PATH", "./data/groop.db"),
 		SessionSecret:       env("SESSION_SECRET", "dev-session-secret-change-me"),
 		InternalSyncToken:   env("INTERNAL_SYNC_TOKEN", "dev-internal-sync-token"),
-		OIDCIssuer:          os.Getenv("OIDC_ISSUER"),
-		OIDCClientID:        os.Getenv("OIDC_CLIENT_ID"),
-		OIDCClientSecret:    os.Getenv("OIDC_CLIENT_SECRET"),
-		OIDCRedirectURL:     os.Getenv("OIDC_REDIRECT_URL"),
+		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
+		OIDCRedirectURL:     env("OIDC_REDIRECT_URL", redirectFallback),
+		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
 		ExternalDataBaseURL: os.Getenv("EXTERNAL_DATA_BASE_URL"),
 		ExternalDataAPIKey:  os.Getenv("EXTERNAL_DATA_API_KEY"),
 	}
@@ -54,8 +60,46 @@ func Load() (Config, error) {
 		if cfg.InternalSyncToken == "" || cfg.InternalSyncToken == "dev-internal-sync-token" {
 			return Config{}, fmt.Errorf("INTERNAL_SYNC_TOKEN must be set when DEV_MODE=false")
 		}
+		if cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "" {
+			return Config{}, fmt.Errorf("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, and OIDC_REDIRECT_URL must be set when DEV_MODE=false")
+		}
 	}
 	return cfg, nil
+}
+
+// EmailAllowed reports whether email may sign in. An empty allowlist is open.
+func (c Config) EmailAllowed(email string) bool {
+	if len(c.EmailAllowlist) == 0 {
+		return true
+	}
+	got := strings.ToLower(strings.TrimSpace(email))
+	for _, allowed := range c.EmailAllowlist {
+		if allowed == got {
+			return true
+		}
+	}
+	return false
+}
+
+func parseAllowlist(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := map[string]struct{}{}
+	for _, part := range parts {
+		email := strings.ToLower(strings.TrimSpace(part))
+		if email == "" {
+			continue
+		}
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		seen[email] = struct{}{}
+		out = append(out, email)
+	}
+	return out
 }
 
 func env(key, fallback string) string {

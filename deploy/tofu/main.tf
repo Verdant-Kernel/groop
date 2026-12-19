@@ -62,6 +62,29 @@ resource "google_secret_manager_secret" "session_secret" {
   depends_on = [google_project_service.services]
 }
 
+resource "google_secret_manager_secret" "oidc_client_secret" {
+  secret_id = "${var.service_name}-oidc-client-secret"
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+  depends_on = [google_project_service.services]
+}
+
+resource "google_secret_manager_secret_version" "oidc_client_secret" {
+  secret      = google_secret_manager_secret.oidc_client_secret.id
+  secret_data = var.oidc_client_secret
+}
+
+resource "google_secret_manager_secret_iam_member" "run_oidc_client_secret" {
+  secret_id = google_secret_manager_secret.oidc_client_secret.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.run.email}"
+}
+
 resource "google_secret_manager_secret" "internal_sync_token" {
   secret_id = "${var.service_name}-internal-sync-token"
   replication {
@@ -168,6 +191,27 @@ resource "google_cloud_run_v2_service" "app" {
           }
         }
       }
+      env {
+        name  = "OIDC_CLIENT_ID"
+        value = var.oidc_client_id
+      }
+      env {
+        name = "OIDC_CLIENT_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.oidc_client_secret.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name  = "OIDC_REDIRECT_URL"
+        value = "${trimsuffix(var.public_base_url, "/")}/api/auth/google/callback"
+      }
+      env {
+        name  = "EMAIL_ALLOWLIST"
+        value = var.email_allowlist
+      }
 
       ports {
         container_port = 8080
@@ -179,8 +223,10 @@ resource "google_cloud_run_v2_service" "app" {
     google_project_service.services,
     google_secret_manager_secret_iam_member.run_session_secret,
     google_secret_manager_secret_iam_member.run_sync_token,
+    google_secret_manager_secret_iam_member.run_oidc_client_secret,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,
+    google_secret_manager_secret_version.oidc_client_secret,
   ]
 }
 
