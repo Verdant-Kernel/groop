@@ -130,11 +130,6 @@ resource "google_service_account" "run" {
   display_name = "Groop Cloud Run runtime"
 }
 
-resource "google_service_account" "scheduler" {
-  account_id   = "${var.service_name}-scheduler"
-  display_name = "Groop Cloud Scheduler invoker"
-}
-
 resource "google_storage_bucket_iam_member" "run_litestream" {
   bucket = google_storage_bucket.litestream.name
   role   = "roles/storage.objectAdmin"
@@ -252,16 +247,9 @@ resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   member   = "allUsers"
 }
 
-resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
-  name     = google_cloud_run_v2_service.app.name
-  location = google_cloud_run_v2_service.app.location
-  role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.scheduler.email}"
-}
-
 resource "google_cloud_scheduler_job" "sync" {
   name             = "${var.service_name}-sync"
-  region           = var.region
+  region           = var.scheduler_region
   schedule         = "0 0 * * *"
   time_zone        = "Etc/UTC"
   attempt_deadline = "320s"

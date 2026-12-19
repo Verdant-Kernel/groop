@@ -148,12 +148,6 @@ resource "google_service_account_iam_member" "deploy_act_as_run" {
   member             = "serviceAccount:${google_service_account.deploy.email}"
 }
 
-resource "google_service_account_iam_member" "deploy_act_as_scheduler" {
-  service_account_id = google_service_account.scheduler.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${google_service_account.deploy.email}"
-}
-
 resource "google_storage_bucket_iam_member" "deploy_tfstate_objects" {
   bucket = var.tfstate_bucket_name
   role   = "roles/storage.objectAdmin"
