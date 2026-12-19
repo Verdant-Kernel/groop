@@ -21,6 +21,7 @@ env:
   ARTIFACT_REPOSITORY: groop
   ARTIFACT_IMAGE: groop
   TOFU_DIR: deploy/tofu
+  TFSTATE_BUCKET: vk-groop-tfstate
 
 jobs:
   plan:
@@ -36,6 +37,7 @@ jobs:
       digest: ${{ steps.image.outputs.digest }}
       image: ${{ steps.image.outputs.image }}
       sha: ${{ steps.image.outputs.sha }}
+      tfplan_uri: ${{ steps.plan.outputs.tfplan_uri }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -102,6 +104,7 @@ jobs:
         run: bash .github/scripts/production-cd.sh discover-tofu-vars >> "$GITHUB_ENV"
 
       - name: Tofu plan
+        id: plan
         working-directory: ${{ env.TOFU_DIR }}
         env:
           IMAGE: ${{ steps.image.outputs.image }}
@@ -110,8 +113,15 @@ jobs:
           set -euo pipefail
           export TF_VAR_image="${IMAGE}@${DIGEST}"
           tofu init -input=false
-          tofu plan -input=false -no-color -out=tfplan
+          # Keep plan output off the public job log until the redaction check passes.
+          tofu plan -input=false -no-color -out=tfplan > "$RUNNER_TEMP/tofu-plan.log"
           tofu show -no-color tfplan > plan.txt
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted "$RUNNER_TEMP/tofu-plan.log"
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted plan.txt
+          tfplan_uri="gs://${TFSTATE_BUCKET}/cd/${GITHUB_RUN_ID}/tfplan"
+          gcloud storage cp tfplan "$tfplan_uri"
+          rm -f tfplan
+          echo "tfplan_uri=${tfplan_uri}" >> "$GITHUB_OUTPUT"
 
       - name: Publish Tofu plan
         working-directory: ${{ env.TOFU_DIR }}
@@ -126,14 +136,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Keep the saved plan until GitHub's default 90-day artifact expiry so a
-      # delayed production approval can still apply the reviewed plan.
+      # GitHub keeps only the redacted human-readable plan. The binary plan
+      # stores secret values, so it stays in the private Tofu state bucket.
       - uses: actions/upload-artifact@v7
         with:
           name: tofu-plan
-          path: |
-            deploy/tofu/plan.txt
-            deploy/tofu/tfplan
+          path: deploy/tofu/plan.txt
           if-no-files-found: error
           retention-days: 90
 
@@ -163,10 +171,13 @@ jobs:
           tofu_version: 1.12.3
           tofu_wrapper: false
 
-      - uses: actions/download-artifact@v7
-        with:
-          name: tofu-plan
-          path: deploy/tofu
+      - name: Download private Tofu plan
+        working-directory: ${{ env.TOFU_DIR }}
+        env:
+          TFPLAN_URI: ${{ needs.plan.outputs.tfplan_uri }}
+        run: |
+          set -euo pipefail
+          gcloud storage cp "$TFPLAN_URI" tfplan
 
       - name: Apply the published Tofu plan
         working-directory: ${{ env.TOFU_DIR }}
