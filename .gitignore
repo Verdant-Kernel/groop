@@ -29,6 +29,8 @@ bun.lockb
 /deploy/tofu/.terraform/
 /deploy/tofu/*.tfstate
 /deploy/tofu/*.tfstate.*
+/deploy/tofu/tfplan
+/deploy/tofu/plan.txt
 crash.log
 
 # OS / editor

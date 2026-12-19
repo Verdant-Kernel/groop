@@ -485,6 +485,11 @@ set_production_var WORKLOAD_IDENTITY_POOL "$WORKLOAD_IDENTITY_POOL"
 set_production_var DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
 set_production_var PROJECT_ID "$PROJECT_ID"
 set_production_var PROJECT_NUMBER "$PROJECT_NUMBER"
+# Plan and image-push jobs run before production approval, so they cannot
+# read Environment variables. Mirror the non-secret WIF identifiers as
+# repository variables for those jobs.
+set_var WORKLOAD_IDENTITY_PROVIDER "$WORKLOAD_IDENTITY_PROVIDER"
+set_var DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
 write_env WORKLOAD_IDENTITY_PROVIDER "$WORKLOAD_IDENTITY_PROVIDER"
 write_env WORKLOAD_IDENTITY_POOL "$WORKLOAD_IDENTITY_POOL"
 write_env DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
