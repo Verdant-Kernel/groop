@@ -1,0 +1,36 @@
+# Local env and secrets
+.env
+.env.*
+!.env.example
+
+# SQLite
+*.db
+*.db-shm
+*.db-wal
+/data/
+
+# Go
+/backend/bin/
+/backend/server
+*.exe
+*.test
+coverage.out
+
+# Frontend
+/frontend/node_modules/
+/frontend/dist/
+bun.lockb
+
+# Embed staging (keep placeholder)
+/backend/internal/web/dist/*
+!/backend/internal/web/dist/.keep
+
+# Tofu
+/deploy/tofu/.terraform/
+/deploy/tofu/*.tfstate
+/deploy/tofu/*.tfstate.*
+crash.log
+
+# OS / editor
+.DS_Store
+*.swp

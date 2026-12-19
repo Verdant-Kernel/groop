@@ -1,0 +1,15 @@
+[fmt]
+printWidth = 100
+semi = true
+singleQuote = false
+trailingComma = "all"
+ignorePatterns = ["src/api/gen/**", "dist/**", "node_modules/**"]
+
+[lint]
+ignorePatterns = ["src/api/gen/**", "dist/**", "node_modules/**"]
+
+[lint.rules]
+"no-console" = "off"
+
+[test]
+environment = "happy-dom"
