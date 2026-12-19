@@ -1,5 +1,5 @@
 sync-interval: 15m
-shutdown-sync-timeout: 30s
+shutdown-sync-timeout: 8s
 
 dbs:
   - path: ${DB_PATH}
