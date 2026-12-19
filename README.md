@@ -33,12 +33,23 @@ make docker-build
 3. Open a pull request against `main`.
 4. Merge after the `check` CI job passes.
 
-GitHub Actions runs `make check` and `make docker-build` on every pull request and on pushes to `main`. The job also fails if `make gen` rewrites tracked files.
+GitHub Actions runs `make check` and `make docker-build` on every pull request and on pushes to `main`. The job also fails if `make gen` rewrites tracked files. After a successful `main` CI run, production CD waits for `production` Environment approval; see `deploy/README.md`.
+
+## Production
+
+The live Cloud Run HTTPS URL is recorded after the first bootstrap apply as Tofu output `cloud_run_uri` and in `.env.bootstrap`. Local `DEV_MODE=true` defaults stay unchanged.
+
+Bootstrap, CD approval, the scale-to-zero **User**-survival check, and digest rollback are in [deploy/README.md](deploy/README.md). First-time setup:
+
+```bash
+./scripts/bootstrap-wizard.sh
+```
 
 ## Layout
 
 - `backend/` — Go API, SQLite, OpenAPI
 - `frontend/` — React + Bun
-- `deploy/` — OpenTofu and Litestream
+- `deploy/` — OpenTofu, Litestream, and production runbook
+- `scripts/bootstrap-wizard.sh` — first production apply and GitHub Environment
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices
