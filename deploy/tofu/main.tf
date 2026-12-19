@@ -13,17 +13,30 @@ terraform {
 }
 
 provider "google" {
-  project = var.project_id
-  region  = var.region
+  project               = var.project_id
+  region                = var.region
+  billing_project       = var.project_id
+  user_project_override = true
+}
+
+data "google_project" "current" {
+  project_id = var.project_id
 }
 
 resource "google_project_service" "services" {
   for_each = toset([
-    "run.googleapis.com",
     "artifactregistry.googleapis.com",
-    "secretmanager.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudbilling.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
     "cloudscheduler.googleapis.com",
     "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "run.googleapis.com",
+    "secretmanager.googleapis.com",
+    "serviceusage.googleapis.com",
+    "storage.googleapis.com",
+    "sts.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
@@ -72,11 +85,6 @@ resource "google_secret_manager_secret" "oidc_client_secret" {
     }
   }
   depends_on = [google_project_service.services]
-}
-
-resource "google_secret_manager_secret_version" "oidc_client_secret" {
-  secret      = google_secret_manager_secret.oidc_client_secret.id
-  secret_data = var.oidc_client_secret
 }
 
 resource "google_secret_manager_secret_iam_member" "run_oidc_client_secret" {
@@ -148,7 +156,7 @@ resource "google_secret_manager_secret_iam_member" "run_sync_token" {
 resource "google_cloud_run_v2_service" "app" {
   name                = var.service_name
   location            = var.region
-  deletion_protection = false
+  deletion_protection = true
   ingress             = "INGRESS_TRAFFIC_ALL"
 
   template {
@@ -160,6 +168,14 @@ resource "google_cloud_run_v2_service" "app" {
 
     containers {
       image = var.image
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+        cpu_idle = true
+      }
 
       env {
         name  = "DEV_MODE"
@@ -226,7 +242,6 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.run_oidc_client_secret,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,
-    google_secret_manager_secret_version.oidc_client_secret,
   ]
 }
 
@@ -247,7 +262,7 @@ resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
 resource "google_cloud_scheduler_job" "sync" {
   name             = "${var.service_name}-sync"
   region           = var.region
-  schedule         = "*/15 * * * *"
+  schedule         = "0 0 * * *"
   time_zone        = "Etc/UTC"
   attempt_deadline = "320s"
 
@@ -262,6 +277,34 @@ resource "google_cloud_scheduler_job" "sync" {
       service_account_email = google_service_account.scheduler.email
       audience              = google_cloud_run_v2_service.app.uri
     }
+  }
+
+  depends_on = [google_project_service.services]
+}
+
+resource "google_billing_budget" "monthly" {
+  billing_account = data.google_project.current.billing_account
+  display_name    = "${var.service_name}-monthly"
+
+  budget_filter {
+    projects        = ["projects/${data.google_project.current.number}"]
+    calendar_period = "MONTH"
+  }
+
+  amount {
+    specified_amount {
+      units = "5"
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.5
+  }
+  threshold_rules {
+    threshold_percent = 0.9
+  }
+  threshold_rules {
+    threshold_percent = 1.0
   }
 
   depends_on = [google_project_service.services]

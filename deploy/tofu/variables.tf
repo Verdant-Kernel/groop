@@ -1,6 +1,7 @@
 variable "project_id" {
   description = "GCP project ID."
   type        = string
+  default     = "vk-groop"
 }
 
 variable "region" {
@@ -23,6 +24,13 @@ variable "image" {
 variable "litestream_bucket_name" {
   description = "GCS bucket used for Litestream replication."
   type        = string
+  default     = "vk-groop-litestream"
+}
+
+variable "tfstate_bucket_name" {
+  description = "GCS bucket that stores Tofu state. Created during bootstrap, not by this stack."
+  type        = string
+  default     = "vk-groop-tfstate"
 }
 
 variable "public_base_url" {
@@ -35,14 +43,20 @@ variable "oidc_client_id" {
   type        = string
 }
 
-variable "oidc_client_secret" {
-  description = "Google OIDC client secret."
+variable "email_allowlist" {
+  description = "Comma-separated email allowlist. Production default is the deployment administrator."
   type        = string
-  sensitive   = true
+  default     = "dr.horv@gmail.com"
 }
 
-variable "email_allowlist" {
-  description = "Optional comma-separated email allowlist. Empty leaves sign-in open."
+variable "github_repository" {
+  description = "GitHub repository allowed to federate into the deploy service account."
   type        = string
-  default     = ""
+  default     = "Verdant-Kernel/groop"
+}
+
+variable "github_repository_id" {
+  description = "Immutable GitHub repository ID used in the WIF attribute condition."
+  type        = string
+  default     = "1503488978"
 }
