@@ -128,6 +128,30 @@ verify_serving_digest() {
   echo "Cloud Run is serving $want"
 }
 
+assert_plan_redacted() {
+  local plan="${1:-}"
+  local secret value
+  if [ ! -f "$plan" ]; then
+    echo "Plan summary $plan is missing." >&2
+    exit 1
+  fi
+  for secret in \
+    "${CLOUD_RUN_SERVICE}-session-secret" \
+    "${CLOUD_RUN_SERVICE}-internal-sync-token" \
+    "${CLOUD_RUN_SERVICE}-oidc-client-secret"
+  do
+    value="$(gcloud secrets versions access latest --secret="$secret" --project="$GCP_PROJECT_ID")"
+    if [ -z "$value" ]; then
+      echo "Secret $secret has an empty latest version." >&2
+      exit 1
+    fi
+    if grep -F -q -- "$value" "$plan"; then
+      echo "Published plan contains the value of $secret." >&2
+      exit 1
+    fi
+  done
+}
+
 deploy_digest() {
   local digest image revision
   digest="$(normalize_digest "$1")"
@@ -164,8 +188,9 @@ case "$cmd" in
   serving-image) serving_image ;;
   verify-serving-digest) verify_serving_digest "${1:-}" ;;
   deploy-digest) deploy_digest "${1:-}" ;;
+  assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|deploy-digest}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|deploy-digest|assert-plan-redacted}" >&2
     exit 1
     ;;
 esac

@@ -273,10 +273,9 @@ resource "google_cloud_scheduler_job" "sync" {
       "Content-Type"     = "application/json"
       "X-Internal-Token" = random_password.internal_sync_token.result
     }
-    oidc_token {
-      service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.app.uri
-    }
+    # Google provider 6.50.0 writes the API-injected Authorization header into
+    # state when oidc_token is set, so every later plan wants to edit this job.
+    # Daily sync authenticates with X-Internal-Token; Cloud Run allows unauthenticated invoke.
   }
 
   depends_on = [google_project_service.services]
