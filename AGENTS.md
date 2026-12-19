@@ -130,3 +130,19 @@ Create a root `Makefile` implementing these exact targets:
 - `make docker-build`:
   - Builds the multi-stage production Docker image (`CGO_ENABLED=0` Go binary with `-tags embed_frontend` + Litestream binary).
 
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as GitHub Issues in `Verdant-Kernel/groop` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
