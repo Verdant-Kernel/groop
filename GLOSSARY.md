@@ -53,7 +53,7 @@ A temporary per-**Game** stance (`Boost` or `Veto`) set by a **Member** inside a
 _Avoid_: Vote, ballot, session interest
 
 **Play Log**:
-A record of a **Game** picked by a **Group** from a **Session**, capturing the date and participating **Members**.
+A record of a **Game** picked and confirmed by a **Group** from a **Session**, capturing the date and participating **Members**.
 _Avoid_: Match history, session archive
 
 **Custom Tag**:
