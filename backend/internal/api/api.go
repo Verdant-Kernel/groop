@@ -426,6 +426,7 @@ func (s *Server) userBody(ctx context.Context, row gendb.User) (UserBody, error)
 var errForbidden = errors.New("email not allowed")
 
 func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (UserBody, error) {
+	ident.Email = strings.ToLower(strings.TrimSpace(ident.Email))
 	if ident.Email == "" || ident.Subject == "" || ident.Provider == "" {
 		return UserBody{}, fmt.Errorf("incomplete identity")
 	}

@@ -60,7 +60,6 @@ func (p *GoogleAuth) AuthorizationURL(state string) string {
 
 type tokenResponse struct {
 	AccessToken string `json:"access_token"`
-	IDToken     string `json:"id_token"`
 }
 
 type userInfo struct {

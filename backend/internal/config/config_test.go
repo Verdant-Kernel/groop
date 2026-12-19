@@ -16,6 +16,13 @@ func TestLoadProductionRejectsDevSecrets(t *testing.T) {
 	}
 
 	t.Setenv("INTERNAL_SYNC_TOKEN", "prod-sync-token")
+	if _, err := config.Load(); err == nil {
+		t.Fatal("expected error when Google OIDC credentials are missing")
+	}
+
+	t.Setenv("OIDC_CLIENT_ID", "prod-client")
+	t.Setenv("OIDC_CLIENT_SECRET", "prod-secret")
+	t.Setenv("OIDC_REDIRECT_URL", "https://groop.example/api/auth/google/callback")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)

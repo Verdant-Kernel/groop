@@ -34,15 +34,20 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	redirectFallback := ""
+	if devMode {
+		redirectFallback = "http://localhost:3000/api/auth/google/callback"
+	}
+
 	cfg := Config{
 		DevMode:             devMode,
 		Port:                port,
 		DBPath:              env("DB_PATH", "./data/groop.db"),
 		SessionSecret:       env("SESSION_SECRET", "dev-session-secret-change-me"),
 		InternalSyncToken:   env("INTERNAL_SYNC_TOKEN", "dev-internal-sync-token"),
-		OIDCClientID:        os.Getenv("OIDC_CLIENT_ID"),
-		OIDCClientSecret:    os.Getenv("OIDC_CLIENT_SECRET"),
-		OIDCRedirectURL:     env("OIDC_REDIRECT_URL", "http://localhost:8080/api/auth/google/callback"),
+		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
+		OIDCRedirectURL:     env("OIDC_REDIRECT_URL", redirectFallback),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
 		ExternalDataBaseURL: os.Getenv("EXTERNAL_DATA_BASE_URL"),
 		ExternalDataAPIKey:  os.Getenv("EXTERNAL_DATA_API_KEY"),
@@ -54,6 +59,9 @@ func Load() (Config, error) {
 		}
 		if cfg.InternalSyncToken == "" || cfg.InternalSyncToken == "dev-internal-sync-token" {
 			return Config{}, fmt.Errorf("INTERNAL_SYNC_TOKEN must be set when DEV_MODE=false")
+		}
+		if cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "" {
+			return Config{}, fmt.Errorf("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, and OIDC_REDIRECT_URL must be set when DEV_MODE=false")
 		}
 	}
 	return cfg, nil

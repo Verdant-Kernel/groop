@@ -1,7 +1,11 @@
 // Package dev provides deterministic, offline adapters used when DEV_MODE=true.
 package dev
 
-import "github.com/Verdant-Kernel/groop/backend/internal/ports"
+import (
+	"context"
+
+	"github.com/Verdant-Kernel/groop/backend/internal/ports"
+)
 
 // User is a seeded development persona.
 type User struct {
@@ -36,4 +40,17 @@ func (u User) Identity() ports.Identity {
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
 	}
+}
+
+// AuthProvider is a no-network identity provider for local development.
+type AuthProvider struct{}
+
+// AuthorizationURL returns a local path; development login does not redirect to an IdP.
+func (AuthProvider) AuthorizationURL(state string) string {
+	return "/api/dev/login?state=" + state
+}
+
+// Exchange returns the first seeded development identity.
+func (AuthProvider) Exchange(_ context.Context, _ string) (ports.Identity, error) {
+	return Users[0].Identity(), nil
 }

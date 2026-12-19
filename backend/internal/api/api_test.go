@@ -119,7 +119,7 @@ func TestGoogleOIDCSignInCreatesUserAndSession(t *testing.T) {
 	}
 
 	me := getMe(t, srv.URL, session)
-	if me.Email != "User@Example.COM" {
+	if me.Email != "user@example.com" {
 		t.Fatalf("email=%q", me.Email)
 	}
 	if len(me.Providers) != 1 || me.Providers[0] != "google" {

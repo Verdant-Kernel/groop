@@ -83,13 +83,11 @@ func mustConfig(opts *Options) config.Config {
 }
 
 func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.ExternalDataProvider) {
-	login := map[string]ports.AuthProvider{}
-	if cfg.OIDCClientID != "" && cfg.OIDCClientSecret != "" && cfg.OIDCRedirectURL != "" {
-		redirect := cfg.OIDCRedirectURL
-		login["google"] = live.NewGoogleAuth(cfg.OIDCClientID, cfg.OIDCClientSecret, redirect)
-	}
 	if cfg.DevMode {
-		return login, dev.DataProvider{}
+		return map[string]ports.AuthProvider{}, dev.DataProvider{}
 	}
-	return login, live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
+	return map[string]ports.AuthProvider{
+			"google": live.NewGoogleAuth(cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.OIDCRedirectURL),
+		},
+		live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
 }
