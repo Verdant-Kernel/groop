@@ -19,8 +19,9 @@ dev:
 	(cd frontend && bun --hot ./dev.ts) & \
 	wait
 
-# Extra flags for CI (Buildx GitHub Actions cache). Empty locally.
+# CI sets DOCKER_BUILD to `docker buildx build` so GitHub Actions cache flags apply.
+DOCKER_BUILD ?= docker build
 DOCKER_BUILD_ARGS ?=
 
 docker-build:
-	docker build $(DOCKER_BUILD_ARGS) -t groop:local .
+	$(DOCKER_BUILD) $(DOCKER_BUILD_ARGS) -t groop:local .

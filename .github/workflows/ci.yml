@@ -76,6 +76,7 @@ jobs:
 
       - name: make docker-build
         env:
-          # GHA cache needs the Buildx builder from setup-buildx; --load keeps the image in the local daemon.
+          # `docker build` ignores the Buildx builder that setup-buildx selects.
+          DOCKER_BUILD: docker buildx build
           DOCKER_BUILD_ARGS: --load --cache-from type=gha --cache-to type=gha,mode=max,ignore-error=true
         run: make docker-build
