@@ -1,6 +1,6 @@
 # Production
 
-One Cloud Run service `groop` in GCP project `vk-groop`, region `europe-north1`. Local development keeps the offline `DEV_MODE=true` defaults in `.env.example`. Production sets `DEV_MODE=false` in the Tofu Cloud Run template.
+One Cloud Run service `groop` in GCP project `vk-groop`, region `europe-north1`. The daily Cloud Scheduler sync job runs in `europe-central2` because Scheduler has no `europe-north1` location. Local development keeps the offline `DEV_MODE=true` defaults in `.env.example`. Production sets `DEV_MODE=false` in the Tofu Cloud Run template.
 
 After the first Tofu apply, record the canonical HTTPS origin as described below. Google sign-in, `/docs`, and `/openapi` all use that origin.
 

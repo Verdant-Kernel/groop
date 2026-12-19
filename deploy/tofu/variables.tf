@@ -10,6 +10,12 @@ variable "region" {
   default     = "europe-north1"
 }
 
+variable "scheduler_region" {
+  description = "Cloud Scheduler region. Scheduler has no europe-north1 location; europe-central2 is Google's fallback for Finland."
+  type        = string
+  default     = "europe-central2"
+}
+
 variable "service_name" {
   description = "Cloud Run service name."
   type        = string

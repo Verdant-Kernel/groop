@@ -525,6 +525,7 @@ PUBLIC_BASE_URL="$(strip_slash "$PUBLIC_BASE_URL")"
 write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
 FIRST_APPLY_PUBLIC_BASE_URL="$PUBLIC_BASE_URL"
 say "Tofu apply will use the digest-pinned image, oidc_client_id, and public_base_url. The client secret is not a Tofu variable."
+say "Cloud Run stays in ${REGION}. The daily Scheduler job is created in europe-central2."
 plan_and_apply "Apply this first production Tofu plan?" "First apply cancelled."
 
 # ── 11. GitHub production Environment ─────────────────────────────────────
