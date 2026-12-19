@@ -1,0 +1,14 @@
+# Single production Cloud Run deployment with GitHub WIF CD
+
+Groop ships as one production Cloud Run service in `vk-groop` (`europe-north1`), reached at the default Cloud Run HTTPS URL, with SQLite replicated by Litestream. After a human bootstrap, GitHub Actions deploys `main` through Workload Identity Federation, but only after CI succeeds and a maintainer approves the published Tofu plan. A second staging environment, custom domain, long-lived cloud keys, and unattended applies were rejected to keep the first live host cheap, single-writer, and reviewable.
+
+## Considered Options
+
+- **Cloud Run default URL first**: Avoids Preview domain mapping and a paid load balancer while Google sign-in is proven.
+- **Custom domain or staging on day one**: Clearer hostname or safer rehearsal, but extra DNS, cost, OAuth redirects, and a second SQLite replica before the product needs them.
+- **GitHub deploy with a stored service-account key**: Simpler than WIF, but a long-lived credential in a public repository.
+
+## Consequences
+
+- Preview deploys, custom domains, and Discord or Steam production credentials wait for later issues.
+- Fork pull requests never receive GCP credentials; only `main` workflow runs can federate.
