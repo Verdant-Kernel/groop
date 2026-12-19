@@ -1,0 +1,192 @@
+name: cd
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: vk-groop
+  GCP_REGION: europe-north1
+  CLOUD_RUN_SERVICE: groop
+  ARTIFACT_REPOSITORY: groop
+  ARTIFACT_IMAGE: groop
+  TOFU_DIR: deploy/tofu
+  TFSTATE_BUCKET: vk-groop-tfstate
+
+jobs:
+  plan:
+    if: >-
+      ${{
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      }}
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+      image: ${{ steps.image.outputs.image }}
+      sha: ${{ steps.image.outputs.sha }}
+      tfplan_uri: ${{ steps.plan.outputs.tfplan_uri }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Confirm the CI commit is on main
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$HEAD_SHA" origin/main
+
+      # Plan runs before production approval, so it cannot read Environment
+      # variables. The same non-secret WIF identifiers are also stored on the
+      # production Environment for apply and rollback.
+      - name: Require WIF identifiers
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SERVICE_ACCOUNT: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+        run: bash .github/scripts/production-cd.sh require-wif
+
+      - uses: ./.github/actions/gcp-auth
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Build and push image
+        id: image
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          image="$(bash .github/scripts/production-cd.sh image-repo)"
+          shortsha="$(git rev-parse --short HEAD)"
+          time_tag="$(date -u +%Y%m%d-%H%M)-${shortsha}"
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+          make docker-build
+          docker tag groop:local "${image}:${HEAD_SHA}"
+          docker tag groop:local "${image}:${time_tag}"
+          docker push "${image}:${HEAD_SHA}"
+          docker push "${image}:${time_tag}"
+          digest="$(gcloud artifacts docker images describe "${image}:${HEAD_SHA}" --format='value(image_summary.digest)')"
+          digest="$(bash .github/scripts/production-cd.sh normalize-digest "$digest")"
+          {
+            echo "image=${image}"
+            echo "digest=${digest}"
+            echo "sha=${HEAD_SHA}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Image"
+            echo
+            echo "- \`${image}:${HEAD_SHA}\`"
+            echo "- \`${image}:${time_tag}\`"
+            echo "- digest \`${digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.12.3
+          tofu_wrapper: false
+
+      - name: Read production Tofu variables
+        run: bash .github/scripts/production-cd.sh discover-tofu-vars >> "$GITHUB_ENV"
+
+      - name: Tofu plan
+        id: plan
+        working-directory: ${{ env.TOFU_DIR }}
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          export TF_VAR_image="${IMAGE}@${DIGEST}"
+          tofu init -input=false
+          # Keep plan output off the public job log until the redaction check passes.
+          tofu plan -input=false -no-color -out=tfplan > "$RUNNER_TEMP/tofu-plan.log"
+          tofu show -no-color tfplan > plan.txt
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted "$RUNNER_TEMP/tofu-plan.log"
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted plan.txt
+          tfplan_uri="gs://${TFSTATE_BUCKET}/cd/${GITHUB_RUN_ID}/tfplan"
+          gcloud storage cp tfplan "$tfplan_uri"
+          rm -f tfplan
+          echo "tfplan_uri=${tfplan_uri}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Tofu plan
+        working-directory: ${{ env.TOFU_DIR }}
+        run: |
+          {
+            echo "## Tofu plan"
+            echo
+            echo "Review this plan, then approve the \`production\` Environment to apply this saved plan and deploy."
+            echo
+            echo '```'
+            cat plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # GitHub keeps only the redacted human-readable plan. The binary plan
+      # stores secret values, so it stays in the private Tofu state bucket.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tofu-plan
+          path: deploy/tofu/plan.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Require WIF identifiers
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SERVICE_ACCOUNT: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+        run: bash .github/scripts/production-cd.sh require-wif
+
+      - uses: ./.github/actions/gcp-auth
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.12.3
+          tofu_wrapper: false
+
+      - name: Download private Tofu plan
+        working-directory: ${{ env.TOFU_DIR }}
+        env:
+          TFPLAN_URI: ${{ needs.plan.outputs.tfplan_uri }}
+        run: |
+          set -euo pipefail
+          gcloud storage cp "$TFPLAN_URI" tfplan
+
+      - name: Apply the published Tofu plan
+        working-directory: ${{ env.TOFU_DIR }}
+        run: |
+          set -euo pipefail
+          tofu init -input=false
+          tofu apply -input=false tfplan
+
+      - name: Deploy Cloud Run by digest
+        env:
+          DIGEST: ${{ needs.plan.outputs.digest }}
+        run: bash .github/scripts/production-cd.sh deploy-digest "$DIGEST"

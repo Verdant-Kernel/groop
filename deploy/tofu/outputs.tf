@@ -17,3 +17,33 @@ output "session_secret_id" {
   description = "Secret Manager secret ID for SESSION_SECRET."
   value       = google_secret_manager_secret.session_secret.secret_id
 }
+
+output "oidc_client_secret_id" {
+  description = "Secret Manager secret ID for the Google OIDC client secret. Bootstrap writes the version."
+  value       = google_secret_manager_secret.oidc_client_secret.secret_id
+}
+
+output "project_id" {
+  description = "GCP project ID."
+  value       = var.project_id
+}
+
+output "project_number" {
+  description = "GCP project number."
+  value       = data.google_project.current.number
+}
+
+output "workload_identity_provider" {
+  description = "Full Workload Identity provider resource name for GitHub Actions auth."
+  value       = google_iam_workload_identity_pool_provider.github.name
+}
+
+output "workload_identity_pool" {
+  description = "Workload Identity pool resource name."
+  value       = google_iam_workload_identity_pool.github.name
+}
+
+output "deploy_service_account" {
+  description = "Service account GitHub CD impersonates through Workload Identity Federation."
+  value       = google_service_account.deploy.email
+}

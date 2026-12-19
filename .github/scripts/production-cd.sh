@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Shared production CD helpers for GitHub Actions.
+set -euo pipefail
+
+GCP_PROJECT_ID="${GCP_PROJECT_ID:-vk-groop}"
+GCP_REGION="${GCP_REGION:-europe-north1}"
+CLOUD_RUN_SERVICE="${CLOUD_RUN_SERVICE:-groop}"
+ARTIFACT_REPOSITORY="${ARTIFACT_REPOSITORY:-groop}"
+ARTIFACT_IMAGE="${ARTIFACT_IMAGE:-groop}"
+
+image_repo() {
+  printf '%s-docker.pkg.dev/%s/%s/%s\n' \
+    "$GCP_REGION" "$GCP_PROJECT_ID" "$ARTIFACT_REPOSITORY" "$ARTIFACT_IMAGE"
+}
+
+require_wif_vars() {
+  if [ -z "${WORKLOAD_IDENTITY_PROVIDER:-}" ] || [ -z "${DEPLOY_SERVICE_ACCOUNT:-}" ]; then
+    echo "WORKLOAD_IDENTITY_PROVIDER and DEPLOY_SERVICE_ACCOUNT must be set as GitHub Actions variables."
+    echo "Jobs that run before production approval read repository variables."
+    exit 1
+  fi
+}
+
+normalize_digest() {
+  local raw="${1:-}"
+  raw="${raw##*@}"
+  if [[ ! "$raw" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "Image digest must be sha256:<64 hex chars>, optionally prefixed with the image repository." >&2
+    exit 1
+  fi
+  printf '%s\n' "$raw"
+}
+
+cloud_run_service_json() {
+  gcloud run services describe "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --format=json
+}
+
+discover_tofu_vars() {
+  cloud_run_service_json |
+    python3 -c '
+import json, sys
+
+data = json.load(sys.stdin)
+containers = (
+    data.get("spec", {}).get("template", {}).get("spec", {}).get("containers")
+    or data.get("template", {}).get("containers")
+    or []
+)
+if not containers:
+    raise SystemExit("Cloud Run service has no containers")
+
+env = {}
+for item in containers[0].get("env") or []:
+    name = item.get("name")
+    if name and "value" in item:
+        env[name] = item["value"]
+
+client_id = env.get("OIDC_CLIENT_ID", "").strip()
+redirect = env.get("OIDC_REDIRECT_URL", "").strip()
+suffix = "/api/auth/google/callback"
+if not client_id:
+    raise SystemExit("Cloud Run is missing OIDC_CLIENT_ID")
+if not redirect.endswith(suffix):
+    raise SystemExit("Cloud Run OIDC_REDIRECT_URL must end with /api/auth/google/callback")
+if "\n" in client_id or "\n" in redirect:
+    raise SystemExit("Cloud Run OIDC settings must be single-line values")
+
+print(f"TF_VAR_oidc_client_id={client_id}")
+print(f"TF_VAR_public_base_url={redirect[: -len(suffix)]}")
+'
+}
+
+serving_revision() {
+  cloud_run_service_json |
+    python3 -c '
+import json, sys
+
+data = json.load(sys.stdin)
+traffic = data.get("status", {}).get("traffic") or data.get("traffic") or []
+serving = [
+    item for item in traffic
+    if int(item.get("percent") or 0) > 0
+]
+if not serving:
+    latest = (
+        data.get("status", {}).get("latestReadyRevisionName")
+        or data.get("latestReadyRevision")
+        or ""
+    )
+    if not latest:
+        raise SystemExit("Cloud Run has no serving revision")
+    print(latest)
+    raise SystemExit(0)
+
+serving.sort(key=lambda item: int(item.get("percent") or 0), reverse=True)
+revision = serving[0].get("revisionName") or serving[0].get("revision") or ""
+if not revision:
+    raise SystemExit("Cloud Run traffic entry is missing a revision name")
+print(revision)
+'
+}
+
+serving_digest() {
+  local revision digest
+  revision="$(serving_revision)"
+  digest="$(gcloud run revisions describe "$revision" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --format='value(status.imageDigest)')"
+  normalize_digest "$digest"
+}
+
+serving_image() {
+  printf '%s@%s\n' "$(image_repo)" "$(serving_digest)"
+}
+
+verify_serving_digest() {
+  local want got
+  want="$(normalize_digest "$1")"
+  got="$(serving_digest)"
+  if [ "$got" != "$want" ]; then
+    echo "Serving digest is $got; expected $want. Previous ready revision remains in service if the new revision failed." >&2
+    exit 1
+  fi
+  echo "Cloud Run is serving $want"
+}
+
+assert_plan_redacted() {
+  local plan="${1:-}"
+  local secret value
+  if [ ! -f "$plan" ]; then
+    echo "Plan summary $plan is missing." >&2
+    exit 1
+  fi
+  for secret in \
+    "${CLOUD_RUN_SERVICE}-session-secret" \
+    "${CLOUD_RUN_SERVICE}-internal-sync-token" \
+    "${CLOUD_RUN_SERVICE}-oidc-client-secret"
+  do
+    value="$(gcloud secrets versions access latest --secret="$secret" --project="$GCP_PROJECT_ID")"
+    if [ -z "$value" ]; then
+      echo "Secret $secret has an empty latest version." >&2
+      exit 1
+    fi
+    if grep -F -q -- "$value" "$plan"; then
+      echo "Published plan contains the value of $secret." >&2
+      exit 1
+    fi
+  done
+}
+
+deploy_digest() {
+  local digest image revision
+  digest="$(normalize_digest "$1")"
+  image="$(image_repo)@${digest}"
+  # Update only the image. Cloud Run keeps the previous ready revision serving
+  # when the new revision fails its startup health check.
+  gcloud run services update "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --image="$image"
+  revision="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --format='value(status.latestReadyRevisionName)')"
+  if [ -z "$revision" ]; then
+    echo "Cloud Run has no ready revision after deploy." >&2
+    exit 1
+  fi
+  gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --to-revisions="${revision}=100"
+  verify_serving_digest "$digest"
+}
+
+cmd="${1:-}"
+shift || true
+case "$cmd" in
+  image-repo) image_repo ;;
+  require-wif) require_wif_vars ;;
+  normalize-digest) normalize_digest "${1:-}" ;;
+  discover-tofu-vars) discover_tofu_vars ;;
+  serving-digest) serving_digest ;;
+  serving-image) serving_image ;;
+  verify-serving-digest) verify_serving_digest "${1:-}" ;;
+  deploy-digest) deploy_digest "${1:-}" ;;
+  assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
+  *)
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|deploy-digest|assert-plan-redacted}" >&2
+    exit 1
+    ;;
+esac

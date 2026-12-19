@@ -1,12 +1,19 @@
 variable "project_id" {
   description = "GCP project ID."
   type        = string
+  default     = "vk-groop"
 }
 
 variable "region" {
   description = "GCP region. europe-north1 is Cloud Run Always Free eligible."
   type        = string
   default     = "europe-north1"
+}
+
+variable "scheduler_region" {
+  description = "Cloud Scheduler region. Scheduler has no europe-north1 location; europe-central2 is Google's fallback for Finland."
+  type        = string
+  default     = "europe-central2"
 }
 
 variable "service_name" {
@@ -16,13 +23,25 @@ variable "service_name" {
 }
 
 variable "image" {
-  description = "Container image URI deployed to Cloud Run."
+  description = "Container image URI deployed to Cloud Run. Must be pinned to a digest."
   type        = string
+
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "image must be pinned to a digest (repository@sha256:<64 hex chars>)."
+  }
 }
 
 variable "litestream_bucket_name" {
   description = "GCS bucket used for Litestream replication."
   type        = string
+  default     = "vk-groop-litestream"
+}
+
+variable "tfstate_bucket_name" {
+  description = "GCS bucket that stores Tofu state. Created during bootstrap, not by this stack."
+  type        = string
+  default     = "vk-groop-tfstate"
 }
 
 variable "public_base_url" {
@@ -35,14 +54,26 @@ variable "oidc_client_id" {
   type        = string
 }
 
-variable "oidc_client_secret" {
-  description = "Google OIDC client secret."
+variable "email_allowlist" {
+  description = "Comma-separated email allowlist. Production default is the deployment administrator."
   type        = string
-  sensitive   = true
+  default     = "dr.horv@gmail.com"
 }
 
-variable "email_allowlist" {
-  description = "Optional comma-separated email allowlist. Empty leaves sign-in open."
+variable "github_repository" {
+  description = "GitHub repository allowed to federate into the deploy service account."
   type        = string
-  default     = ""
+  default     = "Verdant-Kernel/groop"
+}
+
+variable "github_repository_id" {
+  description = "Immutable GitHub repository ID used in the WIF subject."
+  type        = string
+  default     = "1503488978"
+}
+
+variable "github_owner_id" {
+  description = "Immutable GitHub owner ID used in the WIF subject."
+  type        = string
+  default     = "371164811"
 }

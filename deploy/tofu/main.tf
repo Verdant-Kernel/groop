@@ -13,17 +13,30 @@ terraform {
 }
 
 provider "google" {
-  project = var.project_id
-  region  = var.region
+  project               = var.project_id
+  region                = var.region
+  billing_project       = var.project_id
+  user_project_override = true
+}
+
+data "google_project" "current" {
+  project_id = var.project_id
 }
 
 resource "google_project_service" "services" {
   for_each = toset([
-    "run.googleapis.com",
     "artifactregistry.googleapis.com",
-    "secretmanager.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudbilling.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
     "cloudscheduler.googleapis.com",
     "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "run.googleapis.com",
+    "secretmanager.googleapis.com",
+    "serviceusage.googleapis.com",
+    "storage.googleapis.com",
+    "sts.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
@@ -74,11 +87,6 @@ resource "google_secret_manager_secret" "oidc_client_secret" {
   depends_on = [google_project_service.services]
 }
 
-resource "google_secret_manager_secret_version" "oidc_client_secret" {
-  secret      = google_secret_manager_secret.oidc_client_secret.id
-  secret_data = var.oidc_client_secret
-}
-
 resource "google_secret_manager_secret_iam_member" "run_oidc_client_secret" {
   secret_id = google_secret_manager_secret.oidc_client_secret.id
   role      = "roles/secretmanager.secretAccessor"
@@ -122,11 +130,6 @@ resource "google_service_account" "run" {
   display_name = "Groop Cloud Run runtime"
 }
 
-resource "google_service_account" "scheduler" {
-  account_id   = "${var.service_name}-scheduler"
-  display_name = "Groop Cloud Scheduler invoker"
-}
-
 resource "google_storage_bucket_iam_member" "run_litestream" {
   bucket = google_storage_bucket.litestream.name
   role   = "roles/storage.objectAdmin"
@@ -148,7 +151,7 @@ resource "google_secret_manager_secret_iam_member" "run_sync_token" {
 resource "google_cloud_run_v2_service" "app" {
   name                = var.service_name
   location            = var.region
-  deletion_protection = false
+  deletion_protection = true
   ingress             = "INGRESS_TRAFFIC_ALL"
 
   template {
@@ -160,6 +163,14 @@ resource "google_cloud_run_v2_service" "app" {
 
     containers {
       image = var.image
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+        cpu_idle = true
+      }
 
       env {
         name  = "DEV_MODE"
@@ -226,7 +237,6 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.run_oidc_client_secret,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,
-    google_secret_manager_secret_version.oidc_client_secret,
   ]
 }
 
@@ -237,17 +247,10 @@ resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   member   = "allUsers"
 }
 
-resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
-  name     = google_cloud_run_v2_service.app.name
-  location = google_cloud_run_v2_service.app.location
-  role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.scheduler.email}"
-}
-
 resource "google_cloud_scheduler_job" "sync" {
   name             = "${var.service_name}-sync"
-  region           = var.region
-  schedule         = "*/15 * * * *"
+  region           = var.scheduler_region
+  schedule         = "0 0 * * *"
   time_zone        = "Etc/UTC"
   attempt_deadline = "320s"
 
@@ -258,10 +261,44 @@ resource "google_cloud_scheduler_job" "sync" {
       "Content-Type"     = "application/json"
       "X-Internal-Token" = random_password.internal_sync_token.result
     }
-    oidc_token {
-      service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.app.uri
+    # Google provider 6.50.0 writes the API-injected Authorization header into
+    # state when oidc_token is set, so every later plan wants to edit this job.
+    # Daily sync authenticates with X-Internal-Token; Cloud Run allows unauthenticated invoke.
+  }
+
+  depends_on = [google_project_service.services]
+}
+
+resource "google_billing_budget" "monthly" {
+  billing_account = data.google_project.current.billing_account
+  display_name    = "${var.service_name}-monthly"
+
+  budget_filter {
+    projects        = ["projects/${data.google_project.current.number}"]
+    calendar_period = "MONTH"
+  }
+
+  amount {
+    specified_amount {
+      units = "5"
     }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.5
+  }
+  threshold_rules {
+    threshold_percent = 0.9
+  }
+  threshold_rules {
+    threshold_percent = 1.0
+  }
+
+  all_updates_rule {
+    # Provider 6.x requires this or pubsub_topic. An empty list keeps alerts
+    # email-only: project owners, with no Pub/Sub and no spend cap.
+    monitoring_notification_channels = []
+    enable_project_level_recipients  = true
   }
 
   depends_on = [google_project_service.services]
