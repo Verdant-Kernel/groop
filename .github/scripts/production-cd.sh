@@ -16,7 +16,7 @@ image_repo() {
 require_wif_vars() {
   if [ -z "${WORKLOAD_IDENTITY_PROVIDER:-}" ] || [ -z "${DEPLOY_SERVICE_ACCOUNT:-}" ]; then
     echo "WORKLOAD_IDENTITY_PROVIDER and DEPLOY_SERVICE_ACCOUNT must be set as GitHub Actions variables."
-    echo "Pre-approval jobs read repository variables; production Environment variables override them on gated jobs."
+    echo "Jobs that run before production approval read repository variables."
     exit 1
   fi
 }
