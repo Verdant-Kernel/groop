@@ -126,6 +126,8 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Keep the saved plan until GitHub's default 90-day artifact expiry so a
+      # delayed production approval can still apply the reviewed plan.
       - uses: actions/upload-artifact@v7
         with:
           name: tofu-plan
@@ -133,7 +135,7 @@ jobs:
             deploy/tofu/plan.txt
             deploy/tofu/tfplan
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 90
 
   apply:
     needs: plan
