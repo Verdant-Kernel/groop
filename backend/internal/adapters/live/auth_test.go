@@ -121,18 +121,40 @@ func TestGoogleExchangeRejectsUnverifiedEmail(t *testing.T) {
 	}
 }
 
-func TestGoogleExchangeRetriesOnServerError(t *testing.T) {
+func TestGoogleExchangeDoesNotRetryTokenEndpoint(t *testing.T) {
 	var hits int
 	mux := http.NewServeMux()
 	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	p := live.NewGoogleAuth("client-id", "client-secret", "https://groop.test/callback")
+	p.TokenURL = srv.URL + "/token"
+	p.UserInfoURL = srv.URL + "/userinfo"
+
+	if _, err := p.Exchange(t.Context(), "auth-code"); err == nil {
+		t.Fatal("expected token failure")
+	}
+	if hits != 1 {
+		t.Fatalf("token hits=%d, want 1", hits)
+	}
+}
+
+func TestGoogleExchangeRetriesUserInfoOnServerError(t *testing.T) {
+	var hits int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "access-1"})
+	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) {
 		hits++
 		if hits == 1 {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "access-1"})
-	})
-	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"sub":            "sub-123",
 			"email":          "pat@example.com",
@@ -151,6 +173,6 @@ func TestGoogleExchangeRetriesOnServerError(t *testing.T) {
 		t.Fatalf("exchange after retry: %v", err)
 	}
 	if hits < 2 {
-		t.Fatalf("token hits=%d, want retry", hits)
+		t.Fatalf("userinfo hits=%d, want retry", hits)
 	}
 }

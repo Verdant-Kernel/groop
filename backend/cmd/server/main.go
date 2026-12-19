@@ -26,10 +26,13 @@ type Options struct {
 
 func main() {
 	cli := humacli.New(func(hooks humacli.Hooks, opts *Options) {
-		cfg := mustConfig(opts)
-		login, dataProvider := providers(cfg)
-
 		hooks.OnStart(func() {
+			if err := config.ApplyDotEnv(); err != nil {
+				log.Fatal(err)
+			}
+			cfg := mustConfig(opts)
+			login, dataProvider := providers(cfg)
+
 			ctx := context.Background()
 			sqlDB, err := db.Open(ctx, cfg.DBPath)
 			if err != nil {

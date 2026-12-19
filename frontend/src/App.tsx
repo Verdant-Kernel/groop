@@ -6,6 +6,30 @@ import type { DevUserBody, UserBody } from "./api/gen/types.gen";
 
 type View = "session-finder" | "games" | "upcoming" | "discover" | "needs-info" | "settings";
 
+function DevUserButtons({
+  users,
+  className,
+  testIdPrefix,
+  onPick,
+}: {
+  users: DevUserBody[];
+  className: string;
+  testIdPrefix: string;
+  onPick: (subject: string) => void;
+}) {
+  return users.map((devUser) => (
+    <button
+      key={devUser.subject}
+      type="button"
+      className={className}
+      data-testid={`${testIdPrefix}${devUser.subject}`}
+      onClick={() => onPick(devUser.subject)}
+    >
+      {devUser.displayName}
+    </button>
+  ));
+}
+
 const NAV: { id: View; label: string; testId: string }[] = [
   { id: "session-finder", label: "Session Finder", testId: "nav-session-finder" },
   { id: "games", label: "Games", testId: "nav-games" },
@@ -92,17 +116,12 @@ export function App() {
             <div className="dev-switcher" data-testid="dev-switcher">
               <p>Development Users</p>
               <div className="dev-list">
-                {devUsers.map((persona) => (
-                  <button
-                    key={persona.subject}
-                    type="button"
-                    className="btn"
-                    data-testid={`dev-user-${persona.subject}`}
-                    onClick={() => void signInDev(persona.subject)}
-                  >
-                    {persona.displayName}
-                  </button>
-                ))}
+                <DevUserButtons
+                  users={devUsers}
+                  className="btn"
+                  testIdPrefix="dev-user-"
+                  onPick={(subject) => void signInDev(subject)}
+                />
               </div>
             </div>
           ) : null}
@@ -156,17 +175,12 @@ export function App() {
           </div>
           {devUsers.length > 0 ? (
             <div className="dev-switcher compact" data-testid="sidebar-dev-switcher">
-              {devUsers.map((persona) => (
-                <button
-                  key={persona.subject}
-                  type="button"
-                  className="chip"
-                  data-testid={`sidebar-dev-user-${persona.subject}`}
-                  onClick={() => void signInDev(persona.subject)}
-                >
-                  {persona.displayName}
-                </button>
-              ))}
+              <DevUserButtons
+                users={devUsers}
+                className="chip"
+                testIdPrefix="sidebar-dev-user-"
+                onPick={(subject) => void signInDev(subject)}
+              />
             </div>
           ) : null}
           <button

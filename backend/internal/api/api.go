@@ -413,9 +413,17 @@ func (s *Server) userFromCookie(ctx context.Context, value string) (UserBody, er
 }
 
 func (s *Server) userBody(ctx context.Context, row gendb.User) (UserBody, error) {
-	providers, err := s.q.ListIdentitiesByUser(ctx, row.ID)
+	body, err := userBodyFrom(ctx, s.q, row)
 	if err != nil {
 		return UserBody{}, huma.Error500InternalServerError("user lookup failed")
+	}
+	return body, nil
+}
+
+func userBodyFrom(ctx context.Context, q *gendb.Queries, row gendb.User) (UserBody, error) {
+	providers, err := q.ListIdentitiesByUser(ctx, row.ID)
+	if err != nil {
+		return UserBody{}, err
 	}
 	if providers == nil {
 		providers = []string{}
@@ -433,31 +441,48 @@ func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (User
 	if !s.cfg.EmailAllowed(ident.Email) {
 		return UserBody{}, errForbidden
 	}
+	if s.db == nil {
+		return UserBody{}, fmt.Errorf("database unavailable")
+	}
 
-	existing, err := s.q.GetIdentity(ctx, gendb.GetIdentityParams{
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return UserBody{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+
+	existing, err := q.GetIdentity(ctx, gendb.GetIdentityParams{
 		Provider: ident.Provider,
 		Subject:  ident.Subject,
 	})
 	if err == nil {
-		row, getErr := s.q.GetUser(ctx, existing.UserID)
+		row, getErr := q.GetUser(ctx, existing.UserID)
 		if getErr != nil {
 			return UserBody{}, getErr
 		}
 		if !s.cfg.EmailAllowed(row.Email) {
 			return UserBody{}, errForbidden
 		}
-		return s.userBody(ctx, row)
+		body, bodyErr := userBodyFrom(ctx, q, row)
+		if bodyErr != nil {
+			return UserBody{}, bodyErr
+		}
+		if err := tx.Commit(); err != nil {
+			return UserBody{}, err
+		}
+		return body, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return UserBody{}, err
 	}
 
-	user, err := s.q.GetUserByEmail(ctx, ident.Email)
+	user, err := q.GetUserByEmail(ctx, ident.Email)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return UserBody{}, err
 		}
-		user, err = s.q.CreateUser(ctx, gendb.CreateUserParams{
+		user, err = q.CreateUser(ctx, gendb.CreateUserParams{
 			Email:       ident.Email,
 			DisplayName: ident.DisplayName,
 		})
@@ -465,14 +490,21 @@ func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (User
 			return UserBody{}, err
 		}
 	}
-	if err := s.q.CreateIdentity(ctx, gendb.CreateIdentityParams{
+	if err := q.CreateIdentity(ctx, gendb.CreateIdentityParams{
 		UserID:   user.ID,
 		Provider: ident.Provider,
 		Subject:  ident.Subject,
 	}); err != nil {
 		return UserBody{}, err
 	}
-	return s.userBody(ctx, user)
+	body, err := userBodyFrom(ctx, q, user)
+	if err != nil {
+		return UserBody{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return UserBody{}, err
+	}
+	return body, nil
 }
 
 func tokenOK(got, want string) bool {

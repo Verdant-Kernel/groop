@@ -13,7 +13,7 @@ make dev
 
 Open [http://localhost:3000](http://localhost:3000). The UI is on port 3000 and proxies `/api` to the Go server on port 8080. In development mode, sign in with a seeded persona such as Ada. API docs are at [http://localhost:3000/docs](http://localhost:3000/docs).
 
-Local defaults match `.env.example` (`DEV_MODE=true`, SQLite at `backend/data/groop.db`). The process reads environment variables; it does not load a `.env` file.
+Copy `.env.example` to `.env` at the repo root for local secrets. On startup the server loads the nearest `.env` and leaves already-exported variables unchanged. Defaults match `.env.example` (`DEV_MODE=true`, SQLite at `backend/data/groop.db`).
 
 ## Checks
 

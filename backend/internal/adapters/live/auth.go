@@ -79,7 +79,8 @@ func (p *GoogleAuth) Exchange(ctx context.Context, code string) (ports.Identity,
 	form.Set("client_secret", p.ClientSecret)
 
 	var tok tokenResponse
-	if err := p.doJSON(ctx, http.MethodPost, p.TokenURL, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", "", &tok); err != nil {
+	// Authorization codes are single-use, so a retry can turn a successful exchange into a failure.
+	if err := p.doJSON(ctx, http.MethodPost, p.TokenURL, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", "", 0, &tok); err != nil {
 		return ports.Identity{}, err
 	}
 	if tok.AccessToken == "" {
@@ -87,7 +88,7 @@ func (p *GoogleAuth) Exchange(ctx context.Context, code string) (ports.Identity,
 	}
 
 	var info userInfo
-	if err := p.doJSON(ctx, http.MethodGet, p.UserInfoURL, nil, "", tok.AccessToken, &info); err != nil {
+	if err := p.doJSON(ctx, http.MethodGet, p.UserInfoURL, nil, "", tok.AccessToken, maxRetries, &info); err != nil {
 		return ports.Identity{}, err
 	}
 	if info.Sub == "" || info.Email == "" {
@@ -119,7 +120,7 @@ func emailVerified(v any) bool {
 	}
 }
 
-func (p *GoogleAuth) doJSON(ctx context.Context, method, rawURL string, body io.Reader, contentType, bearer string, dest any) error {
+func (p *GoogleAuth) doJSON(ctx context.Context, method, rawURL string, body io.Reader, contentType, bearer string, retries int, dest any) error {
 	var lastErr error
 	var bodyBytes []byte
 	if body != nil {
@@ -130,7 +131,7 @@ func (p *GoogleAuth) doJSON(ctx context.Context, method, rawURL string, body io.
 		bodyBytes = b
 	}
 
-	for attempt := 0; attempt <= maxRetries; attempt++ {
+	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():

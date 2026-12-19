@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
@@ -179,6 +180,44 @@ func TestAllowlistBlocksUnknownEmailAndAllowsCaseInsensitiveMatch(t *testing.T) 
 	allowed := startServer(t, cfg, stubGoogle("Allowed@Example.COM"))
 	if status := completeGoogleLogin(t, allowed.URL); status != http.StatusFound {
 		t.Fatalf("allowed status %d, want 302", status)
+	}
+}
+
+func TestAllowlistBlocksReturningUser(t *testing.T) {
+	cfg := testConfig(t, false)
+	cfg.EmailAllowlist = []string{"user@example.com"}
+	first := startServer(t, cfg, stubGoogle("user@example.com"))
+	if status := completeGoogleLogin(t, first.URL); status != http.StatusFound {
+		t.Fatalf("first login status %d, want 302", status)
+	}
+
+	cfg.EmailAllowlist = []string{"other@example.com"}
+	second := startServer(t, cfg, stubGoogle("user@example.com"))
+	if status := completeGoogleLogin(t, second.URL); status != http.StatusForbidden {
+		t.Fatalf("returning login status %d, want 403", status)
+	}
+}
+
+func TestConcurrentFirstGoogleLoginCreatesOneUser(t *testing.T) {
+	srv := startServer(t, testConfig(t, false), stubGoogle("race@example.com"))
+	var wg sync.WaitGroup
+	statuses := make([]int, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			statuses[i], errs[i] = googleLoginStatus(srv.URL)
+		}(i)
+	}
+	wg.Wait()
+	for i := range 2 {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if statuses[i] != http.StatusFound {
+			t.Fatalf("login %d status %d, want 302", i, statuses[i])
+		}
 	}
 }
 
@@ -381,33 +420,41 @@ func getMe(t *testing.T, base string, session *http.Cookie) meBody {
 
 func completeGoogleLogin(t *testing.T, base string) int {
 	t.Helper()
-	client := noRedirectClient()
-	start, err := client.Get(base + "/api/auth/google/start")
+	status, err := googleLoginStatus(base)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return status
+}
+
+func googleLoginStatus(base string) (int, error) {
+	client := noRedirectClient()
+	start, err := client.Get(base + "/api/auth/google/start")
+	if err != nil {
+		return 0, err
+	}
 	defer func() { _ = start.Body.Close() }()
 	if start.StatusCode != http.StatusFound {
-		return start.StatusCode
+		return start.StatusCode, nil
 	}
 	stateCookie := cookieNamed(start.Cookies(), "groop_oauth_state")
 	loc, err := url.Parse(start.Header.Get("Location"))
 	if err != nil {
-		t.Fatal(err)
+		return 0, err
 	}
 	req, err := http.NewRequest(http.MethodGet, base+"/api/auth/google/callback?code=good-code&state="+url.QueryEscape(loc.Query().Get("state")), nil)
 	if err != nil {
-		t.Fatal(err)
+		return 0, err
 	}
 	if stateCookie != nil {
 		req.AddCookie(stateCookie)
 	}
 	callback, err := client.Do(req)
 	if err != nil {
-		t.Fatal(err)
+		return 0, err
 	}
 	defer func() { _ = callback.Body.Close() }()
-	return callback.StatusCode
+	return callback.StatusCode, nil
 }
 
 func devLogin(t *testing.T, base, subject string) *http.Cookie {

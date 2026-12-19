@@ -15,7 +15,7 @@ check: gen
 dev:
 	@set -e; \
 	trap 'kill 0' INT TERM EXIT; \
-	(cd backend && DEV_MODE=true go run ./cmd/server) & \
+	(cd backend && go run ./cmd/server) & \
 	(cd frontend && bun --hot ./dev.ts) & \
 	wait
 
