@@ -17,8 +17,13 @@ variable "service_name" {
 }
 
 variable "image" {
-  description = "Container image URI deployed to Cloud Run."
+  description = "Container image URI deployed to Cloud Run. Must be pinned to a digest."
   type        = string
+
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "image must be pinned to a digest (repository@sha256:<64 hex chars>)."
+  }
 }
 
 variable "litestream_bucket_name" {
@@ -56,7 +61,13 @@ variable "github_repository" {
 }
 
 variable "github_repository_id" {
-  description = "Immutable GitHub repository ID used in the WIF attribute condition."
+  description = "Immutable GitHub repository ID used in the WIF subject."
   type        = string
   default     = "1503488978"
+}
+
+variable "github_owner_id" {
+  description = "Immutable GitHub owner ID used in the WIF subject."
+  type        = string
+  default     = "371164811"
 }

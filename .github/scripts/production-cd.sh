@@ -31,11 +31,15 @@ normalize_digest() {
   printf '%s\n' "$raw"
 }
 
-discover_tofu_vars() {
+cloud_run_service_json() {
   gcloud run services describe "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
-    --format=json |
+    --format=json
+}
+
+discover_tofu_vars() {
+  cloud_run_service_json |
     python3 -c '
 import json, sys
 
@@ -70,10 +74,7 @@ print(f"TF_VAR_public_base_url={redirect[: -len(suffix)]}")
 }
 
 serving_revision() {
-  gcloud run services describe "$CLOUD_RUN_SERVICE" \
-    --project="$GCP_PROJECT_ID" \
-    --region="$GCP_REGION" \
-    --format=json |
+  cloud_run_service_json |
     python3 -c '
 import json, sys
 
@@ -110,6 +111,10 @@ serving_digest() {
     --region="$GCP_REGION" \
     --format='value(status.imageDigest)')"
   normalize_digest "$digest"
+}
+
+serving_image() {
+  printf '%s@%s\n' "$(image_repo)" "$(serving_digest)"
 }
 
 verify_serving_digest() {
@@ -156,10 +161,11 @@ case "$cmd" in
   normalize-digest) normalize_digest "${1:-}" ;;
   discover-tofu-vars) discover_tofu_vars ;;
   serving-digest) serving_digest ;;
+  serving-image) serving_image ;;
   verify-serving-digest) verify_serving_digest "${1:-}" ;;
   deploy-digest) deploy_digest "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|verify-serving-digest|deploy-digest}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|deploy-digest}" >&2
     exit 1
     ;;
 esac

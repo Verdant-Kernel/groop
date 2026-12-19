@@ -307,5 +307,12 @@ resource "google_billing_budget" "monthly" {
     threshold_percent = 1.0
   }
 
+  all_updates_rule {
+    # Provider 6.x requires this or pubsub_topic. An empty list keeps alerts
+    # email-only: project owners, with no Pub/Sub and no spend cap.
+    monitoring_notification_channels = []
+    enable_project_level_recipients  = true
+  }
+
   depends_on = [google_project_service.services]
 }

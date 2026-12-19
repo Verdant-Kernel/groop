@@ -1,0 +1,24 @@
+name: Production GCP auth
+description: Federate into the production deploy service account with Workload Identity.
+
+inputs:
+  project_id:
+    description: GCP project ID
+    required: true
+  workload_identity_provider:
+    description: Workload Identity provider resource name
+    required: true
+  service_account:
+    description: Deploy service account email
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: google-github-actions/auth@v3
+      with:
+        project_id: ${{ inputs.project_id }}
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        service_account: ${{ inputs.service_account }}
+
+    - uses: google-github-actions/setup-gcloud@v3

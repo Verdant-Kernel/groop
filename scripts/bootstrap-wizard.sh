@@ -247,6 +247,8 @@ need_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "Install $1 and re-run this wizard."
 }
 
+PLACEHOLDER_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${SERVICE_NAME}/${SERVICE_NAME}@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
 strip_slash() {
   local value="$1"
   printf '%s' "${value%/}"
@@ -264,6 +266,31 @@ tofu_output() {
   tofu -chdir="$TOFU_DIR" output -raw "$1"
 }
 
+plan_and_apply() {
+  local prompt="$1"
+  local cancel="$2"
+  tofu_var_args
+  PLAN_FILE="$(mktemp)"
+  tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${TOFU_VARS[@]}"
+  confirm "$prompt" || die "$cancel"
+  tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
+  rm -f "$PLAN_FILE"
+}
+
+pin_image_digest() {
+  local ref="$1" digest
+  digest="$(gcloud artifacts docker images describe "$ref" --format='value(image_summary.digest)')"
+  digest="${digest##*@}"
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "Could not resolve a digest for ${ref}."
+  IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${SERVICE_NAME}/${SERVICE_NAME}@${digest}"
+}
+
+cloud_run_exists() {
+  gcloud run services describe "$SERVICE_NAME" \
+    --project="$PROJECT_ID" \
+    --region="$REGION" >/dev/null 2>&1
+}
+
 # GitHub Environment variables, not repo variables. The library set_var helper
 # cannot target an Environment, so this stays below the STAGES marker.
 set_production_var() {
@@ -279,14 +306,43 @@ set_production_var() {
 }
 
 ensure_production_environment() {
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    if gh api --method PUT "repos/${GITHUB_REPO}/environments/${GITHUB_ENVIRONMENT}" >/dev/null 2>&1; then
-      printf '  %s✓ ensured%s GitHub Environment %s\n' "$GREEN" "$RESET" "$GITHUB_ENVIRONMENT"
-      return
-    fi
+  local reviewer_id reviewer_login policy_json policy_id policy_name
+  if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
+    die "GitHub CLI is required to configure the ${GITHUB_ENVIRONMENT} Environment approval gate."
   fi
-  SKIPPED+=("GitHub Environment $GITHUB_ENVIRONMENT")
-  warn "could not create GitHub Environment $GITHUB_ENVIRONMENT; create it in repo settings"
+  reviewer_id="$(gh api user --jq .id)"
+  reviewer_login="$(gh api user --jq .login)"
+  [[ -n "$reviewer_id" ]] || die "Could not read the GitHub user id for the required reviewer."
+  python3 - "$reviewer_id" <<'PY' | gh api --method PUT "repos/${GITHUB_REPO}/environments/${GITHUB_ENVIRONMENT}" --input - >/dev/null
+import json, sys
+print(json.dumps({
+    "wait_timer": 0,
+    "prevent_self_review": False,
+    "reviewers": [{"type": "User", "id": int(sys.argv[1])}],
+    "deployment_branch_policy": {
+        "protected_branches": False,
+        "custom_branch_policies": True,
+    },
+}))
+PY
+  policy_json="$(gh api "repos/${GITHUB_REPO}/environments/${GITHUB_ENVIRONMENT}/deployment-branch-policies")"
+  printf '%s' "$policy_json" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+for item in data.get("branch_policies") or []:
+    print("%s\t%s" % (item.get("id"), item.get("name")))
+' | while IFS=$'\t' read -r policy_id policy_name; do
+    [[ -n "$policy_id" ]] || continue
+    if [[ "$policy_name" != "main" ]]; then
+      gh api --method DELETE "repos/${GITHUB_REPO}/environments/${GITHUB_ENVIRONMENT}/deployment-branch-policies/${policy_id}" >/dev/null
+    fi
+  done
+  if ! printf '%s' "$policy_json" | python3 -c 'import json,sys; names=[i.get("name") for i in (json.load(sys.stdin).get("branch_policies") or [])]; raise SystemExit(0 if "main" in names else 1)'; then
+    gh api --method POST "repos/${GITHUB_REPO}/environments/${GITHUB_ENVIRONMENT}/deployment-branch-policies" \
+      -f name="main" -f type="branch" >/dev/null
+  fi
+  printf '  %s✓ configured%s GitHub Environment %s: reviewer %s, self-approval allowed, deployments from main only\n' \
+    "$GREEN" "$RESET" "$GITHUB_ENVIRONMENT" "$reviewer_login"
 }
 
 record_check() {
@@ -316,6 +372,7 @@ need_cmd docker
 need_cmd gh
 need_cmd git
 need_cmd make
+need_cmd python3
 docker info >/dev/null 2>&1 || die "Start Docker, then re-run this wizard."
 say "Signed in gcloud account:"
 gcloud auth list --filter=status:ACTIVE --format='value(account)' || true
@@ -414,7 +471,7 @@ tofu -chdir="$TOFU_DIR" apply -input=false -auto-approve \
   -target=google_project_service.services \
   -target=google_artifact_registry_repository.images \
   -target=google_secret_manager_secret.oidc_client_secret \
-  -var="image=unused" \
+  -var="image=${PLACEHOLDER_IMAGE}" \
   -var="oidc_client_id=${OIDC_CLIENT_ID}" \
   -var="public_base_url=https://unused.invalid"
 
@@ -431,15 +488,25 @@ note "Secret Manager now has a new latest version of ${OIDC_SECRET_ID}."
 
 # ── 9. First image ────────────────────────────────────────────────────────
 stage "Build and push the first image"
-GIT_SHA="$(git -C "$WIZARD_ROOT" rev-parse HEAD)"
-IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${SERVICE_NAME}/${SERVICE_NAME}:${GIT_SHA}"
-say "The first image is built on this machine so Cloud Run can be created before GitHub CD exists."
-say "Image: ${IMAGE}"
-confirm "Build with make docker-build and push ${IMAGE}?" || die "The first image is required before the first full apply."
-make -C "$WIZARD_ROOT" docker-build
-gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
-docker tag groop:local "$IMAGE"
-docker push "$IMAGE"
+if cloud_run_exists; then
+  say "Cloud Run ${SERVICE_NAME} already exists. Re-running this wizard keeps the serving digest."
+  say "Later image deploys belong to GitHub CD, not a laptop tag."
+  IMAGE="$(bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" serving-image)"
+  say "Keeping ${IMAGE}"
+else
+  GIT_SHA="$(git -C "$WIZARD_ROOT" rev-parse HEAD)"
+  IMAGE_TAG="${REGION}-docker.pkg.dev/${PROJECT_ID}/${SERVICE_NAME}/${SERVICE_NAME}:${GIT_SHA}"
+  say "The first image is built on this machine so Cloud Run can be created before GitHub CD exists."
+  say "Cloud Run is pinned to the pushed digest, not the movable tag."
+  say "Image tag: ${IMAGE_TAG}"
+  confirm "Build with make docker-build and push ${IMAGE_TAG}?" || die "The first image is required before the first full apply."
+  make -C "$WIZARD_ROOT" docker-build
+  gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+  docker tag groop:local "$IMAGE_TAG"
+  docker push "$IMAGE_TAG"
+  pin_image_digest "$IMAGE_TAG"
+  say "Pinned digest: ${IMAGE}"
+fi
 write_env IMAGE "$IMAGE"
 
 # ── 10. First apply ───────────────────────────────────────────────────────
@@ -457,45 +524,31 @@ PUBLIC_BASE_URL="$(strip_slash "$PUBLIC_BASE_URL")"
 [[ -n "$PUBLIC_BASE_URL" ]] || die "public_base_url is required."
 write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
 FIRST_APPLY_PUBLIC_BASE_URL="$PUBLIC_BASE_URL"
-say "Tofu apply will use image, oidc_client_id, and public_base_url. The client secret is not a Tofu variable."
-tofu_var_args
-PLAN_FILE="$(mktemp)"
-tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${TOFU_VARS[@]}"
-confirm "Apply this first production Tofu plan?" || die "First apply cancelled."
-tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
-rm -f "$PLAN_FILE"
+say "Tofu apply will use the digest-pinned image, oidc_client_id, and public_base_url. The client secret is not a Tofu variable."
+plan_and_apply "Apply this first production Tofu plan?" "First apply cancelled."
 
 # ── 11. GitHub production Environment ─────────────────────────────────────
 stage "Capture WIF identifiers into GitHub production"
-say "Store only non-secret Workload Identity identifiers in the ${GITHUB_ENVIRONMENT} Environment."
+say "The wizard configures the ${GITHUB_ENVIRONMENT} Environment approval gate:"
+say "required reviewer is you, self-approval is allowed, and deployments are limited to main."
+say "Store only non-secret Workload Identity identifiers in that Environment."
 say "The Google client secret is not a GitHub secret or variable."
 open_url "https://github.com/${GITHUB_REPO}/settings/environments"
 WORKLOAD_IDENTITY_PROVIDER="$(tofu_output workload_identity_provider)"
-WORKLOAD_IDENTITY_POOL="$(tofu_output workload_identity_pool)"
 DEPLOY_SERVICE_ACCOUNT="$(tofu_output deploy_service_account)"
-PROJECT_NUMBER="$(tofu_output project_number)"
 say "workload_identity_provider=${WORKLOAD_IDENTITY_PROVIDER}"
-say "workload_identity_pool=${WORKLOAD_IDENTITY_POOL}"
 say "deploy_service_account=${DEPLOY_SERVICE_ACCOUNT}"
-say "project_id=${PROJECT_ID}"
-say "project_number=${PROJECT_NUMBER}"
 ensure_production_environment
 set_production_var WORKLOAD_IDENTITY_PROVIDER "$WORKLOAD_IDENTITY_PROVIDER"
-set_production_var WORKLOAD_IDENTITY_POOL "$WORKLOAD_IDENTITY_POOL"
 set_production_var DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
-set_production_var PROJECT_ID "$PROJECT_ID"
-set_production_var PROJECT_NUMBER "$PROJECT_NUMBER"
-# Plan and image-push jobs run before production approval, so they cannot
-# read Environment variables. Mirror the non-secret WIF identifiers as
-# repository variables for those jobs.
+# Plan jobs run before production approval, so they cannot read Environment
+# variables. Mirror the two non-secret WIF identifiers those jobs need as
+# repository variables.
 set_var WORKLOAD_IDENTITY_PROVIDER "$WORKLOAD_IDENTITY_PROVIDER"
 set_var DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
 write_env WORKLOAD_IDENTITY_PROVIDER "$WORKLOAD_IDENTITY_PROVIDER"
-write_env WORKLOAD_IDENTITY_POOL "$WORKLOAD_IDENTITY_POOL"
 write_env DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
-write_env PROJECT_NUMBER "$PROJECT_NUMBER"
-step "If GitHub asks, add yourself as a required reviewer on ${GITHUB_ENVIRONMENT} so later CD waits for you."
-pause "Press Enter after the Environment variables look right."
+pause "Press Enter after the Environment approval gate and variables look right."
 
 # ── 12. Canonical URL ─────────────────────────────────────────────────────
 stage "Set public_base_url from the canonical Cloud Run URL"
@@ -538,12 +591,7 @@ else
   say "Canonical URL is ${CLOUD_RUN_URI}."
   PUBLIC_BASE_URL="$CLOUD_RUN_URI"
   write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
-  tofu_var_args
-  PLAN_FILE="$(mktemp)"
-  tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${TOFU_VARS[@]}"
-  confirm "Re-apply Tofu with public_base_url=${PUBLIC_BASE_URL}?" || die "Re-apply cancelled; Google sign-in will not match the live URL."
-  tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
-  rm -f "$PLAN_FILE"
+  plan_and_apply "Re-apply Tofu with public_base_url=${PUBLIC_BASE_URL}?" "Re-apply cancelled; Google sign-in will not match the live URL."
   CLOUD_RUN_URI="$(strip_slash "$(tofu_output cloud_run_uri)")"
   write_env CLOUD_RUN_URI "$CLOUD_RUN_URI"
 fi
