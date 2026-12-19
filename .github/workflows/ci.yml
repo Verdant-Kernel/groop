@@ -74,6 +74,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
+      # Inline `run` steps do not receive ACTIONS_RUNTIME_TOKEN; Buildx GHA cache needs it.
+      - uses: crazy-max/ghaction-github-runtime@v4
+
       - name: make docker-build
         env:
           # `docker build` ignores the Buildx builder that setup-buildx selects.
