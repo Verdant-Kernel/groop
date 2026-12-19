@@ -43,13 +43,11 @@ jobs:
           DEPLOY_SERVICE_ACCOUNT: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
         run: bash .github/scripts/production-cd.sh require-wif
 
-      - uses: google-github-actions/auth@v3
+      - uses: ./.github/actions/gcp-auth
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
           workload_identity_provider: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v3
 
       - name: Redeploy chosen digest
         env:

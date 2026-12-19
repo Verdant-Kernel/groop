@@ -18,7 +18,7 @@ Until that apply has happened, `public_base_url` is a first-apply guess (`https:
 
 ## Bootstrap wizard
 
-A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` to Secret Manager, builds and pushes the first image, applies Tofu, stores non-secret Workload Identity identifiers on the GitHub `production` Environment, records the live URL, and walks the acceptance checks.
+A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` to Secret Manager, builds and pushes the first image, pins Cloud Run to that image digest, applies Tofu, configures the GitHub `production` Environment approval gate, stores non-secret Workload Identity identifiers on that Environment, records the live URL, and walks the acceptance checks.
 
 Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud auth login`, `gcloud auth application-default login`, and `gh auth login` first.
 
@@ -28,13 +28,17 @@ Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud aut
 
 The wizard does not enable billing, create the OAuth client, or approve production deploys. The Google client secret stays in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
 
-After the wizard creates Environment `production`, add yourself as a required reviewer on that Environment so later CD and rollback jobs wait for you.
+The wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
+
+Re-running the wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.
+
+The `$5` monthly alerts-only budget emails the project owner. It does not use Pub/Sub and does not cap spend.
 
 ## CD approval
 
-A successful `ci` workflow run on a push to `main` starts `.github/workflows/cd.yml`. The plan job builds the image, tags it with the full git SHA and UTC `YYYYMMDD-HHMM-<shortsha>`, publishes the Tofu plan on the workflow run, and stops.
+A successful `ci` workflow run on a push to `main` starts `.github/workflows/cd.yml`. The plan job builds the image, tags it with the full git SHA and UTC `YYYYMMDD-HHMM-<shortsha>`, publishes the human-readable Tofu plan on the workflow run, and stops.
 
-Review that plan, then approve the `production` Environment. Apply and Cloud Run digest deploy run only after that approval. The apply job is gated on `environment: production`.
+Review that plan, then approve the `production` Environment. The apply job then applies that same saved plan and deploys Cloud Run by image digest. Apply is gated on `environment: production`.
 
 Fork pull requests never receive GCP credentials.
 

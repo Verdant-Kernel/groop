@@ -328,41 +328,38 @@ func TestDevEndpointsDisabledOutsideDevMode(t *testing.T) {
 	}
 }
 
-func TestInternalSyncRequiresToken(t *testing.T) {
-	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
-
-	missing, err := http.Post(srv.URL+"/api/internal/sync", "application/json", nil)
+func postInternalSync(t *testing.T, srv *httptest.Server, token string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if token != "" {
+		req.Header.Set("X-Internal-Token", token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestInternalSyncRequiresToken(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+
+	missing := postInternalSync(t, srv, "")
 	defer func() { _ = missing.Body.Close() }()
 	if missing.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("missing token status %d, want 401", missing.StatusCode)
 	}
 
-	wrong, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrong.Header.Set("X-Internal-Token", "wrong-token")
-	wrongResp, err := http.DefaultClient.Do(wrong)
-	if err != nil {
-		t.Fatal(err)
-	}
+	wrongResp := postInternalSync(t, srv, "wrong-token")
 	defer func() { _ = wrongResp.Body.Close() }()
 	if wrongResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong token status %d, want 401", wrongResp.StatusCode)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Internal-Token", "test-internal-token")
-	okResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	okResp := postInternalSync(t, srv, "test-internal-token")
 	defer func() { _ = okResp.Body.Close() }()
 	if okResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(okResp.Body)
@@ -391,38 +388,19 @@ func TestProductionInternalSyncSucceedsWithoutExternalCatalog(t *testing.T) {
 
 	srv := startServerWithData(t, cfg, stubGoogle("user@example.com"), live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey))
 
-	missing, err := http.Post(srv.URL+"/api/internal/sync", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	missing := postInternalSync(t, srv, "")
 	defer func() { _ = missing.Body.Close() }()
 	if missing.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("missing token status %d, want 401", missing.StatusCode)
 	}
 
-	wrong, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrong.Header.Set("X-Internal-Token", "wrong-token")
-	wrongResp, err := http.DefaultClient.Do(wrong)
-	if err != nil {
-		t.Fatal(err)
-	}
+	wrongResp := postInternalSync(t, srv, "wrong-token")
 	defer func() { _ = wrongResp.Body.Close() }()
 	if wrongResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong token status %d, want 401", wrongResp.StatusCode)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Internal-Token", "test-internal-token")
-	okResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	okResp := postInternalSync(t, srv, "test-internal-token")
 	defer func() { _ = okResp.Body.Close() }()
 	if okResp.StatusCode < 200 || okResp.StatusCode > 299 {
 		body, _ := io.ReadAll(okResp.Body)
@@ -437,15 +415,7 @@ func TestProductionInternalSyncSucceedsWithoutExternalDataURL(t *testing.T) {
 	cfg := testConfig(t, false)
 	srv := startServerWithData(t, cfg, stubGoogle("user@example.com"), live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey))
 
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/sync", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Internal-Token", "test-internal-token")
-	okResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	okResp := postInternalSync(t, srv, "test-internal-token")
 	defer func() { _ = okResp.Body.Close() }()
 	if okResp.StatusCode < 200 || okResp.StatusCode > 299 {
 		body, _ := io.ReadAll(okResp.Body)
