@@ -24,6 +24,17 @@ make check
 make docker-build
 ```
 
+## Contributing
+
+`main` is protected. Land changes through a pull request:
+
+1. Branch from `main`.
+2. Run `make check`.
+3. Open a pull request against `main`.
+4. Merge after the `check` CI job passes.
+
+GitHub Actions runs `make check` and `make docker-build` on every pull request and on pushes to `main`. The job also fails if `make gen` rewrites tracked files.
+
 ## Layout
 
 - `backend/` — Go API, SQLite, OpenAPI
