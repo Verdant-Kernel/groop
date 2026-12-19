@@ -1,0 +1,71 @@
+# Production
+
+One Cloud Run service `groop` in GCP project `vk-groop`, region `europe-north1`. Local development keeps the offline `DEV_MODE=true` defaults in `.env.example`. Production sets `DEV_MODE=false` in the Tofu Cloud Run template.
+
+After the first Tofu apply, record the canonical HTTPS origin as described below. Google sign-in, `/docs`, and `/openapi` all use that origin.
+
+## Live URL
+
+After the first apply, read the canonical Cloud Run HTTPS URL from Tofu:
+
+```bash
+tofu -chdir=deploy/tofu output -raw cloud_run_uri
+```
+
+`scripts/bootstrap-wizard.sh` records that value as `CLOUD_RUN_URI` and `PUBLIC_BASE_URL` in gitignored `.env.bootstrap`, then matches Google authorized origin and redirect `https://<canonical-host>/api/auth/google/callback` to it. Re-running the same Tofu output is how to find the URL later. Cloud Run console for service `groop` shows the same origin.
+
+Until that apply has happened, `public_base_url` is a first-apply guess (`https://groop-<project-number>.europe-north1.run.app`). The wizard re-applies if the guess and the canonical URL differ.
+
+## Bootstrap wizard
+
+A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` to Secret Manager, builds and pushes the first image, applies Tofu, stores non-secret Workload Identity identifiers on the GitHub `production` Environment, records the live URL, and walks the acceptance checks.
+
+Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud auth login`, `gcloud auth application-default login`, and `gh auth login` first.
+
+```bash
+./scripts/bootstrap-wizard.sh
+```
+
+The wizard does not enable billing, create the OAuth client, or approve production deploys. The Google client secret stays in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
+
+After the wizard creates Environment `production`, add yourself as a required reviewer on that Environment so later CD and rollback jobs wait for you.
+
+## CD approval
+
+A successful `ci` workflow run on a push to `main` starts `.github/workflows/cd.yml`. The plan job builds the image, tags it with the full git SHA and UTC `YYYYMMDD-HHMM-<shortsha>`, publishes the Tofu plan on the workflow run, and stops.
+
+Review that plan, then approve the `production` Environment. Apply and Cloud Run digest deploy run only after that approval. The apply job is gated on `environment: production`.
+
+Fork pull requests never receive GCP credentials.
+
+## Scale-to-zero User-survival check
+
+Production Cloud Run uses `min_instance_count = 0`. Litestream restores SQLite from bucket `vk-groop-litestream` on cold start and flushes on shutdown (`deploy/litestream.yml`, `shutdown-sync-timeout: 8s`).
+
+After an allowlisted **User** (`dr.horv@gmail.com` on the first deploy) has signed in over HTTPS:
+
+1. Wait until Cloud Run has scaled to zero, or deploy a new revision.
+2. Open the live URL and sign in again as the same allowlisted account.
+3. Confirm that same **User** still exists.
+
+The bootstrap wizard records this as `ACCEPT_USER_SURVIVES_SCALE_TO_ZERO` in `.env.bootstrap`. If the **User** is missing after the cold start, see ADR `docs/adr/0005-request-based-billing-with-litestream-shutdown-flush.md`.
+
+## Rollback
+
+Rollback is a manual `workflow_dispatch` of `.github/workflows/rollback.yml` from `main`. It waits for the same `production` Environment approval, then redeploys the chosen previous image digest. Database migrations stay forward-only.
+
+Copy a previous digest from a CD run summary, or list Artifact Registry images:
+
+```bash
+gcloud artifacts docker images list \
+  europe-north1-docker.pkg.dev/vk-groop/groop/groop \
+  --include-tags
+```
+
+Then run the workflow from GitHub Actions, or:
+
+```bash
+gh workflow run rollback.yml --ref main -f digest='sha256:<64 hex chars>'
+```
+
+The digest input accepts `sha256:...` or `image@sha256:...`. After approval, production serves that digest.
