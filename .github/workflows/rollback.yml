@@ -1,0 +1,63 @@
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Previous image digest to redeploy (sha256:... or image@sha256:...)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: vk-groop
+  GCP_REGION: europe-north1
+  CLOUD_RUN_SERVICE: groop
+  ARTIFACT_REPOSITORY: groop
+  ARTIFACT_IMAGE: groop
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Rollback must run from refs/heads/main."
+            exit 1
+          fi
+
+      - name: Require WIF identifiers
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SERVICE_ACCOUNT: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+        run: bash .github/scripts/production-cd.sh require-wif
+
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Redeploy chosen digest
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          digest="$(bash .github/scripts/production-cd.sh normalize-digest "$DIGEST")"
+          image="$(bash .github/scripts/production-cd.sh image-repo)"
+          gcloud artifacts docker images describe "${image}@${digest}" \
+            --format='value(image_summary.digest)' >/dev/null
+          bash .github/scripts/production-cd.sh deploy-digest "$digest"
