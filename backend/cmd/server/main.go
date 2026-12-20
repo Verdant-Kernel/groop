@@ -87,10 +87,17 @@ func mustConfig(opts *Options) config.Config {
 
 func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.ExternalDataProvider) {
 	if cfg.DevMode {
-		return map[string]ports.AuthProvider{}, dev.DataProvider{}
+		return map[string]ports.AuthProvider{
+			"google":  dev.NewOAuthProvider("google"),
+			"discord": dev.NewOAuthProvider("discord"),
+		}, dev.DataProvider{}
 	}
-	return map[string]ports.AuthProvider{
-			"google": live.NewGoogleAuth(cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.OIDCRedirectURL),
-		},
-		live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
+	login := map[string]ports.AuthProvider{}
+	if cfg.OIDCClientID != "" {
+		login["google"] = live.NewGoogleAuth(cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.OIDCRedirectURL)
+	}
+	if cfg.DiscordClientID != "" {
+		login["discord"] = live.NewDiscordAuth(cfg.DiscordClientID, cfg.DiscordClientSecret, cfg.DiscordRedirectURL)
+	}
+	return login, live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
 }

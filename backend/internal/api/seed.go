@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
+	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	gendb "github.com/Verdant-Kernel/groop/backend/internal/db/gen"
 )
 
@@ -76,6 +77,7 @@ func ensureDevUser(ctx context.Context, q *gendb.Queries, persona dev.User) (int
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
+	ident.Email = config.CanonicalEmail(ident.Email)
 	user, err := q.GetUserByEmail(ctx, ident.Email)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {

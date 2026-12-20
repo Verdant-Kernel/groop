@@ -161,11 +161,18 @@ h1 {
 }
 
 .dev-list,
+.provider-actions,
 .sidebar nav,
 .user-footer {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.provider-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .shell {

@@ -71,6 +71,43 @@ function inviteTokenFromLocation(): string | null {
   return sessionStorage.getItem("groop.pendingInvite");
 }
 
+const LOGIN_PROVIDERS = ["google", "discord"] as const;
+const PROVIDER_LABELS: Record<string, string> = {
+  google: "Google",
+  discord: "Discord",
+};
+
+function providerLabel(provider: string | null): string {
+  return (provider && PROVIDER_LABELS[provider]) || provider || "provider";
+}
+
+function initialLocationState(): {
+  view: View;
+  linkStatus: string | null;
+  linkError: string | null;
+} {
+  const params = new URLSearchParams(window.location.search);
+  const view: View = params.get("view") === "settings" ? "settings" : "session-finder";
+  const linked = params.get("linked");
+  const linkErr = params.get("link_error");
+  const errProvider = providerLabel(params.get("provider"));
+  let linkError: string | null = null;
+  if (linkErr === "conflict") {
+    linkError = `That ${errProvider} identity is already linked to another User.`;
+  } else if (linkErr === "already_linked") {
+    linkError = `A different ${errProvider} identity is already linked to this User.`;
+  } else if (linkErr === "cancelled") {
+    linkError = `Cancelled linking ${errProvider}.`;
+  } else if (linkErr) {
+    linkError = `Could not link ${errProvider}.`;
+  }
+  return {
+    view,
+    linkStatus: linked ? `Linked ${providerLabel(linked)}.` : null,
+    linkError,
+  };
+}
+
 function errorDetail(error: unknown, fallback: string): string {
   if (error && typeof error === "object" && "detail" in error && typeof error.detail === "string") {
     return error.detail;
@@ -91,12 +128,15 @@ function pickActiveGroup(userId: number, groups: GroupListItem[]): GroupListItem
 }
 
 export function App() {
+  const [initialLoc] = useState(initialLocationState);
   const [user, setUser] = useState<UserBody | null>(null);
   const [devUsers, setDevUsers] = useState<DevUserBody[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View>("session-finder");
+  const [view, setView] = useState<View>(initialLoc.view);
+  const [linkStatus, setLinkStatus] = useState<string | null>(initialLoc.linkStatus);
+  const [linkError, setLinkError] = useState<string | null>(initialLoc.linkError);
   const [navOpen, setNavOpen] = useState(false);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
   const [activeGroup, setActiveGroup] = useState<GroupListItem | null>(null);
@@ -202,6 +242,16 @@ export function App() {
   }, [refresh]);
 
   useEffect(() => {
+    if (!ready || !window.location.search) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("view") || params.has("linked") || params.has("link_error")) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [ready]);
+
+  useEffect(() => {
     if (!user || !inviteToken) {
       return;
     }
@@ -215,6 +265,8 @@ export function App() {
 
   async function signInDev(subject: string) {
     setError(null);
+    setLinkError(null);
+    setLinkStatus(null);
     const result = await devLogin({ body: { subject } });
     if (!result.data) {
       setError("Development sign-in failed");
@@ -235,6 +287,8 @@ export function App() {
 
   async function signOut() {
     setError(null);
+    setLinkError(null);
+    setLinkStatus(null);
     const result = await logout();
     if (result.error) {
       setError("Sign out failed");
@@ -424,6 +478,7 @@ export function App() {
     if (inviteToken) {
       sessionStorage.setItem("groop.pendingInvite", inviteToken);
     }
+    const signInProviders = LOGIN_PROVIDERS.filter((provider) => providers.includes(provider));
     return (
       <main className="sign-in" data-testid="sign-in-screen">
         <div className="sign-in-card">
@@ -439,10 +494,19 @@ export function App() {
               {error}
             </p>
           ) : null}
-          {providers.includes("google") ? (
-            <a className="btn primary" href="/api/auth/google/start" data-testid="sign-in-google">
-              Continue with Google
-            </a>
+          {signInProviders.length > 0 ? (
+            <div className="provider-actions">
+              {signInProviders.map((provider) => (
+                <a
+                  key={provider}
+                  className="btn primary"
+                  href={`/api/auth/${provider}/start`}
+                  data-testid={`sign-in-${provider}`}
+                >
+                  Continue with {providerLabel(provider)}
+                </a>
+              ))}
+            </div>
           ) : null}
           {devUsers.length > 0 ? (
             <div className="dev-switcher" data-testid="dev-switcher">
@@ -466,6 +530,10 @@ export function App() {
   const isOwner = groupDetail?.role === "owner";
   const members = groupDetail?.members ?? [];
   const ownerCount = members.filter((member) => member.role === "owner").length;
+  const linkedProviders = user.providers ?? [];
+  const unlinkedProviders = LOGIN_PROVIDERS.filter(
+    (provider) => providers.includes(provider) && !linkedProviders.includes(provider),
+  );
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -747,13 +815,47 @@ export function App() {
             )}
             <section className="card" data-testid="profile-settings">
               <h1>Profile Settings</h1>
+              {linkError ? (
+                <p role="alert" className="error" data-testid="profile-link-error">
+                  {linkError}
+                </p>
+              ) : null}
+              {linkStatus ? (
+                <p role="status" aria-live="polite" data-testid="profile-link-status">
+                  {linkStatus}
+                </p>
+              ) : null}
               <p>
                 Email: <span data-testid="profile-email">{user.email}</span>
               </p>
-              <p>
-                Linked login providers:{" "}
-                <span data-testid="profile-providers">{(user.providers ?? []).join(", ")}</span>
-              </p>
+              <div className="settings-row">
+                <span>Linked login providers:</span>
+                <span className="provider-chips" data-testid="profile-providers">
+                  {linkedProviders.map((provider) => (
+                    <span
+                      key={provider}
+                      className="chip"
+                      data-testid={`linked-provider-${provider}`}
+                    >
+                      {provider}
+                    </span>
+                  ))}
+                </span>
+              </div>
+              {unlinkedProviders.length > 0 ? (
+                <div className="settings-row" data-testid="profile-link-actions">
+                  {unlinkedProviders.map((provider) => (
+                    <a
+                      key={provider}
+                      className="btn"
+                      href={`/api/auth/${provider}/link`}
+                      data-testid={`link-provider-${provider}`}
+                    >
+                      Link {providerLabel(provider)}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
             </section>
           </>
         ) : (

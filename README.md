@@ -45,11 +45,18 @@ Bootstrap, CD approval, the scale-to-zero **User**-survival check, and digest ro
 ./scripts/bootstrap-wizard.sh
 ```
 
+After Discord Tofu is on `main` and the production apply has created `groop-discord-client-secret`, add Discord (and Steam, when that secret exists) with:
+
+```bash
+./scripts/credentials-wizard.sh
+```
+
 ## Layout
 
 - `backend/` — Go API, SQLite, OpenAPI
 - `frontend/` — React + Bun
 - `deploy/` — OpenTofu, Litestream, and production runbook
 - `scripts/bootstrap-wizard.sh` — first production apply and GitHub Environment
+- `scripts/credentials-wizard.sh` — Discord OAuth2 secret and optional Steam Web API key
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices

@@ -219,6 +219,7 @@ REGION="europe-north1"
 SERVICE_NAME="groop"
 TFSTATE_BUCKET="vk-groop-tfstate"
 OIDC_SECRET_ID="groop-oidc-client-secret"
+DISCORD_SECRET_ID="groop-discord-client-secret"
 GITHUB_REPO="Verdant-Kernel/groop"
 GITHUB_ENVIRONMENT="production"
 EMAIL_ALLOWLIST="dr.horv@gmail.com"
@@ -254,12 +255,32 @@ strip_slash() {
   printf '%s' "${value%/}"
 }
 
+load_optional_login_vars() {
+  ENABLE_DISCORD="false"
+  DISCORD_CLIENT_ID=""
+  local line
+  if ! cloud_run_exists; then
+    return
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
+      TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
+    esac
+  done < <(bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" discover-tofu-vars)
+}
+
 tofu_var_args() {
+  load_optional_login_vars
   TOFU_VARS=(
     -var="image=${IMAGE}"
     -var="oidc_client_id=${OIDC_CLIENT_ID}"
     -var="public_base_url=${PUBLIC_BASE_URL}"
+    -var="enable_discord=${ENABLE_DISCORD}"
   )
+  if [[ "$ENABLE_DISCORD" == "true" ]]; then
+    TOFU_VARS+=(-var="discord_client_id=${DISCORD_CLIENT_ID}")
+  fi
 }
 
 tofu_output() {
@@ -462,15 +483,17 @@ confirm "The OAuth app is External and still in Testing?" || die "Leave the OAut
 # ── 7. Targeted apply for image push and secret write ─────────────────────
 stage "Create Artifact Registry and OIDC secret container"
 say "Cloud Run cannot start until the image exists and Secret Manager has a client-secret version."
-say "Tofu owns the Artifact Registry repository ${SERVICE_NAME} and secret ${OIDC_SECRET_ID}."
-say "This targeted apply creates those two resources plus the project APIs Tofu manages."
-confirm "Apply Tofu targets for Artifact Registry and ${OIDC_SECRET_ID}?" || die "Those resources are required before the image push and secret write."
+say "Tofu owns the Artifact Registry repository ${SERVICE_NAME} and secrets ${OIDC_SECRET_ID} and ${DISCORD_SECRET_ID}."
+say "This targeted apply creates those resources plus the project APIs Tofu manages."
+say "Discord stays off until the credentials wizard writes ${DISCORD_SECRET_ID} and enables it."
+confirm "Apply Tofu targets for Artifact Registry, ${OIDC_SECRET_ID}, and ${DISCORD_SECRET_ID}?" || die "Those resources are required before the image push and secret write."
 # Placeholders only: these Tofu variables are required even for a targeted apply.
 # The Google client secret is never passed as a Tofu variable.
 tofu -chdir="$TOFU_DIR" apply -input=false -auto-approve \
   -target=google_project_service.services \
   -target=google_artifact_registry_repository.images \
   -target=google_secret_manager_secret.oidc_client_secret \
+  -target=google_secret_manager_secret.discord_client_secret \
   -var="image=${PLACEHOLDER_IMAGE}" \
   -var="oidc_client_id=${OIDC_CLIENT_ID}" \
   -var="public_base_url=https://unused.invalid"

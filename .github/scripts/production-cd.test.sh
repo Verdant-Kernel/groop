@@ -45,10 +45,28 @@ if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
   exit 0
 fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; then
+  if [[ "$*" == *"--format=json"* ]]; then
+    discord_env=""
+    if [[ "${DISCORD_CLIENT_ID_PRESENT:-}" == "1" ]]; then
+      discord_env=',{"name":"DISCORD_CLIENT_ID","value":"discord-prod-client"}'
+    fi
+    cat <<JSON
+{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
+JSON
+    exit 0
+  fi
   cat <<JSON
 {"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
 JSON
   exit 0
+fi
+if [[ "${1:-}" == "secrets" && "${2:-}" == "versions" && "${3:-}" == "access" ]]; then
+  if [[ "${DISCORD_SECRET_PRESENT:-}" == "1" && "$*" == *"discord-client-secret"* ]]; then
+    echo "discord-client-secret"
+    exit 0
+  fi
+  echo "NOT_FOUND" >&2
+  exit 1
 fi
 if [[ "${1:-}" == "run" && "${2:-}" == "revisions" && "${3:-}" == "describe" ]]; then
   printf 'europe-north1-docker.pkg.dev/vk-groop/groop/groop@%s\n' "${SERVING_DIGEST:?}"
@@ -133,3 +151,13 @@ if grep -q -- '--to-revisions=' "$WORKDIR/gcloud.log"; then
   exit 1
 fi
 echo "ok deploy updates the image once and leaves traffic on latest"
+
+expect_ok "missing Discord env leaves Discord off" bash -c '
+  out="$(DISCORD_CLIENT_ID_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_discord=false"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "present Discord client ID enables Discord" bash -c '
+  out="$(DISCORD_CLIENT_ID_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_discord=true"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_discord_client_id=discord-prod-client"
+' "$WORKDIR" "$SCRIPT"

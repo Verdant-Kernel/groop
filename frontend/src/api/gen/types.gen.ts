@@ -378,6 +378,33 @@ export type AuthCallbackResponses = {
 
 export type AuthCallbackResponse = AuthCallbackResponses[keyof AuthCallbackResponses];
 
+export type AuthLinkStartData = {
+  body?: never;
+  path: {
+    provider: string;
+  };
+  query?: never;
+  url: '/api/auth/{provider}/link';
+};
+
+export type AuthLinkStartErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AuthLinkStartError = AuthLinkStartErrors[keyof AuthLinkStartErrors];
+
+export type AuthLinkStartResponses = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AuthLinkStartResponse = AuthLinkStartResponses[keyof AuthLinkStartResponses];
+
 export type AuthStartData = {
   body?: never;
   path: {
