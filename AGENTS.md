@@ -147,6 +147,10 @@ Default five-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-ag
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
 
+### Pull requests
+
+UI-changing pull requests include before and after screenshots in Evidence. Follow `.agents/skills/pr/SKILL.md`.
+
 ### Setup wizards
 
 Human-only credential and production-setup steps ship as committed wizards. See `docs/agents/wizards.md`.
