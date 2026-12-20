@@ -1,4 +1,5 @@
 import homepage from "./index.html";
+import { localhostRedirect } from "./local-host";
 
 const apiOrigin = "http://127.0.0.1:8080";
 
@@ -8,6 +9,10 @@ Bun.serve({
     "/": homepage,
   },
   async fetch(req) {
+    const canonical = localhostRedirect(req.url);
+    if (canonical) {
+      return Response.redirect(canonical, 302);
+    }
     const url = new URL(req.url);
     if (
       url.pathname.startsWith("/api") ||
