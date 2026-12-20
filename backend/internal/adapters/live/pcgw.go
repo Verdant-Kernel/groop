@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -116,18 +117,36 @@ func (p *PCGamingWikiProvider) cargo(ctx context.Context, q url.Values) ([]pcgwR
 		return nil, err
 	}
 	req.Header.Set("User-Agent", pcgwUserAgent)
-	payload, status, err := doBytes(ctx, p.HTTP, req, 4<<20)
+	payload, status, contentType, err := doBytes(ctx, p.HTTP, req, 4<<20)
 	if err != nil {
+		logPCGWFailure(status, contentType, err, payload)
 		return nil, fmt.Errorf("pcgamingwiki cargo: %w", err)
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("pcgamingwiki cargo: status %d", status)
+		err := fmt.Errorf("pcgamingwiki cargo: status %d", status)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
 	}
 	var rows []pcgwRow
 	if err := json.Unmarshal(payload, &rows); err != nil {
-		return nil, fmt.Errorf("decode pcgamingwiki cargo: %w", err)
+		err := fmt.Errorf("decode pcgamingwiki cargo: %w", err)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
 	}
 	return rows, nil
+}
+
+func logPCGWFailure(status int, contentType string, err error, body []byte) {
+	log.Printf("pcgamingwiki cargo failed: status=%d content_type=%q err=%v body=%q", status, contentType, err, clipLogBody(body))
+}
+
+func clipLogBody(body []byte) string {
+	const limit = 180
+	text := strings.Join(strings.Fields(string(body)), " ")
+	if len(text) > limit {
+		return text[:limit]
+	}
+	return text
 }
 
 func pcgwRecord(row pcgwRow) ports.SourceRecord {
