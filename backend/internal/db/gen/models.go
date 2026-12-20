@@ -8,6 +8,21 @@ import (
 	"database/sql"
 )
 
+type Group struct {
+	ID               int64  `json:"id"`
+	Name             string `json:"name"`
+	InviteToken      string `json:"invite_token"`
+	MembersCanInvite int64  `json:"members_can_invite"`
+	CreatedAt        string `json:"created_at"`
+}
+
+type GroupMember struct {
+	GroupID  int64  `json:"group_id"`
+	UserID   int64  `json:"user_id"`
+	Role     string `json:"role"`
+	JoinedAt string `json:"joined_at"`
+}
+
 type SyncRun struct {
 	ID         int64          `json:"id"`
 	Status     string         `json:"status"`

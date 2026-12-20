@@ -21,6 +21,14 @@ export type Cookie = {
   Value: string;
 };
 
+export type CreateGroupInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  name: string;
+};
+
 export type DevLoginInputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -81,6 +89,36 @@ export type ErrorModel = {
   type?: string;
 };
 
+export type GroupDetailBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  id: number;
+  members: Array<GroupMemberBody> | null;
+  membersCanInvite: boolean;
+  name: string;
+  role: string;
+};
+
+export type GroupListItem = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  id: number;
+  membersCanInvite: boolean;
+  name: string;
+  role: string;
+};
+
+export type GroupMemberBody = {
+  displayName: string;
+  email: string;
+  id: number;
+  role: string;
+};
+
 export type HealthOutputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -106,12 +144,48 @@ export type InternalSyncOutputBody = {
   status: string;
 };
 
+export type InviteBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  token: string;
+  url: string;
+};
+
+export type InvitePreviewBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  groupId: number;
+  member: boolean;
+  name: string;
+};
+
 export type LoginProvidersOutputBody = {
   /**
    * A URL to the JSON Schema for this object.
    */
   readonly $schema?: string;
   providers: Array<string> | null;
+};
+
+export type UpdateGroupInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  membersCanInvite?: boolean;
+  name?: string;
+};
+
+export type UpdateMemberInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  role: 'owner' | 'member';
 };
 
 export type UserBody = {
@@ -123,6 +197,10 @@ export type UserBody = {
   email: string;
   id: number;
   providers: Array<string> | null;
+};
+
+export type CreateGroupInputBodyWritable = {
+  name: string;
 };
 
 export type DevLoginInputBodyWritable = {
@@ -156,6 +234,21 @@ export type ErrorModelWritable = {
   type?: string;
 };
 
+export type GroupDetailBodyWritable = {
+  id: number;
+  members: Array<GroupMemberBody> | null;
+  membersCanInvite: boolean;
+  name: string;
+  role: string;
+};
+
+export type GroupListItemWritable = {
+  id: number;
+  membersCanInvite: boolean;
+  name: string;
+  role: string;
+};
+
 export type HealthOutputBodyWritable = {
   /**
    * SQLite connectivity
@@ -173,8 +266,28 @@ export type InternalSyncOutputBodyWritable = {
   status: string;
 };
 
+export type InviteBodyWritable = {
+  token: string;
+  url: string;
+};
+
+export type InvitePreviewBodyWritable = {
+  groupId: number;
+  member: boolean;
+  name: string;
+};
+
 export type LoginProvidersOutputBodyWritable = {
   providers: Array<string> | null;
+};
+
+export type UpdateGroupInputBodyWritable = {
+  membersCanInvite?: boolean;
+  name?: string;
+};
+
+export type UpdateMemberInputBodyWritable = {
+  role: 'owner' | 'member';
 };
 
 export type UserBodyWritable = {
@@ -342,6 +455,274 @@ export type ListDevUsersResponses = {
 
 export type ListDevUsersResponse = ListDevUsersResponses[keyof ListDevUsersResponses];
 
+export type ListGroupsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/groups';
+};
+
+export type ListGroupsErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListGroupsError = ListGroupsErrors[keyof ListGroupsErrors];
+
+export type ListGroupsResponses = {
+  /**
+   * OK
+   */
+  200: Array<GroupListItem> | null;
+};
+
+export type ListGroupsResponse = ListGroupsResponses[keyof ListGroupsResponses];
+
+export type CreateGroupData = {
+  body: CreateGroupInputBodyWritable;
+  path?: never;
+  query?: never;
+  url: '/api/groups';
+};
+
+export type CreateGroupErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type CreateGroupError = CreateGroupErrors[keyof CreateGroupErrors];
+
+export type CreateGroupResponses = {
+  /**
+   * Created
+   */
+  201: GroupListItem;
+};
+
+export type CreateGroupResponse = CreateGroupResponses[keyof CreateGroupResponses];
+
+export type DeleteGroupData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}';
+};
+
+export type DeleteGroupErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type DeleteGroupError = DeleteGroupErrors[keyof DeleteGroupErrors];
+
+export type DeleteGroupResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type DeleteGroupResponse = DeleteGroupResponses[keyof DeleteGroupResponses];
+
+export type GetGroupData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}';
+};
+
+export type GetGroupErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type GetGroupError = GetGroupErrors[keyof GetGroupErrors];
+
+export type GetGroupResponses = {
+  /**
+   * OK
+   */
+  200: GroupDetailBody;
+};
+
+export type GetGroupResponse = GetGroupResponses[keyof GetGroupResponses];
+
+export type UpdateGroupData = {
+  body: UpdateGroupInputBodyWritable;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}';
+};
+
+export type UpdateGroupErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UpdateGroupError = UpdateGroupErrors[keyof UpdateGroupErrors];
+
+export type UpdateGroupResponses = {
+  /**
+   * OK
+   */
+  200: GroupDetailBody;
+};
+
+export type UpdateGroupResponse = UpdateGroupResponses[keyof UpdateGroupResponses];
+
+export type GetGroupInviteData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/invite';
+};
+
+export type GetGroupInviteErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type GetGroupInviteError = GetGroupInviteErrors[keyof GetGroupInviteErrors];
+
+export type GetGroupInviteResponses = {
+  /**
+   * OK
+   */
+  200: InviteBody;
+};
+
+export type GetGroupInviteResponse = GetGroupInviteResponses[keyof GetGroupInviteResponses];
+
+export type RotateGroupInviteData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/invite/rotate';
+};
+
+export type RotateGroupInviteErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type RotateGroupInviteError = RotateGroupInviteErrors[keyof RotateGroupInviteErrors];
+
+export type RotateGroupInviteResponses = {
+  /**
+   * OK
+   */
+  200: InviteBody;
+};
+
+export type RotateGroupInviteResponse = RotateGroupInviteResponses[keyof RotateGroupInviteResponses];
+
+export type LeaveGroupData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/leave';
+};
+
+export type LeaveGroupErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type LeaveGroupError = LeaveGroupErrors[keyof LeaveGroupErrors];
+
+export type LeaveGroupResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type LeaveGroupResponse = LeaveGroupResponses[keyof LeaveGroupResponses];
+
+export type RemoveGroupMemberData = {
+  body?: never;
+  path: {
+    id: number;
+    userId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/members/{userId}';
+};
+
+export type RemoveGroupMemberErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type RemoveGroupMemberError = RemoveGroupMemberErrors[keyof RemoveGroupMemberErrors];
+
+export type RemoveGroupMemberResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RemoveGroupMemberResponse = RemoveGroupMemberResponses[keyof RemoveGroupMemberResponses];
+
+export type UpdateGroupMemberData = {
+  body: UpdateMemberInputBodyWritable;
+  path: {
+    id: number;
+    userId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/members/{userId}';
+};
+
+export type UpdateGroupMemberErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UpdateGroupMemberError = UpdateGroupMemberErrors[keyof UpdateGroupMemberErrors];
+
+export type UpdateGroupMemberResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type UpdateGroupMemberResponse = UpdateGroupMemberResponses[keyof UpdateGroupMemberResponses];
+
 export type GetHealthData = {
   body?: never;
   path?: never;
@@ -394,6 +775,60 @@ export type InternalSyncResponses = {
 };
 
 export type InternalSyncResponse = InternalSyncResponses[keyof InternalSyncResponses];
+
+export type PreviewInviteData = {
+  body?: never;
+  path: {
+    token: string;
+  };
+  query?: never;
+  url: '/api/invites/{token}';
+};
+
+export type PreviewInviteErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type PreviewInviteError = PreviewInviteErrors[keyof PreviewInviteErrors];
+
+export type PreviewInviteResponses = {
+  /**
+   * OK
+   */
+  200: InvitePreviewBody;
+};
+
+export type PreviewInviteResponse = PreviewInviteResponses[keyof PreviewInviteResponses];
+
+export type JoinInviteData = {
+  body?: never;
+  path: {
+    token: string;
+  };
+  query?: never;
+  url: '/api/invites/{token}/join';
+};
+
+export type JoinInviteErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type JoinInviteError = JoinInviteErrors[keyof JoinInviteErrors];
+
+export type JoinInviteResponses = {
+  /**
+   * OK
+   */
+  200: GroupListItem;
+};
+
+export type JoinInviteResponse = JoinInviteResponses[keyof JoinInviteResponses];
 
 export type GetMeData = {
   body?: never;

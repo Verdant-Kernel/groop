@@ -24,6 +24,8 @@ Bun.serve({
         redirect: "manual",
       });
     }
-    return new Response("Not found", { status: 404 });
+    return new Response(Bun.file(new URL("./index.html", import.meta.url)), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
   },
 });
