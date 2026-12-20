@@ -21,6 +21,10 @@ type Config struct {
 	OIDCClientSecret string
 	OIDCRedirectURL  string
 
+	DiscordClientID     string
+	DiscordClientSecret string
+	DiscordRedirectURL  string
+
 	SteamWebAPIKey string
 	SteamReturnURL string
 
@@ -38,13 +42,13 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	redirectFallback := ""
-	if devMode {
-		redirectFallback = "http://localhost:3000/api/auth/google/callback"
-	}
-	oidcRedirectURL := env("OIDC_REDIRECT_URL", redirectFallback)
-
-	steamReturnFallback := defaultSteamReturnURL(oidcRedirectURL, devMode)
+	oidcClientID := strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID"))
+	oidcRedirectURL := strings.TrimSpace(os.Getenv("OIDC_REDIRECT_URL"))
+	discordClientID := strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID"))
+	discordRedirectURL := strings.TrimSpace(os.Getenv("DISCORD_REDIRECT_URL"))
+	steamReturnFallback := defaultSteamReturnURL(
+		oidcClientID, oidcRedirectURL, discordClientID, discordRedirectURL, devMode,
+	)
 
 	cfg := Config{
 		DevMode:             devMode,
@@ -52,9 +56,12 @@ func Load() (Config, error) {
 		DBPath:              env("DB_PATH", "./data/groop.db"),
 		SessionSecret:       env("SESSION_SECRET", "dev-session-secret-change-me"),
 		InternalSyncToken:   env("INTERNAL_SYNC_TOKEN", "dev-internal-sync-token"),
-		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCClientID:        oidcClientID,
 		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
 		OIDCRedirectURL:     oidcRedirectURL,
+		DiscordClientID:     discordClientID,
+		DiscordClientSecret: strings.TrimSpace(os.Getenv("DISCORD_CLIENT_SECRET")),
+		DiscordRedirectURL:  discordRedirectURL,
 		SteamWebAPIKey:      strings.TrimSpace(os.Getenv("STEAM_WEB_API_KEY")),
 		SteamReturnURL:      env("STEAM_RETURN_URL", steamReturnFallback),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
@@ -69,16 +76,37 @@ func Load() (Config, error) {
 		if cfg.InternalSyncToken == "" || cfg.InternalSyncToken == "dev-internal-sync-token" {
 			return Config{}, fmt.Errorf("INTERNAL_SYNC_TOKEN must be set when DEV_MODE=false")
 		}
-		if cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "" {
-			return Config{}, fmt.Errorf("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, and OIDC_REDIRECT_URL must be set when DEV_MODE=false")
+		hasGoogle := cfg.OIDCClientID != "" || cfg.OIDCClientSecret != ""
+		if hasGoogle && (cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "") {
+			return Config{}, fmt.Errorf("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, and OIDC_REDIRECT_URL must all be set")
+		}
+		hasDiscord := cfg.DiscordClientID != "" || cfg.DiscordClientSecret != ""
+		if hasDiscord && (cfg.DiscordClientID == "" || cfg.DiscordClientSecret == "" || cfg.DiscordRedirectURL == "") {
+			return Config{}, fmt.Errorf("DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and DISCORD_REDIRECT_URL must all be set")
+		}
+		if !hasGoogle && !hasDiscord {
+			return Config{}, fmt.Errorf("at least one login provider (Google OIDC or Discord OAuth2) must be configured when DEV_MODE=false")
 		}
 	}
 	return cfg, nil
 }
 
-func defaultSteamReturnURL(oidcRedirectURL string, devMode bool) string {
-	if oidcRedirectURL != "" {
-		if u, err := url.Parse(oidcRedirectURL); err == nil && u.Scheme != "" && u.Host != "" {
+func defaultSteamReturnURL(oidcClientID, oidcRedirectURL, discordClientID, discordRedirectURL string, devMode bool) string {
+	redirects := make([]string, 0, 2)
+	if oidcClientID != "" {
+		redirects = append(redirects, oidcRedirectURL)
+	}
+	if discordClientID != "" {
+		redirects = append(redirects, discordRedirectURL)
+	}
+	if len(redirects) == 0 {
+		redirects = append(redirects, oidcRedirectURL, discordRedirectURL)
+	}
+	for _, raw := range redirects {
+		if raw == "" {
+			continue
+		}
+		if u, err := url.Parse(raw); err == nil && u.Scheme != "" && u.Host != "" {
 			return u.Scheme + "://" + u.Host + "/api/platform/steam/callback"
 		}
 	}
@@ -93,9 +121,9 @@ func (c Config) EmailAllowed(email string) bool {
 	if len(c.EmailAllowlist) == 0 {
 		return true
 	}
-	got := strings.ToLower(strings.TrimSpace(email))
+	got := CanonicalEmail(email)
 	for _, allowed := range c.EmailAllowlist {
-		if allowed == got {
+		if CanonicalEmail(allowed) == got {
 			return true
 		}
 	}
@@ -110,7 +138,7 @@ func parseAllowlist(raw string) []string {
 	out := make([]string, 0, len(parts))
 	seen := map[string]struct{}{}
 	for _, part := range parts {
-		email := strings.ToLower(strings.TrimSpace(part))
+		email := CanonicalEmail(part)
 		if email == "" {
 			continue
 		}

@@ -70,6 +70,15 @@ if "\n" in client_id or "\n" in redirect:
 
 print(f"TF_VAR_oidc_client_id={client_id}")
 print(f"TF_VAR_public_base_url={redirect[: -len(suffix)]}")
+
+discord_id = env.get("DISCORD_CLIENT_ID", "").strip()
+if discord_id:
+    if "\n" in discord_id:
+        raise SystemExit("Cloud Run DISCORD_CLIENT_ID must be a single-line value")
+    print("TF_VAR_enable_discord=true")
+    print(f"TF_VAR_discord_client_id={discord_id}")
+else:
+    print("TF_VAR_enable_discord=false")
 '
   if gcloud secrets versions access latest \
     --secret="${CLOUD_RUN_SERVICE}-steam-web-api-key" \
@@ -188,6 +197,17 @@ assert_plan_redacted() {
       exit 1
     fi
   done
+  local discord_secret="${CLOUD_RUN_SERVICE}-discord-client-secret"
+  if value="$(gcloud secrets versions access latest --secret="$discord_secret" --project="$GCP_PROJECT_ID" 2>/dev/null)"; then
+    if [ -z "$value" ]; then
+      echo "Secret $discord_secret has an empty latest version." >&2
+      exit 1
+    fi
+    if grep -F -q -- "$value" "$plan"; then
+      echo "Published plan contains the value of $discord_secret." >&2
+      exit 1
+    fi
+  fi
   local steam_secret="${CLOUD_RUN_SERVICE}-steam-web-api-key"
   if value="$(gcloud secrets versions access latest --secret="$steam_secret" --project="$GCP_PROJECT_ID" 2>/dev/null)"; then
     if [ -z "$value" ]; then

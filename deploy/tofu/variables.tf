@@ -54,6 +54,23 @@ variable "oidc_client_id" {
   type        = string
 }
 
+variable "enable_discord" {
+  description = "Mount Discord OAuth2 on Cloud Run. Enable only after Secret Manager has a Discord client-secret version."
+  type        = bool
+  default     = false
+}
+
+variable "discord_client_id" {
+  description = "Discord OAuth2 client ID. Required when enable_discord is true."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_discord || length(trimspace(var.discord_client_id)) > 0
+    error_message = "discord_client_id is required when enable_discord is true."
+  }
+}
+
 variable "enable_steam" {
   description = "Mount STEAM_WEB_API_KEY on Cloud Run. Enable only after Secret Manager has a Steam Web API key version."
   type        = bool

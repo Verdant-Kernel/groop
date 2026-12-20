@@ -294,26 +294,39 @@ check_steam_key() {
 load_tofu_vars() {
   local line
   IMAGE="$(bash "$CD_SCRIPT" serving-image)"
+  ENABLE_DISCORD="false"
+  DISCORD_CLIENT_ID=""
   while IFS= read -r line; do
     case "$line" in
       TF_VAR_oidc_client_id=*) OIDC_CLIENT_ID="${line#TF_VAR_oidc_client_id=}" ;;
       TF_VAR_public_base_url=*) PUBLIC_BASE_URL="${line#TF_VAR_public_base_url=}" ;;
+      TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
+      TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
     esac
   done < <(bash "$CD_SCRIPT" discover-tofu-vars)
   [[ -n "${IMAGE:-}" && -n "${OIDC_CLIENT_ID:-}" && -n "${PUBLIC_BASE_URL:-}" ]] \
     || die "Could not read the serving image, Google client ID, and public URL from Cloud Run."
+  if [[ "$ENABLE_DISCORD" == "true" && -z "${DISCORD_CLIENT_ID:-}" ]]; then
+    die "Cloud Run has Discord enabled, but the Discord client ID could not be read."
+  fi
 }
 
 plan_and_apply() {
   local prompt="$1"
   local cancel="$2"
-  PLAN_FILE="$(mktemp)"
-  tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" \
-    -var="image=${IMAGE}" \
-    -var="oidc_client_id=${OIDC_CLIENT_ID}" \
-    -var="public_base_url=${PUBLIC_BASE_URL}" \
+  local -a vars=(
+    -var="image=${IMAGE}"
+    -var="oidc_client_id=${OIDC_CLIENT_ID}"
+    -var="public_base_url=${PUBLIC_BASE_URL}"
+    -var="enable_discord=${ENABLE_DISCORD}"
     -var="enable_steam=true"
+  )
+  if [[ "$ENABLE_DISCORD" == "true" ]]; then
+    vars+=(-var="discord_client_id=${DISCORD_CLIENT_ID}")
+  fi
+  PLAN_FILE="$(mktemp)"
+  tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${vars[@]}"
   confirm "$prompt" || die "$cancel"
   tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
   rm -f "$PLAN_FILE"

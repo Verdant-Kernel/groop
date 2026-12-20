@@ -93,6 +93,24 @@ resource "google_secret_manager_secret_iam_member" "run_oidc_client_secret" {
   member    = "serviceAccount:${google_service_account.run.email}"
 }
 
+resource "google_secret_manager_secret" "discord_client_secret" {
+  secret_id = "${var.service_name}-discord-client-secret"
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+  depends_on = [google_project_service.services]
+}
+
+resource "google_secret_manager_secret_iam_member" "run_discord_client_secret" {
+  secret_id = google_secret_manager_secret.discord_client_secret.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.run.email}"
+}
+
 resource "google_secret_manager_secret" "steam_web_api_key" {
   secret_id = "${var.service_name}-steam-web-api-key"
   replication {
@@ -238,6 +256,32 @@ resource "google_cloud_run_v2_service" "app" {
         value = "${trimsuffix(var.public_base_url, "/")}/api/auth/google/callback"
       }
       dynamic "env" {
+        for_each = var.enable_discord ? [var.discord_client_id] : []
+        content {
+          name  = "DISCORD_CLIENT_ID"
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = var.enable_discord ? [google_secret_manager_secret.discord_client_secret.secret_id] : []
+        content {
+          name = "DISCORD_CLIENT_SECRET"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
+        }
+      }
+      dynamic "env" {
+        for_each = var.enable_discord ? ["${trimsuffix(var.public_base_url, "/")}/api/auth/discord/callback"] : []
+        content {
+          name  = "DISCORD_REDIRECT_URL"
+          value = env.value
+        }
+      }
+      dynamic "env" {
         for_each = var.enable_steam ? [google_secret_manager_secret.steam_web_api_key.secret_id] : []
         content {
           name = "STEAM_WEB_API_KEY"
@@ -269,6 +313,7 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.run_session_secret,
     google_secret_manager_secret_iam_member.run_sync_token,
     google_secret_manager_secret_iam_member.run_oidc_client_secret,
+    google_secret_manager_secret_iam_member.run_discord_client_secret,
     google_secret_manager_secret_iam_member.run_steam_web_api_key,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,

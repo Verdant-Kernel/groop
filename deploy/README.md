@@ -18,7 +18,7 @@ Until that apply has happened, `public_base_url` is a first-apply guess (`https:
 
 ## Bootstrap wizard
 
-A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` and `groop-steam-web-api-key` to Secret Manager, builds and pushes the first image, pins Cloud Run to that image digest, applies Tofu, configures the GitHub `production` Environment approval gate, stores non-secret Workload Identity identifiers on that Environment, records the live URL, and walks the acceptance checks.
+A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` to Secret Manager, builds and pushes the first image, pins Cloud Run to that image digest, applies Tofu, configures the GitHub `production` Environment approval gate, stores non-secret Workload Identity identifiers on that Environment, records the live URL, and walks the acceptance checks.
 
 Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud auth login`, `gcloud auth application-default login`, and `gh auth login` first.
 
@@ -26,15 +26,23 @@ Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud aut
 ./scripts/bootstrap-wizard.sh
 ```
 
-The wizard does not enable billing, create the OAuth client, create the Steam Web API key, or approve production deploys. The Google client secret and Steam Web API key stay in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
+The wizard does not enable billing, create the OAuth client, or approve production deploys. The Google client secret stays in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
 
-Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD sets that flag when Secret Manager already has a latest version of `groop-steam-web-api-key`. After this lands on `main`, the first apply creates the secret container with Steam still off. Then add the key with the Steam-only wizard. Do not re-run the full bootstrap wizard.
+Cloud Run mounts Discord only when Tofu `enable_discord` is true. After Discord Tofu is on `main`, the next apply creates `groop-discord-client-secret` with Discord still off. Then add Discord credentials with:
+
+```bash
+./scripts/credentials-wizard.sh
+```
+
+The credentials wizard captures the Discord client ID and secret, registers `/api/auth/discord/callback` on the live origin, writes a `groop-discord-client-secret` version, and applies Tofu with the currently serving image so Cloud Run mounts Discord. If `groop-steam-web-api-key` already exists, the same wizard also stores a Steam Web API key. Steam mount stays with the Steam production Tofu. Re-running bootstrap keeps Discord on when Cloud Run already has `DISCORD_CLIENT_ID`.
+
+Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD sets that flag when Secret Manager already has a latest version of `groop-steam-web-api-key`. After Steam linking lands on `main`, the first apply creates the secret container with Steam still off. Then add the key with the Steam-only wizard. Do not re-run the full bootstrap wizard.
 
 ```bash
 ./scripts/steam-key-wizard.sh
 ```
 
-The wizard captures the Steam Web API key, sets its Domain Name to the live Cloud Run host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
+The Steam wizard captures the Steam Web API key, sets its Domain Name to the live Cloud Run host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
 
 The bootstrap wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the bootstrap wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
@@ -53,6 +61,8 @@ Fork pull requests never receive GCP credentials.
 ## Scale-to-zero User-survival check
 
 Production Cloud Run uses `min_instance_count = 0`. Litestream restores SQLite from bucket `vk-groop-litestream` on cold start and flushes on shutdown (`deploy/litestream.yml`, `shutdown-sync-timeout: 8s`).
+
+Email matching lowercases addresses. Gmail and Googlemail also ignore dots and `+tags`, so `Dr.Horv@gmail.com` and `drhorv+invite@googlemail.com` are the same allowlisted **User**. Other domains keep dots.
 
 After an allowlisted **User** (`dr.horv@gmail.com` on the first deploy) has signed in over HTTPS:
 

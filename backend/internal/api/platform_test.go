@@ -518,10 +518,11 @@ func (d dynamicStubAuth) Exchange(_ context.Context, code string) (ports.Identit
 	}
 	email := d.emailFn()
 	return ports.Identity{
-		Provider:    "google",
-		Subject:     "google-" + email,
-		Email:       email,
-		DisplayName: email,
+		Provider:      "google",
+		Subject:       "google-" + email,
+		Email:         email,
+		EmailVerified: true,
+		DisplayName:   email,
 	}, nil
 }
 

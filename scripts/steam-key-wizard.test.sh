@@ -47,3 +47,10 @@ else
   echo "FAIL wizard does not apply enable_steam=true" >&2
   exit 1
 fi
+
+if grep -q -- '-var="enable_discord=${ENABLE_DISCORD}"' "$SCRIPT"; then
+  echo "ok wizard keeps Discord Tofu vars while mounting Steam"
+else
+  echo "FAIL wizard would unmount Discord by omitting enable_discord" >&2
+  exit 1
+fi

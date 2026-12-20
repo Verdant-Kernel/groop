@@ -3,6 +3,8 @@ package dev
 
 import (
 	"context"
+	"fmt"
+	"net/url"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/ports"
 )
@@ -35,22 +37,44 @@ func LookupUser(subject string) (User, bool) {
 // Identity converts a seeded persona into a provider identity.
 func (u User) Identity() ports.Identity {
 	return ports.Identity{
-		Provider:    "dev",
-		Subject:     u.Subject,
-		Email:       u.Email,
-		DisplayName: u.DisplayName,
+		Provider:      "dev",
+		Subject:       u.Subject,
+		Email:         u.Email,
+		EmailVerified: true,
+		DisplayName:   u.DisplayName,
 	}
 }
 
-// AuthProvider is a no-network identity provider for local development.
-type AuthProvider struct{}
-
-// AuthorizationURL returns a local path; development login does not redirect to an IdP.
-func (AuthProvider) AuthorizationURL(state string) string {
-	return "/api/dev/login?state=" + state
+// OAuthProvider is a deterministic, zero-network login provider used in DEV_MODE=true.
+type OAuthProvider struct {
+	Provider string
 }
 
-// Exchange returns the first seeded development identity.
-func (AuthProvider) Exchange(_ context.Context, _ string) (ports.Identity, error) {
-	return Users[0].Identity(), nil
+// NewOAuthProvider returns a deterministic mock OAuth/OIDC provider for name.
+func NewOAuthProvider(provider string) OAuthProvider {
+	return OAuthProvider{Provider: provider}
+}
+
+// AuthorizationURL redirects straight back to the local provider callback with a deterministic fixture code.
+func (p OAuthProvider) AuthorizationURL(state string) string {
+	q := url.Values{}
+	q.Set("code", "dev-default")
+	q.Set("state", state)
+	return "/api/auth/" + p.Provider + "/callback?" + q.Encode()
+}
+
+// Exchange resolves the deterministic development fixture identity without network calls.
+// Sharing dev-oauth@localhost across mock Google and Discord lets local sign-in test verified-email
+// auto-linking, while remaining distinct from seeded persona emails (ada@localhost, etc.) for explicit linking.
+func (p OAuthProvider) Exchange(_ context.Context, code string) (ports.Identity, error) {
+	if code != "dev-default" {
+		return ports.Identity{}, fmt.Errorf("invalid dev oauth code")
+	}
+	return ports.Identity{
+		Provider:      p.Provider,
+		Subject:       p.Provider + "-dev",
+		Email:         "dev-oauth@localhost",
+		EmailVerified: true,
+		DisplayName:   "Dev OAuth",
+	}, nil
 }

@@ -93,6 +93,7 @@ function stubFetch(options?: {
   signedIn?: typeof ada | typeof blake | typeof casey | typeof drew | null;
   devUsers?: boolean;
   google?: boolean;
+  discord?: boolean;
   steamConfigured?: boolean;
   initialSteam?: Record<number, StubSteamAccount>;
   initialSteamOwnership?: Record<number, number[]>;
@@ -104,6 +105,7 @@ function stubFetch(options?: {
   let user = options?.signedIn ?? null;
   const devUsers = options?.devUsers ?? true;
   const google = options?.google ?? true;
+  const discord = options?.discord ?? true;
   const steamConfigured = options?.steamConfigured ?? true;
   const knownGames: StubKnownGame[] = [
     { gameId: 1, steamAppId: 553850, name: "HELLDIVERS 2" },
@@ -189,7 +191,14 @@ function stubFetch(options?: {
       return jsonResponse(user);
     }
     if (path === "/api/auth/providers") {
-      return jsonResponse({ providers: google ? ["google"] : [] });
+      const configured: string[] = [];
+      if (discord) {
+        configured.push("discord");
+      }
+      if (google) {
+        configured.push("google");
+      }
+      return jsonResponse({ providers: configured });
     }
     if (path === "/api/dev/users") {
       if (!devUsers) {
@@ -563,7 +572,7 @@ test("generated client exposes typed health and me operations", async () => {
   expect(me.error).toBeDefined();
 });
 
-test("signed-out User sees Google sign-in and the development persona switcher", async () => {
+test("signed-out User sees Google and Discord sign-in and the development persona switcher", async () => {
   stubFetch();
   render(<App />);
 
@@ -571,20 +580,24 @@ test("signed-out User sees Google sign-in and the development persona switcher",
     expect(screen.getByTestId("sign-in-screen")).toBeDefined();
   });
   expect(screen.getByTestId("sign-in-google").getAttribute("href")).toBe("/api/auth/google/start");
+  expect(screen.getByTestId("sign-in-discord").getAttribute("href")).toBe(
+    "/api/auth/discord/start",
+  );
   expect(screen.getByTestId("dev-user-ada")).toBeDefined();
   expect(screen.getByTestId("dev-user-blake")).toBeDefined();
   expect(screen.getByTestId("dev-user-casey")).toBeDefined();
   expect(screen.getByTestId("dev-user-drew")).toBeDefined();
 });
 
-test("signed-out User without Google configured does not see the Google button", async () => {
-  stubFetch({ google: false });
+test("signed-out User without Google or Discord configured hides unconfigured buttons", async () => {
+  stubFetch({ google: false, discord: false });
   render(<App />);
 
   await waitFor(() => {
     expect(screen.getByTestId("sign-in-screen")).toBeDefined();
   });
   expect(screen.queryByTestId("sign-in-google")).toBeNull();
+  expect(screen.queryByTestId("sign-in-discord")).toBeNull();
   expect(screen.getByTestId("dev-user-ada")).toBeDefined();
 });
 
@@ -998,4 +1011,102 @@ test("Production Profile Settings links Connect Steam to the OpenID start endpoi
   expect(screen.getByTestId("connect-steam").getAttribute("href")).toBe(
     "/api/platform/steam/start",
   );
+});
+
+test("Profile Settings shows linked login providers and offers Link actions only for unlinked providers", async () => {
+  stubFetch({
+    signedIn: {
+      id: 1,
+      email: "ada@work.example",
+      displayName: "Ada",
+      providers: ["google"],
+    },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-settings")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("profile-settings")).toBeDefined();
+  });
+  expect(screen.getByTestId("linked-provider-google")).toBeDefined();
+  expect(screen.queryByTestId("link-provider-google")).toBeNull();
+
+  const linkDiscord = screen.getByTestId("link-provider-discord");
+  expect(linkDiscord.getAttribute("href")).toBe("/api/auth/discord/link");
+  expect(linkDiscord.textContent).toContain("Link Discord");
+});
+
+test("Profile Settings offers Link Google when Discord is the only linked provider", async () => {
+  stubFetch({
+    signedIn: {
+      id: 1,
+      email: "ada@work.example",
+      displayName: "Ada",
+      providers: ["discord"],
+    },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-settings")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("profile-settings")).toBeDefined();
+  });
+  expect(screen.getByTestId("linked-provider-discord")).toBeDefined();
+  expect(screen.queryByTestId("link-provider-discord")).toBeNull();
+
+  const linkGoogle = screen.getByTestId("link-provider-google");
+  expect(linkGoogle.getAttribute("href")).toBe("/api/auth/google/link");
+  expect(linkGoogle.textContent).toContain("Link Google");
+});
+
+test("returning from successful provider link opens Profile Settings and shows newly linked provider", async () => {
+  window.history.replaceState({}, "", "/?view=settings&linked=discord");
+  stubFetch({
+    signedIn: {
+      id: 1,
+      email: "ada@work.example",
+      displayName: "Ada",
+      providers: ["discord", "google"],
+    },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("profile-settings")).toBeDefined();
+  });
+  expect(screen.getByTestId("linked-provider-google")).toBeDefined();
+  expect(screen.getByTestId("linked-provider-discord")).toBeDefined();
+  expect(screen.queryByTestId("link-provider-google")).toBeNull();
+  expect(screen.queryByTestId("link-provider-discord")).toBeNull();
+  expect(screen.getByTestId("profile-link-status").textContent).toContain("Discord");
+  expect(window.location.search).toBe("");
+});
+
+test("returning from cross-User link conflict opens Profile Settings with a clear error alert", async () => {
+  window.history.replaceState({}, "", "/?view=settings&link_error=conflict&provider=discord");
+  stubFetch({
+    signedIn: {
+      id: 2,
+      email: "blake@work.example",
+      displayName: "Blake",
+      providers: ["google"],
+    },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("profile-settings")).toBeDefined();
+  });
+  const alert = screen.getByTestId("profile-link-error");
+  expect(alert.textContent).toContain("Discord");
+  expect(alert.textContent).toContain("already linked to another User");
+  expect(window.location.search).toBe("");
 });
