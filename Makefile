@@ -15,6 +15,7 @@ check: gen
 	bash scripts/credentials-wizard.test.sh
 	bash scripts/steam-key-wizard.test.sh
 	bash scripts/igdb-wizard.test.sh
+	bash scripts/pcgw-wizard.test.sh
 	bash scripts/update-allowed-emails.test.sh
 
 # Mocked local defaults: .env.local, then legacy .env.

@@ -4,30 +4,45 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/ports"
 )
 
 const (
 	pcgwExportURL = "https://www.pcgamingwiki.com/wiki/Special:CargoExport"
+	pcgwAPIURL    = "https://www.pcgamingwiki.com/w/api.php"
 	pcgwUserAgent = "Groop/0.1 (https://github.com/Verdant-Kernel/groop)"
 )
 
-// PCGamingWikiProvider fetches Game metadata from the PCGamingWiki Cargo export API.
+// PCGamingWikiProvider fetches Game metadata from PCGamingWiki Cargo.
 type PCGamingWikiProvider struct {
-	ExportURL string
-	HTTP      *http.Client
+	BotUser     string
+	BotPassword string
+	ExportURL   string
+	APIURL      string
+	HTTP        *http.Client
+
+	mu       sync.Mutex
+	loggedIn bool
 }
 
 // NewPCGamingWiki constructs a live PCGamingWiki client.
-func NewPCGamingWiki() *PCGamingWikiProvider {
+// Bot credentials switch lookups to authenticated cargoquery; empty credentials keep CargoExport.
+func NewPCGamingWiki(botUser, botPassword string) *PCGamingWikiProvider {
+	jar, _ := cookiejar.New(nil)
 	return &PCGamingWikiProvider{
-		ExportURL: pcgwExportURL,
-		HTTP:      &http.Client{Timeout: httpTimeout},
+		BotUser:     strings.TrimSpace(botUser),
+		BotPassword: botPassword,
+		ExportURL:   pcgwExportURL,
+		APIURL:      pcgwAPIURL,
+		HTTP:        &http.Client{Timeout: httpTimeout, Jar: jar},
 	}
 }
 
@@ -42,6 +57,15 @@ type pcgwRow struct {
 	CoverURL      string          `json:"Cover URL"`
 	Genres        json.RawMessage `json:"Genres"`
 	Released      json.RawMessage `json:"Released"`
+}
+
+type cargoQueryResponse struct {
+	CargoQuery []struct {
+		Title pcgwRow `json:"title"`
+	} `json:"cargoquery"`
+	Error *struct {
+		Code string `json:"code"`
+	} `json:"error"`
 }
 
 // Fetch queries Cargo by Steam AppID for the given Games.
@@ -110,24 +134,212 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 }
 
 func (p *PCGamingWikiProvider) cargo(ctx context.Context, q url.Values) ([]pcgwRow, error) {
-	endpoint := p.ExportURL + "?" + q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
+	if p.useBot() {
+		return p.cargoQuery(ctx, q)
 	}
-	req.Header.Set("User-Agent", pcgwUserAgent)
-	payload, status, err := doBytes(ctx, p.HTTP, req, 4<<20)
+	return p.cargoExport(ctx, q)
+}
+
+func (p *PCGamingWikiProvider) useBot() bool {
+	return p.BotUser != "" && p.BotPassword != ""
+}
+
+func (p *PCGamingWikiProvider) cargoExport(ctx context.Context, q url.Values) ([]pcgwRow, error) {
+	endpoint := p.ExportURL + "?" + q.Encode()
+	payload, status, contentType, err := p.get(ctx, endpoint)
 	if err != nil {
+		logPCGWFailure(status, contentType, err, payload)
 		return nil, fmt.Errorf("pcgamingwiki cargo: %w", err)
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("pcgamingwiki cargo: status %d", status)
+		err := fmt.Errorf("pcgamingwiki cargo: status %d", status)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
 	}
 	var rows []pcgwRow
 	if err := json.Unmarshal(payload, &rows); err != nil {
-		return nil, fmt.Errorf("decode pcgamingwiki cargo: %w", err)
+		err := fmt.Errorf("decode pcgamingwiki cargo: %w", err)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
 	}
 	return rows, nil
+}
+
+func (p *PCGamingWikiProvider) cargoQuery(ctx context.Context, q url.Values) ([]pcgwRow, error) {
+	rows, err := p.doCargoQuery(ctx, q)
+	if err == nil || !p.needsRelogin(err) {
+		return rows, err
+	}
+	p.mu.Lock()
+	p.loggedIn = false
+	p.mu.Unlock()
+	return p.doCargoQuery(ctx, q)
+}
+
+func (p *PCGamingWikiProvider) doCargoQuery(ctx context.Context, q url.Values) ([]pcgwRow, error) {
+	if err := p.ensureLogin(ctx); err != nil {
+		return nil, err
+	}
+	q = cloneValues(q)
+	q.Set("action", "cargoquery")
+	q.Set("format", "json")
+	endpoint := p.APIURL + "?" + q.Encode()
+	payload, status, contentType, err := p.get(ctx, endpoint)
+	if err != nil {
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, fmt.Errorf("pcgamingwiki cargo: %w", err)
+	}
+	if status >= 300 {
+		err := fmt.Errorf("pcgamingwiki cargo: status %d", status)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
+	}
+	var decoded cargoQueryResponse
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		err := fmt.Errorf("decode pcgamingwiki cargo: %w", err)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
+	}
+	if decoded.Error != nil {
+		err := fmt.Errorf("pcgamingwiki cargo: %s", decoded.Error.Code)
+		logPCGWFailure(status, contentType, err, payload)
+		return nil, err
+	}
+	rows := make([]pcgwRow, 0, len(decoded.CargoQuery))
+	for _, item := range decoded.CargoQuery {
+		rows = append(rows, item.Title)
+	}
+	return rows, nil
+}
+
+func (p *PCGamingWikiProvider) needsRelogin(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "permissiondenied") || strings.Contains(msg, "notloggedin")
+}
+
+func (p *PCGamingWikiProvider) ensureLogin(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loggedIn {
+		return nil
+	}
+	if p.HTTP.Jar == nil {
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			return err
+		}
+		p.HTTP.Jar = jar
+	}
+	token, err := p.loginToken(ctx)
+	if err != nil {
+		return err
+	}
+	form := url.Values{
+		"action":     {"login"},
+		"lgname":     {p.BotUser},
+		"lgpassword": {p.BotPassword},
+		"lgtoken":    {token},
+		"format":     {"json"},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.APIURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", pcgwUserAgent)
+	payload, status, contentType, err := doBytes(ctx, p.HTTP, req, 1<<20)
+	if err != nil {
+		logPCGWFailure(status, contentType, err, payload)
+		return fmt.Errorf("pcgamingwiki login: %w", err)
+	}
+	if status >= 300 {
+		err := fmt.Errorf("pcgamingwiki login: status %d", status)
+		logPCGWFailure(status, contentType, err, payload)
+		return err
+	}
+	var decoded struct {
+		Login struct {
+			Result string `json:"result"`
+		} `json:"login"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		err := fmt.Errorf("decode pcgamingwiki login: %w", err)
+		logPCGWFailure(status, contentType, err, payload)
+		return err
+	}
+	if decoded.Login.Result != "Success" {
+		err := fmt.Errorf("pcgamingwiki login: %s", decoded.Login.Result)
+		logPCGWFailure(status, contentType, err, payload)
+		return err
+	}
+	p.loggedIn = true
+	return nil
+}
+
+func (p *PCGamingWikiProvider) loginToken(ctx context.Context) (string, error) {
+	endpoint := p.APIURL + "?action=query&meta=tokens&type=login&format=json"
+	payload, status, contentType, err := p.get(ctx, endpoint)
+	if err != nil {
+		logPCGWFailure(status, contentType, err, payload)
+		return "", fmt.Errorf("pcgamingwiki login token: %w", err)
+	}
+	if status >= 300 {
+		err := fmt.Errorf("pcgamingwiki login token: status %d", status)
+		logPCGWFailure(status, contentType, err, payload)
+		return "", err
+	}
+	var decoded struct {
+		Query struct {
+			Tokens struct {
+				LoginToken string `json:"logintoken"`
+			} `json:"tokens"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		err := fmt.Errorf("decode pcgamingwiki login token: %w", err)
+		logPCGWFailure(status, contentType, err, payload)
+		return "", err
+	}
+	token := strings.TrimSpace(decoded.Query.Tokens.LoginToken)
+	if token == "" {
+		err := fmt.Errorf("pcgamingwiki login token: empty")
+		logPCGWFailure(status, contentType, err, payload)
+		return "", err
+	}
+	return token, nil
+}
+
+func (p *PCGamingWikiProvider) get(ctx context.Context, endpoint string) ([]byte, int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	req.Header.Set("User-Agent", pcgwUserAgent)
+	return doBytes(ctx, p.HTTP, req, 4<<20)
+}
+
+func cloneValues(q url.Values) url.Values {
+	out := make(url.Values, len(q))
+	for key, vals := range q {
+		out[key] = append([]string(nil), vals...)
+	}
+	return out
+}
+
+func logPCGWFailure(status int, contentType string, err error, body []byte) {
+	log.Printf("pcgamingwiki cargo failed: status=%d content_type=%q err=%v body=%q", status, contentType, err, clipLogBody(body))
+}
+
+func clipLogBody(body []byte) string {
+	const limit = 180
+	text := strings.Join(strings.Fields(string(body)), " ")
+	if len(text) > limit {
+		return text[:limit]
+	}
+	return text
 }
 
 func pcgwRecord(row pcgwRow) ports.SourceRecord {
@@ -226,6 +438,15 @@ func parseAppIDs(raw json.RawMessage) []int64 {
 	}
 	var one any
 	if err := json.Unmarshal(raw, &one); err == nil {
+		if s, ok := one.(string); ok {
+			out := make([]int64, 0, 2)
+			for _, part := range splitCargoValues(s) {
+				if id := anyToInt64(part); id > 0 {
+					out = append(out, id)
+				}
+			}
+			return out
+		}
 		if id := anyToInt64(one); id > 0 {
 			return []int64{id}
 		}
@@ -272,9 +493,21 @@ func parseStringList(raw json.RawMessage) []string {
 	}
 	var one string
 	if err := json.Unmarshal(raw, &one); err == nil && strings.TrimSpace(one) != "" {
-		return []string{strings.TrimSpace(one)}
+		return splitCargoValues(one)
 	}
 	return nil
+}
+
+func splitCargoValues(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' })
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func firstDate(raw json.RawMessage) string {

@@ -73,6 +73,12 @@ After IGDB Tofu is on `main` and the first production apply has created `groop-i
 ./scripts/igdb-wizard.sh
 ```
 
+After PCGamingWiki Tofu is on `main` and the first production apply has created `groop-pcgw-bot-password`, add the PCGamingWiki bot password with:
+
+```bash
+./scripts/pcgw-wizard.sh
+```
+
 Keep the production email allowlist in gitignored `.env.allowed-emails`, one address per line, then apply it with:
 
 ```bash
@@ -88,6 +94,7 @@ Keep the production email allowlist in gitignored `.env.allowed-emails`, one add
 - `scripts/credentials-wizard.sh` — Discord OAuth2 secret and optional Steam Web API key
 - `scripts/steam-key-wizard.sh` — post-merge Steam Web API key and Cloud Run mount
 - `scripts/igdb-wizard.sh` — post-merge IGDB Twitch credentials and Cloud Run mount
+- `scripts/pcgw-wizard.sh` — post-merge PCGamingWiki bot credentials and Cloud Run mount
 - `scripts/update-allowed-emails.sh` — production email allowlist from `.env.allowed-emails`
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices

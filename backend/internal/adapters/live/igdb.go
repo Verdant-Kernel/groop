@@ -181,7 +181,7 @@ func (p *IGDBProvider) token(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	payload, status, err := doBytes(ctx, p.HTTP, req, 1<<20)
+	payload, status, _, err := doBytes(ctx, p.HTTP, req, 1<<20)
 	if err != nil {
 		return "", fmt.Errorf("igdb token: %w", err)
 	}
@@ -216,7 +216,7 @@ func (p *IGDBProvider) postApicalypse(ctx context.Context, token, path, query st
 	req.GetBody = func() (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader([]byte(query))), nil
 	}
-	payload, status, err := doBytes(ctx, p.HTTP, req, 4<<20)
+	payload, status, _, err := doBytes(ctx, p.HTTP, req, 4<<20)
 	if err != nil {
 		return fmt.Errorf("igdb %s: %w", path, err)
 	}

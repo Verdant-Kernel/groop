@@ -31,6 +31,9 @@ type Config struct {
 	IGDBClientID     string
 	IGDBClientSecret string
 
+	PCGWBotUser     string
+	PCGWBotPassword string
+
 	EmailAllowlist []string
 }
 
@@ -66,6 +69,8 @@ func Load() (Config, error) {
 		SteamReturnURL:      env("STEAM_RETURN_URL", steamReturnFallback),
 		IGDBClientID:        strings.TrimSpace(os.Getenv("IGDB_CLIENT_ID")),
 		IGDBClientSecret:    strings.TrimSpace(os.Getenv("IGDB_CLIENT_SECRET")),
+		PCGWBotUser:         strings.TrimSpace(os.Getenv("PCGW_BOT_USER")),
+		PCGWBotPassword:     strings.TrimSpace(os.Getenv("PCGW_BOT_PASSWORD")),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
 	}
 

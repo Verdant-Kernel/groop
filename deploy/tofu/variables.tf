@@ -94,6 +94,23 @@ variable "igdb_client_id" {
   }
 }
 
+variable "enable_pcgw" {
+  description = "Mount PCGamingWiki bot credentials on Cloud Run. Enable only after Secret Manager has a PCGW bot-password version."
+  type        = bool
+  default     = false
+}
+
+variable "pcgw_bot_user" {
+  description = "PCGamingWiki bot username, such as User@Groop. Required when enable_pcgw is true."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_pcgw || length(trimspace(var.pcgw_bot_user)) > 0
+    error_message = "pcgw_bot_user is required when enable_pcgw is true."
+  }
+}
+
 variable "email_allowlist" {
   description = "Comma-separated email allowlist. Production default is the deployment administrator."
   type        = string
