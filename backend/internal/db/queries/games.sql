@@ -76,15 +76,20 @@ WHERE provider = 'steam'
 ORDER BY last_synced_at, user_id
 LIMIT ?;
 
--- name: ListGroupOwnedGames :many
+-- name: ListGroupPoolGames :many
 SELECT DISTINCT
     g.id, g.steam_app_id, g.igdb_id, g.name, g.cover_url, g.created_at,
     g.release_stage, g.release_date, g.stage_changed_at, g.is_single_player_only,
     g.enrichment_status, g.enriched_at, g.source_pcgamingwiki, g.source_igdb, g.source_steam_store
 FROM games g
-JOIN user_game_ownership ugo ON ugo.game_id = g.id
-JOIN group_members gm ON gm.user_id = ugo.user_id
-WHERE gm.group_id = ?
+WHERE g.id IN (
+    SELECT ugo.game_id
+    FROM user_game_ownership ugo
+    JOIN group_members gm ON gm.user_id = ugo.user_id
+    WHERE gm.group_id = ?
+    UNION
+    SELECT group_games.game_id FROM group_games WHERE group_games.group_id = ?
+)
 ORDER BY LOWER(g.name), g.id;
 
 -- name: ListGroupGameOwners :many
@@ -96,17 +101,32 @@ WHERE gm.group_id = ?
 GROUP BY ugo.game_id, u.id
 ORDER BY ugo.game_id, u.display_name, u.id;
 
--- name: GameOwnedByGroupMember :one
+-- name: GameInGroupPool :one
 SELECT COUNT(*)
-FROM user_game_ownership ugo
-JOIN group_members gm ON gm.user_id = ugo.user_id
-WHERE gm.group_id = ? AND ugo.game_id = ?;
+FROM (
+    SELECT 1
+    FROM user_game_ownership ugo
+    JOIN group_members gm ON gm.user_id = ugo.user_id
+    WHERE gm.group_id = ? AND ugo.game_id = ?
+    UNION
+    SELECT 1 FROM group_games WHERE group_games.group_id = ? AND group_games.game_id = ?
+);
 
 -- name: FirstGroupSharingGame :one
 SELECT viewer.group_id
 FROM group_members viewer
-JOIN group_members owner ON owner.group_id = viewer.group_id
-JOIN user_game_ownership ugo ON ugo.user_id = owner.user_id
-WHERE viewer.user_id = ? AND ugo.game_id = ?
+WHERE viewer.user_id = ?
+  AND (
+    EXISTS (
+        SELECT 1
+        FROM group_members owner
+        JOIN user_game_ownership ugo ON ugo.user_id = owner.user_id
+        WHERE owner.group_id = viewer.group_id AND ugo.game_id = ?
+    )
+    OR EXISTS (
+        SELECT 1 FROM group_games gg
+        WHERE gg.group_id = viewer.group_id AND gg.game_id = ?
+    )
+  )
 ORDER BY viewer.group_id
 LIMIT 1;

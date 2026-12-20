@@ -13,39 +13,62 @@ import (
 const firstGroupSharingGame = `-- name: FirstGroupSharingGame :one
 SELECT viewer.group_id
 FROM group_members viewer
-JOIN group_members owner ON owner.group_id = viewer.group_id
-JOIN user_game_ownership ugo ON ugo.user_id = owner.user_id
-WHERE viewer.user_id = ? AND ugo.game_id = ?
+WHERE viewer.user_id = ?
+  AND (
+    EXISTS (
+        SELECT 1
+        FROM group_members owner
+        JOIN user_game_ownership ugo ON ugo.user_id = owner.user_id
+        WHERE owner.group_id = viewer.group_id AND ugo.game_id = ?
+    )
+    OR EXISTS (
+        SELECT 1 FROM group_games gg
+        WHERE gg.group_id = viewer.group_id AND gg.game_id = ?
+    )
+  )
 ORDER BY viewer.group_id
 LIMIT 1
 `
 
 type FirstGroupSharingGameParams struct {
-	UserID int64 `json:"user_id"`
-	GameID int64 `json:"game_id"`
+	UserID   int64 `json:"user_id"`
+	GameID   int64 `json:"game_id"`
+	GameID_2 int64 `json:"game_id_2"`
 }
 
 func (q *Queries) FirstGroupSharingGame(ctx context.Context, arg FirstGroupSharingGameParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, firstGroupSharingGame, arg.UserID, arg.GameID)
+	row := q.db.QueryRowContext(ctx, firstGroupSharingGame, arg.UserID, arg.GameID, arg.GameID_2)
 	var group_id int64
 	err := row.Scan(&group_id)
 	return group_id, err
 }
 
-const gameOwnedByGroupMember = `-- name: GameOwnedByGroupMember :one
+const gameInGroupPool = `-- name: GameInGroupPool :one
 SELECT COUNT(*)
-FROM user_game_ownership ugo
-JOIN group_members gm ON gm.user_id = ugo.user_id
-WHERE gm.group_id = ? AND ugo.game_id = ?
+FROM (
+    SELECT 1
+    FROM user_game_ownership ugo
+    JOIN group_members gm ON gm.user_id = ugo.user_id
+    WHERE gm.group_id = ? AND ugo.game_id = ?
+    UNION
+    SELECT 1 FROM group_games WHERE group_games.group_id = ? AND group_games.game_id = ?
+)
 `
 
-type GameOwnedByGroupMemberParams struct {
-	GroupID int64 `json:"group_id"`
-	GameID  int64 `json:"game_id"`
+type GameInGroupPoolParams struct {
+	GroupID   int64 `json:"group_id"`
+	GameID    int64 `json:"game_id"`
+	GroupID_2 int64 `json:"group_id_2"`
+	GameID_2  int64 `json:"game_id_2"`
 }
 
-func (q *Queries) GameOwnedByGroupMember(ctx context.Context, arg GameOwnedByGroupMemberParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, gameOwnedByGroupMember, arg.GroupID, arg.GameID)
+func (q *Queries) GameInGroupPool(ctx context.Context, arg GameInGroupPoolParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, gameInGroupPool,
+		arg.GroupID,
+		arg.GameID,
+		arg.GroupID_2,
+		arg.GameID_2,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -144,20 +167,30 @@ func (q *Queries) ListGroupGameOwners(ctx context.Context, groupID int64) ([]Lis
 	return items, nil
 }
 
-const listGroupOwnedGames = `-- name: ListGroupOwnedGames :many
+const listGroupPoolGames = `-- name: ListGroupPoolGames :many
 SELECT DISTINCT
     g.id, g.steam_app_id, g.igdb_id, g.name, g.cover_url, g.created_at,
     g.release_stage, g.release_date, g.stage_changed_at, g.is_single_player_only,
     g.enrichment_status, g.enriched_at, g.source_pcgamingwiki, g.source_igdb, g.source_steam_store
 FROM games g
-JOIN user_game_ownership ugo ON ugo.game_id = g.id
-JOIN group_members gm ON gm.user_id = ugo.user_id
-WHERE gm.group_id = ?
+WHERE g.id IN (
+    SELECT ugo.game_id
+    FROM user_game_ownership ugo
+    JOIN group_members gm ON gm.user_id = ugo.user_id
+    WHERE gm.group_id = ?
+    UNION
+    SELECT group_games.game_id FROM group_games WHERE group_games.group_id = ?
+)
 ORDER BY LOWER(g.name), g.id
 `
 
-func (q *Queries) ListGroupOwnedGames(ctx context.Context, groupID int64) ([]Game, error) {
-	rows, err := q.db.QueryContext(ctx, listGroupOwnedGames, groupID)
+type ListGroupPoolGamesParams struct {
+	GroupID   int64 `json:"group_id"`
+	GroupID_2 int64 `json:"group_id_2"`
+}
+
+func (q *Queries) ListGroupPoolGames(ctx context.Context, arg ListGroupPoolGamesParams) ([]Game, error) {
+	rows, err := q.db.QueryContext(ctx, listGroupPoolGames, arg.GroupID, arg.GroupID_2)
 	if err != nil {
 		return nil, err
 	}

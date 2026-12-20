@@ -42,11 +42,32 @@ type Group struct {
 	CreatedAt        string `json:"created_at"`
 }
 
+type GroupGame struct {
+	GroupID   int64          `json:"group_id"`
+	GameID    int64          `json:"game_id"`
+	Status    sql.NullString `json:"status"`
+	UpdatedAt string         `json:"updated_at"`
+}
+
+type GroupGameTag struct {
+	GroupID int64  `json:"group_id"`
+	GameID  int64  `json:"game_id"`
+	Tag     string `json:"tag"`
+}
+
 type GroupMember struct {
 	GroupID  int64  `json:"group_id"`
 	UserID   int64  `json:"user_id"`
 	Role     string `json:"role"`
 	JoinedAt string `json:"joined_at"`
+}
+
+type GroupMemberInterest struct {
+	GroupID   int64  `json:"group_id"`
+	UserID    int64  `json:"user_id"`
+	GameID    int64  `json:"game_id"`
+	Interest  string `json:"interest"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type PlatformAccount struct {

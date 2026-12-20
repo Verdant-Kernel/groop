@@ -125,7 +125,7 @@ Create a root `Makefile` implementing these exact targets:
 - `make check`:
   1. Runs `make gen`
   2. Backend checks: `cd backend && sqlc vet && golangci-lint run && go test -race ./...`
-  3. Frontend checks: `cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./src/main.tsx --outdir ./dist`
+  3. Frontend checks: `cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./index.html --outdir ./dist --public-path=/`
 - `make dev`:
   - Starts the backend and frontend watch/build loop locally. `make dev` loads `.env.local`, then legacy `.env`. `make dev-live` loads `.env.live`. Otherwise `DEV_MODE` defaults to true for offline development.
 - `make docker-build`:

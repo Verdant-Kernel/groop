@@ -48,6 +48,8 @@ func (s *Server) registerGames(api huma.API) {
 		Summary:     "Refresh metadata for one Game from external sources",
 		Tags:        []string{"games"},
 	}, s.refreshGameMetadata)
+
+	s.registerCuration(api)
 }
 
 // GameOwnerBody is a Member who owns a Game.
@@ -65,23 +67,34 @@ type GameCapBody struct {
 
 // GroupGameListItem is a Game in the active Group pool.
 type GroupGameListItem struct {
-	ID               int64           `json:"id"`
-	SteamAppID       *int64          `json:"steamAppId,omitempty"`
-	Name             string          `json:"name"`
-	CoverURL         string          `json:"coverUrl"`
-	ReleaseStage     string          `json:"releaseStage"`
-	ReleaseDate      *string         `json:"releaseDate,omitempty"`
-	Tags             []string        `json:"tags"`
-	Owners           []GameOwnerBody `json:"owners"`
-	OwnerCount       int             `json:"ownerCount"`
-	SinglePlayerOnly bool            `json:"singlePlayerOnly"`
-	FreeToPlay       bool            `json:"freeToPlay"`
-	Cap              GameCapBody     `json:"cap"`
-	Modes            []string        `json:"modes"`
-	ModesSource      string          `json:"modesSource,omitempty"`
-	EnrichmentStatus string          `json:"enrichmentStatus"`
-	OwnedByMe        bool            `json:"ownedByMe"`
-	ManualOwnedByMe  bool            `json:"manualOwnedByMe"`
+	ID               int64                `json:"id"`
+	SteamAppID       *int64               `json:"steamAppId,omitempty"`
+	Name             string               `json:"name"`
+	CoverURL         string               `json:"coverUrl"`
+	ReleaseStage     string               `json:"releaseStage"`
+	ReleaseDate      *string              `json:"releaseDate,omitempty"`
+	Tags             []string             `json:"tags"`
+	Owners           []GameOwnerBody      `json:"owners"`
+	OwnerCount       int                  `json:"ownerCount"`
+	SinglePlayerOnly bool                 `json:"singlePlayerOnly"`
+	FreeToPlay       bool                 `json:"freeToPlay"`
+	Cap              GameCapBody          `json:"cap"`
+	Modes            []string             `json:"modes"`
+	ModesSource      string               `json:"modesSource,omitempty"`
+	EnrichmentStatus string               `json:"enrichmentStatus"`
+	OwnedByMe        bool                 `json:"ownedByMe"`
+	ManualOwnedByMe  bool                 `json:"manualOwnedByMe"`
+	GroupStatus      *string              `json:"groupStatus,omitempty"`
+	StandingInterest *string              `json:"standingInterest,omitempty"`
+	CustomTags       []string             `json:"customTags"`
+	RecentTransition *StageTransitionBody `json:"recentTransition,omitempty"`
+}
+
+// StageTransitionBody is the latest automatic Release Stage change for a Game.
+type StageTransitionBody struct {
+	FromStage string `json:"fromStage"`
+	ToStage   string `json:"toStage"`
+	ChangedAt string `json:"changedAt"`
 }
 
 // SourceBreakdownBody is raw metadata from one external source.
@@ -102,6 +115,10 @@ type listGroupGamesInput struct {
 	ID                  int64       `path:"id"`
 	Q                   string      `query:"q"`
 	IncludeSinglePlayer bool        `query:"includeSinglePlayer"`
+	Status              string      `query:"status"`
+	Interest            string      `query:"interest"`
+	Tag                 string      `query:"tag"`
+	ShowDismissed       bool        `query:"showDismissed"`
 }
 
 type listGroupGamesOutput struct {
@@ -128,42 +145,33 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListGroupOwnedGames(ctx, in.ID)
+	items, err := s.groupGameItems(ctx, user.ID, in.ID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	pending := make([]gendb.Game, 0, enrichBatchSize)
-	for _, row := range rows {
-		if row.EnrichmentStatus == "pending" {
-			pending = append(pending, row)
-			if len(pending) == enrichBatchSize {
-				break
-			}
-		}
-	}
-	if len(pending) > 0 {
-		_ = s.enrichGames(ctx, pending, false)
-		rows, err = s.q.ListGroupOwnedGames(ctx, in.ID)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("game lookup failed")
-		}
-	}
-	owners, err := s.groupOwners(ctx, in.ID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	manual, steamOwned, err := s.userOwnershipSets(ctx, user.ID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
+		return nil, err
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Q))
-	out := make([]GroupGameListItem, 0, len(rows))
-	for _, row := range rows {
-		item := groupGameFromRow(row, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID])
+	status := strings.ToLower(strings.TrimSpace(in.Status))
+	interest := strings.ToLower(strings.TrimSpace(in.Interest))
+	tag := normalizeCustomTag(in.Tag)
+	showDismissed := in.ShowDismissed || status == "dismissed"
+	out := make([]GroupGameListItem, 0, len(items))
+	for _, item := range items {
 		if !in.IncludeSinglePlayer && item.SinglePlayerOnly {
 			continue
 		}
 		if query != "" && !strings.Contains(strings.ToLower(item.Name), query) {
+			continue
+		}
+		if !showDismissed && item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
+			continue
+		}
+		if status != "" && !matchesOptionalFilter(item.GroupStatus, status) {
+			continue
+		}
+		if interest != "" && !matchesOptionalFilter(item.StandingInterest, interest) {
+			continue
+		}
+		if tag != "" && !hasCustomTag(item.CustomTags, tag) {
 			continue
 		}
 		out = append(out, item)
@@ -176,12 +184,8 @@ func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGa
 	if err != nil {
 		return nil, err
 	}
-	owned, err := s.q.GameOwnedByGroupMember(ctx, gendb.GameOwnedByGroupMemberParams{GroupID: in.ID, GameID: in.GameID})
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	if owned == 0 {
-		return nil, huma.Error404NotFound("game not found")
+	if err := s.requirePoolGame(ctx, in.ID, in.GameID); err != nil {
+		return nil, err
 	}
 	row, err := s.q.GetGameMetadata(ctx, in.GameID)
 	if err != nil {
@@ -198,7 +202,13 @@ func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGa
 	if err != nil {
 		return nil, huma.Error500InternalServerError("game lookup failed")
 	}
-	return &groupGameDetailOutput{Body: groupGameDetail(row, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID])}, nil
+	detail := groupGameDetail(row, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID])
+	items := []GroupGameListItem{detail.GroupGameListItem}
+	if err := s.applyCuration(ctx, user.ID, in.ID, items); err != nil {
+		return nil, err
+	}
+	detail.GroupGameListItem = items[0]
+	return &groupGameDetailOutput{Body: detail}, nil
 }
 
 func (s *Server) refreshGameMetadata(ctx context.Context, in *refreshGameInput) (*groupGameDetailOutput, error) {
@@ -206,7 +216,7 @@ func (s *Server) refreshGameMetadata(ctx context.Context, in *refreshGameInput) 
 	if err != nil {
 		return nil, err
 	}
-	groupID, err := s.q.FirstGroupSharingGame(ctx, gendb.FirstGroupSharingGameParams{UserID: user.ID, GameID: in.GameID})
+	groupID, err := s.q.FirstGroupSharingGame(ctx, gendb.FirstGroupSharingGameParams{UserID: user.ID, GameID: in.GameID, GameID_2: in.GameID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, huma.Error404NotFound("game not found")
@@ -557,6 +567,9 @@ func groupGameFromRow(row gendb.Game, owners []GameOwnerBody, ownedByMe, manual 
 	}
 	if item.Modes == nil {
 		item.Modes = []string{}
+	}
+	if item.CustomTags == nil {
+		item.CustomTags = []string{}
 	}
 	if row.SteamAppID.Valid {
 		v := row.SteamAppID.Int64

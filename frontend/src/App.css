@@ -277,7 +277,7 @@ button.chip:focus-visible {
 }
 
 .chip {
-  padding: 4px 8px;
+  padding: 7px 12px;
   font-size: 12px;
 }
 
@@ -409,6 +409,86 @@ h2 {
   flex: 1;
 }
 
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chip.active {
+  background: var(--violet-soft);
+  border-color: var(--violet-ring);
+}
+
+.chip.interest-keen,
+.interest-label.interest-keen {
+  color: #8fc89b;
+}
+
+.chip.interest-okay,
+.interest-label.interest-okay {
+  color: #d4c48a;
+}
+
+.chip.interest-pass,
+.interest-label.interest-pass {
+  color: #e28d9c;
+}
+
+.chip.interest-keen.active,
+.chip.interest-keen[aria-pressed="true"] {
+  background: #2b3a31;
+  border-color: rgba(143, 200, 155, 0.55);
+}
+
+.chip.interest-okay.active,
+.chip.interest-okay[aria-pressed="true"] {
+  background: rgba(212, 196, 138, 0.16);
+  border-color: rgba(212, 196, 138, 0.55);
+}
+
+.chip.interest-pass.active,
+.chip.interest-pass[aria-pressed="true"] {
+  background: rgba(196, 84, 102, 0.16);
+  border-color: rgba(226, 141, 156, 0.55);
+}
+
+.chip.status-watching.active,
+.chip.status-watching[aria-pressed="true"] {
+  background: rgba(100, 135, 176, 0.18);
+  border-color: #8fb4de;
+}
+
+.chip.status-backlog.active,
+.chip.status-backlog[aria-pressed="true"] {
+  background: #322740;
+  border-color: #a996d0;
+}
+
+.chip.status-playing.active,
+.chip.status-playing[aria-pressed="true"] {
+  background: #2b3a31;
+  border-color: #8fc89b;
+}
+
+.chip.status-played.active,
+.chip.status-played[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--rule-16);
+}
+
+.chip.status-dismissed.active,
+.chip.status-dismissed[aria-pressed="true"] {
+  background: rgba(196, 84, 102, 0.16);
+  border-color: rgba(226, 141, 156, 0.45);
+}
+
+.stage-transition {
+  color: var(--ink-bright);
+  font-size: 12px;
+}
+
 .games-list,
 .source-list {
   list-style: none;
@@ -422,13 +502,13 @@ h2 {
 .game-row {
   width: 100%;
   display: flex;
-  gap: 12px;
+  gap: 14px;
   text-align: left;
   border: 1px solid var(--rule-8);
   background: var(--bg-elevated);
   color: inherit;
   border-radius: var(--radius-btn);
-  padding: 8px;
+  padding: 12px;
   cursor: pointer;
 }
 
@@ -441,11 +521,37 @@ h2 {
   flex-shrink: 0;
 }
 
-.game-row-body,
+.game-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .game-detail {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.game-detail p {
+  margin: 0;
+}
+
+.game-detail .settings-row {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+
+.game-detail .settings-row input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.game-detail .source-list {
+  margin-top: 0;
 }
 
 .game-meta {
@@ -475,8 +581,8 @@ h2 {
 
 .source-list li {
   display: flex;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--rule-8);
   border-radius: var(--radius-btn);
 }

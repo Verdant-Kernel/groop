@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./api/client";
 import "./App.css";
 import {
+  addGroupGameTag,
   addManualOwnership,
   createGroup,
   deleteGroup,
@@ -16,11 +17,13 @@ import {
   leaveGroup,
   listDevUsers,
   listGroupGames,
+  listGroupUpcoming,
   listGroups,
   listLoginProviders,
   listUserOwnership,
   logout,
   previewInvite,
+  removeGroupGameTag,
   removeGroupMember,
   refreshGameMetadata,
   removeManualOwnership,
@@ -28,7 +31,9 @@ import {
   syncSteam,
   unlinkPlatformAccount,
   updateGroup,
+  updateGroupGameStatus,
   updateGroupMember,
+  updateStandingInterest,
 } from "./api/gen/sdk.gen";
 import type {
   DevUserBody,
@@ -117,6 +122,48 @@ function inviteTokenFromLocation(): string | null {
   return sessionStorage.getItem("groop.pendingInvite");
 }
 
+const VIEW_BY_PATH: Record<string, View> = {
+  "/": "session-finder",
+  "/session-finder": "session-finder",
+  "/games": "games",
+  "/upcoming": "upcoming",
+  "/discover": "discover",
+  "/needs-info": "needs-info",
+  "/settings": "settings",
+};
+
+function pathForView(view: View): string {
+  return view === "session-finder" ? "/" : `/${view}`;
+}
+
+function gameDetailPath(groupId: number, gameId: number): string {
+  return `/groups/${groupId}/games/${gameId}`;
+}
+
+function parseAppRoute(): { view: View; groupId: number | null; gameId: number | null } {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  const gameMatch = path.match(/^\/groups\/(\d+)\/games\/(\d+)$/);
+  if (gameMatch) {
+    return { view: "games", groupId: Number(gameMatch[1]), gameId: Number(gameMatch[2]) };
+  }
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("view") === "settings") {
+    return { view: "settings", groupId: null, gameId: null };
+  }
+  return { view: VIEW_BY_PATH[path] ?? "session-finder", groupId: null, gameId: null };
+}
+
+function writePath(path: string, mode: "push" | "replace" = "push") {
+  if (window.location.pathname === path && window.location.search === "") {
+    return;
+  }
+  if (mode === "replace") {
+    window.history.replaceState({}, "", path);
+    return;
+  }
+  window.history.pushState({}, "", path);
+}
+
 const LOGIN_PROVIDERS = ["google", "discord"] as const;
 const PROVIDER_LABELS: Record<string, string> = {
   google: "Google",
@@ -129,11 +176,14 @@ function providerLabel(provider: string | null): string {
 
 function initialLocationState(): {
   view: View;
+  groupId: number | null;
+  gameId: number | null;
   linkStatus: string | null;
   linkError: string | null;
 } {
+  const route = parseAppRoute();
   const params = new URLSearchParams(window.location.search);
-  const view: View = params.get("view") === "settings" ? "settings" : "session-finder";
+  const view: View = route.view;
   const linked = params.get("linked");
   const linkErr = params.get("link_error");
   const errProvider = providerLabel(params.get("provider"));
@@ -149,6 +199,8 @@ function initialLocationState(): {
   }
   return {
     view,
+    groupId: route.groupId,
+    gameId: route.gameId,
     linkStatus: linked ? `Linked ${providerLabel(linked)}.` : null,
     linkError,
   };
@@ -191,6 +243,16 @@ function formatSteamStatus(acct: PlatformAccountBody): string {
   return `Synced · ${acct.syncedGameCount} ${acct.syncedGameCount === 1 ? "Game" : "Games"}`;
 }
 
+const GROUP_STATUSES = ["watching", "backlog", "playing", "played", "dismissed"] as const;
+const STANDING_INTERESTS = ["keen", "okay", "pass"] as const;
+
+function formatDomainLabel(value: string): string {
+  return value
+    .split("_")
+    .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 export function App() {
   const [initialLoc] = useState(initialLocationState);
   const [user, setUser] = useState<UserBody | null>(null);
@@ -223,19 +285,47 @@ export function App() {
   const [steamBusy, setSteamBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [groupGames, setGroupGames] = useState<GroupGameListItem[]>([]);
+  const [upcomingGames, setUpcomingGames] = useState<GroupGameListItem[]>([]);
   const [gamesSearch, setGamesSearch] = useState("");
   const [showSinglePlayer, setShowSinglePlayer] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [interestFilter, setInterestFilter] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
+  const [showDismissed, setShowDismissed] = useState(false);
+  const [customTagDraft, setCustomTagDraft] = useState("");
   const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
   const [gamesBusy, setGamesBusy] = useState(false);
 
   const loadGroupGames = useCallback(
-    async (groupId: number, search: string, includeSinglePlayer: boolean) => {
+    async (
+      groupId: number,
+      search: string,
+      includeSinglePlayer: boolean,
+      status: string,
+      interest: string,
+      tag: string,
+      dismissed: boolean,
+    ) => {
       const result = await listGroupGames({
         path: { id: groupId },
-        query: { q: search || undefined, includeSinglePlayer },
+        query: {
+          q: search || undefined,
+          includeSinglePlayer,
+          status: status || undefined,
+          interest: interest || undefined,
+          tag: tag || undefined,
+          showDismissed: dismissed,
+        },
       });
       if (result.data) {
         setGroupGames(result.data);
+        const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
+        if (!status && !interest && !tag) {
+          setKnownCustomTags(tags);
+        } else {
+          setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
+        }
         return;
       }
       setGroupGames([]);
@@ -245,6 +335,18 @@ export function App() {
     },
     [],
   );
+
+  const loadUpcoming = useCallback(async (groupId: number) => {
+    const result = await listGroupUpcoming({ path: { id: groupId } });
+    if (result.data) {
+      setUpcomingGames(result.data);
+      return;
+    }
+    setUpcomingGames([]);
+    if (result.error) {
+      setError(errorDetail(result.error, "Could not load Upcoming & Early Access"));
+    }
+  }, []);
 
   const loadPlatformAndOwnership = useCallback(async () => {
     const [platformRes, ownershipRes] = await Promise.all([
@@ -317,6 +419,26 @@ export function App() {
     [loadGroupDetail, loadGroups],
   );
 
+  const openGame = useCallback(
+    async (gameId: number, groupId = activeGroup?.id, updateHistory = true) => {
+      if (!groupId) {
+        return;
+      }
+      setError(null);
+      const result = await getGroupGame({ path: { id: groupId, gameId } });
+      if (!result.data) {
+        setError(errorDetail(result.error, "Could not load Game"));
+        return;
+      }
+      setView("games");
+      setSelectedGame(result.data);
+      if (updateHistory) {
+        writePath(gameDetailPath(groupId, gameId));
+      }
+    },
+    [activeGroup?.id],
+  );
+
   const refresh = useCallback(async () => {
     setError(null);
     const meResult = await getMe();
@@ -332,9 +454,21 @@ export function App() {
     setInviteToken(pending);
     if (signedIn) {
       await loadPlatformAndOwnership();
-      const chosen = await loadGroups(signedIn);
+      const route = parseAppRoute();
+      const chosen = await loadGroups(signedIn, route.groupId ?? undefined);
       if (chosen && !pending) {
         await loadGroupDetail(chosen.id);
+        if (route.groupId && chosen.id !== route.groupId) {
+          setError("You are not a Member of that Group.");
+        } else if (route.gameId) {
+          setView("games");
+          const detail = await getGroupGame({ path: { id: chosen.id, gameId: route.gameId } });
+          if (detail.data) {
+            setSelectedGame(detail.data);
+          } else {
+            setError(errorDetail(detail.error, "Could not load Game"));
+          }
+        }
       }
       if (pending) {
         await acceptInvite(pending, signedIn);
@@ -346,6 +480,8 @@ export function App() {
       setPlatformStatus(null);
       setOwnershipGames([]);
       setGroupGames([]);
+      setUpcomingGames([]);
+      setKnownCustomTags([]);
       setSelectedGame(null);
     }
     setReady(true);
@@ -359,8 +495,50 @@ export function App() {
     if (!user || !activeGroup || view !== "games") {
       return;
     }
-    void loadGroupGames(activeGroup.id, gamesSearch, showSinglePlayer);
-  }, [user, activeGroup, view, gamesSearch, showSinglePlayer, loadGroupGames]);
+    void loadGroupGames(
+      activeGroup.id,
+      gamesSearch,
+      showSinglePlayer,
+      statusFilter,
+      interestFilter,
+      tagFilter,
+      showDismissed,
+    );
+  }, [
+    user,
+    activeGroup,
+    view,
+    gamesSearch,
+    showSinglePlayer,
+    statusFilter,
+    interestFilter,
+    tagFilter,
+    showDismissed,
+    loadGroupGames,
+  ]);
+
+  useEffect(() => {
+    if (!user || !activeGroup || view !== "upcoming") {
+      return;
+    }
+    void loadUpcoming(activeGroup.id);
+  }, [user, activeGroup, view, loadUpcoming]);
+
+  useEffect(() => {
+    function onPopState() {
+      const route = parseAppRoute();
+      setView(route.view);
+      if (!route.gameId) {
+        setSelectedGame(null);
+        return;
+      }
+      if (user && route.groupId) {
+        void openGame(route.gameId, route.groupId, false);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [openGame, user]);
 
   const steamNextSyncAt =
     (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam")?.nextSyncAt ?? null;
@@ -438,16 +616,20 @@ export function App() {
       return;
     }
     setUser(result.data);
-    setView("session-finder");
     setNavOpen(false);
     await loadPlatformAndOwnership();
     const pending = inviteTokenFromLocation();
     setInviteToken(pending);
-    const chosen = await loadGroups(result.data);
+    const route = parseAppRoute();
+    setView(pending ? "session-finder" : route.view);
+    const chosen = await loadGroups(result.data, route.groupId ?? undefined);
     if (pending) {
       await acceptInvite(pending, result.data);
     } else if (chosen) {
       await loadGroupDetail(chosen.id);
+      if (route.gameId && route.groupId === chosen.id) {
+        await openGame(route.gameId, chosen.id, false);
+      }
     }
   }
 
@@ -467,6 +649,8 @@ export function App() {
     setPlatformStatus(null);
     setOwnershipGames([]);
     setGroupGames([]);
+    setUpcomingGames([]);
+    setKnownCustomTags([]);
     setSelectedGame(null);
     setNavOpen(false);
   }
@@ -479,6 +663,12 @@ export function App() {
     localStorage.setItem(activeGroupKey(user.id), String(group.id));
     setSwitcherOpen(false);
     setNavOpen(false);
+    setStatusFilter("");
+    setInterestFilter("");
+    setTagFilter("");
+    setKnownCustomTags([]);
+    setSelectedGame(null);
+    writePath(pathForView(view), "replace");
     await loadGroupDetail(group.id);
   }
 
@@ -725,7 +915,15 @@ export function App() {
       setOwnershipGames(updated.data);
     }
     if (activeGroup && view === "games") {
-      await loadGroupGames(activeGroup.id, gamesSearch, showSinglePlayer);
+      await loadGroupGames(
+        activeGroup.id,
+        gamesSearch,
+        showSinglePlayer,
+        statusFilter,
+        interestFilter,
+        tagFilter,
+        showDismissed,
+      );
     }
     if (selectedGame && selectedGame.id === gameId && activeGroup) {
       const detail = await getGroupGame({ path: { id: activeGroup.id, gameId } });
@@ -735,17 +933,9 @@ export function App() {
     }
   }
 
-  async function openGame(gameId: number) {
-    if (!activeGroup) {
-      return;
-    }
-    setError(null);
-    const result = await getGroupGame({ path: { id: activeGroup.id, gameId } });
-    if (!result.data) {
-      setError(errorDetail(result.error, "Could not load Game"));
-      return;
-    }
-    setSelectedGame(result.data);
+  function closeGame() {
+    setSelectedGame(null);
+    writePath("/games");
   }
 
   async function handleRefreshMetadata() {
@@ -766,10 +956,111 @@ export function App() {
       if (detail.data) {
         setSelectedGame(detail.data);
       }
-      await loadGroupGames(activeGroup.id, gamesSearch, showSinglePlayer);
+      await loadGroupGames(
+        activeGroup.id,
+        gamesSearch,
+        showSinglePlayer,
+        statusFilter,
+        interestFilter,
+        tagFilter,
+        showDismissed,
+      );
     } finally {
       setGamesBusy(false);
     }
+  }
+
+  async function reloadGamesAndDetail(gameId?: number) {
+    if (!activeGroup) {
+      return;
+    }
+    if (view === "games") {
+      await loadGroupGames(
+        activeGroup.id,
+        gamesSearch,
+        showSinglePlayer,
+        statusFilter,
+        interestFilter,
+        tagFilter,
+        showDismissed,
+      );
+    }
+    if (view === "upcoming") {
+      await loadUpcoming(activeGroup.id);
+    }
+    if (gameId) {
+      const detail = await getGroupGame({ path: { id: activeGroup.id, gameId } });
+      if (detail.data) {
+        setSelectedGame(detail.data);
+      }
+    }
+  }
+
+  async function handleGroupStatus(status: (typeof GROUP_STATUSES)[number] | null) {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    setError(null);
+    const result = await updateGroupGameStatus({
+      path: { id: activeGroup.id, gameId: selectedGame.id },
+      body: { status: status as "watching" },
+    });
+    if (!result.data) {
+      setError(errorDetail(result.error, "Could not update Group Status"));
+      return;
+    }
+    setSelectedGame(result.data);
+    await reloadGamesAndDetail();
+  }
+
+  async function handleStandingInterest(interest: (typeof STANDING_INTERESTS)[number] | null) {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    setError(null);
+    const result = await updateStandingInterest({
+      path: { id: activeGroup.id, gameId: selectedGame.id },
+      body: { interest: interest as "keen" },
+    });
+    if (!result.data) {
+      setError(errorDetail(result.error, "Could not update Standing Interest"));
+      return;
+    }
+    setSelectedGame(result.data);
+    await reloadGamesAndDetail();
+  }
+
+  async function handleAddCustomTag() {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    setError(null);
+    const result = await addGroupGameTag({
+      path: { id: activeGroup.id, gameId: selectedGame.id },
+      body: { tag: customTagDraft },
+    });
+    if (!result.data) {
+      setError(errorDetail(result.error, "Could not add Custom Tag"));
+      return;
+    }
+    setCustomTagDraft("");
+    setSelectedGame(result.data);
+    await reloadGamesAndDetail();
+  }
+
+  async function handleRemoveCustomTag(tag: string) {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    setError(null);
+    const result = await removeGroupGameTag({
+      path: { id: activeGroup.id, gameId: selectedGame.id, tag },
+    });
+    if (result.error) {
+      setError(errorDetail(result.error, "Could not remove Custom Tag"));
+      return;
+    }
+    await reloadGamesAndDetail(selectedGame.id);
   }
 
   if (!ready) {
@@ -849,6 +1140,9 @@ export function App() {
   const unlinkedProviders = LOGIN_PROVIDERS.filter(
     (provider) => providers.includes(provider) && !linkedProviders.includes(provider),
   );
+  const customTagChoices = [
+    ...new Set(knownCustomTags.concat(tagFilter ? [tagFilter] : [])),
+  ].sort();
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -915,7 +1209,9 @@ export function App() {
               data-testid={item.testId}
               aria-current={item.id === view ? "page" : undefined}
               onClick={() => {
+                setSelectedGame(null);
                 setView(item.id);
+                writePath(pathForView(item.id));
                 setNavOpen(false);
               }}
             >
@@ -1442,6 +1738,99 @@ export function App() {
                   >
                     Show single-player games: {showSinglePlayer ? "on" : "off"}
                   </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    role="switch"
+                    aria-checked={showDismissed}
+                    data-testid="show-dismissed"
+                    onClick={() => setShowDismissed((open) => !open)}
+                  >
+                    Show dismissed: {showDismissed ? "on" : "off"}
+                  </button>
+                </div>
+                <div className="filter-row" data-testid="games-filters">
+                  <button
+                    type="button"
+                    className={statusFilter === "" ? "chip active" : "chip"}
+                    aria-pressed={statusFilter === ""}
+                    data-testid="filter-status-all"
+                    onClick={() => setStatusFilter("")}
+                  >
+                    All statuses
+                  </button>
+                  {GROUP_STATUSES.map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
+                      aria-pressed={statusFilter === status}
+                      data-testid={`filter-status-${status}`}
+                      onClick={() => setStatusFilter(status)}
+                    >
+                      {formatDomainLabel(status)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={statusFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={statusFilter === "unset"}
+                    data-testid="filter-status-unset"
+                    onClick={() => setStatusFilter("unset")}
+                  >
+                    Untracked
+                  </button>
+                  <button
+                    type="button"
+                    className={interestFilter === "" ? "chip active" : "chip"}
+                    aria-pressed={interestFilter === ""}
+                    data-testid="filter-interest-all"
+                    onClick={() => setInterestFilter("")}
+                  >
+                    All Standing Interest
+                  </button>
+                  {STANDING_INTERESTS.map((interest) => (
+                    <button
+                      key={interest}
+                      type="button"
+                      className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
+                      aria-pressed={interestFilter === interest}
+                      data-testid={`filter-interest-${interest}`}
+                      onClick={() => setInterestFilter(interest)}
+                    >
+                      {formatDomainLabel(interest)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={interestFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={interestFilter === "unset"}
+                    data-testid="filter-interest-unset"
+                    onClick={() => setInterestFilter("unset")}
+                  >
+                    Unset
+                  </button>
+                  <button
+                    type="button"
+                    className={tagFilter === "" ? "chip active" : "chip"}
+                    aria-pressed={tagFilter === ""}
+                    data-testid="filter-tag-all"
+                    onClick={() => setTagFilter("")}
+                  >
+                    All tags
+                  </button>
+                  {customTagChoices.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className={tagFilter === tag ? "chip active" : "chip"}
+                      aria-pressed={tagFilter === tag}
+                      data-testid={`filter-tag-${tag}`}
+                      onClick={() => setTagFilter(tag)}
+                    >
+                      {tag}
+                    </button>
+                  ))}
                 </div>
                 {selectedGame ? (
                   <div className="game-detail" data-testid="game-detail">
@@ -1449,11 +1838,96 @@ export function App() {
                       type="button"
                       className="btn"
                       data-testid="game-detail-back"
-                      onClick={() => setSelectedGame(null)}
+                      onClick={() => closeGame()}
                     >
                       Back to Games
                     </button>
                     <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
+                    <p data-testid="game-detail-status">
+                      Group Status:{" "}
+                      {selectedGame.groupStatus
+                        ? formatDomainLabel(selectedGame.groupStatus)
+                        : "Unset"}
+                    </p>
+                    <div className="filter-row">
+                      {GROUP_STATUSES.map((status) => (
+                        <button
+                          key={status}
+                          type="button"
+                          className={`chip status-${status}${selectedGame.groupStatus === status ? " active" : ""}`}
+                          aria-pressed={selectedGame.groupStatus === status}
+                          data-testid={`group-status-${status}`}
+                          onClick={() => void handleGroupStatus(status)}
+                        >
+                          {formatDomainLabel(status)}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="chip"
+                        data-testid="group-status-unset"
+                        onClick={() => void handleGroupStatus(null)}
+                      >
+                        Clear status
+                      </button>
+                    </div>
+                    <p data-testid="game-detail-interest">
+                      Standing Interest:{" "}
+                      {selectedGame.standingInterest
+                        ? formatDomainLabel(selectedGame.standingInterest)
+                        : "Unset"}
+                    </p>
+                    <div className="filter-row">
+                      {STANDING_INTERESTS.map((interest) => (
+                        <button
+                          key={interest}
+                          type="button"
+                          className={`chip interest-${interest}${selectedGame.standingInterest === interest ? " active" : ""}`}
+                          aria-pressed={selectedGame.standingInterest === interest}
+                          data-testid={`standing-interest-${interest}`}
+                          onClick={() => void handleStandingInterest(interest)}
+                        >
+                          {formatDomainLabel(interest)}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="chip"
+                        data-testid="standing-interest-unset"
+                        onClick={() => void handleStandingInterest(null)}
+                      >
+                        Clear Standing Interest
+                      </button>
+                    </div>
+                    <div className="settings-row">
+                      <input
+                        data-testid="custom-tag-input"
+                        value={customTagDraft}
+                        placeholder="Custom Tag"
+                        onChange={(event) => setCustomTagDraft(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="custom-tag-add"
+                        onClick={() => void handleAddCustomTag()}
+                      >
+                        Add Custom Tag
+                      </button>
+                    </div>
+                    <div className="filter-row" data-testid="game-detail-tags">
+                      {(selectedGame.customTags ?? []).map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          className="chip"
+                          data-testid={`custom-tag-${tag}`}
+                          onClick={() => void handleRemoveCustomTag(tag)}
+                        >
+                          {tag} ×
+                        </button>
+                      ))}
+                    </div>
                     <p data-testid="game-detail-cap">
                       {selectedGame.cap.value
                         ? `Up to ${selectedGame.cap.value} ${selectedGame.cap.kind ?? "players"} · ${selectedGame.cap.source}`
@@ -1513,9 +1987,25 @@ export function App() {
                             <span className="game-cover placeholder" />
                           )}
                           <span className="game-row-body">
-                            <span className="game-title">{game.name}</span>
+                            <span className="game-title">
+                              {game.name}
+                              {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
+                            </span>
                             <span className="game-meta">
-                              {game.releaseStage.replace("_", " ")}
+                              {formatDomainLabel(game.releaseStage)}
+                              {game.standingInterest ? (
+                                <>
+                                  {" · "}
+                                  <span
+                                    className={`interest-label interest-${game.standingInterest}`}
+                                  >
+                                    {formatDomainLabel(game.standingInterest)}
+                                  </span>
+                                </>
+                              ) : null}
+                              {(game.customTags ?? []).length > 0
+                                ? ` · ${(game.customTags ?? []).join(", ")}`
+                                : ""}
                               {(game.tags ?? []).length > 0
                                 ? ` · ${(game.tags ?? []).join(", ")}`
                                 : ""}
@@ -1547,6 +2037,57 @@ export function App() {
                   </ul>
                 )}
               </>
+            )}
+          </section>
+        ) : view === "upcoming" ? (
+          <section className="card wide" data-testid="view-upcoming">
+            <h1>Upcoming & Early Access</h1>
+            {!activeGroup ? (
+              <p>Create or join a Group to track upcoming Games.</p>
+            ) : upcomingGames.length === 0 ? (
+              <p className="lede" data-testid="upcoming-empty">
+                No Watching or tracked Upcoming or Early Access Games in this Group yet.
+              </p>
+            ) : (
+              <ul className="games-list" data-testid="upcoming-list">
+                {upcomingGames.map((game) => (
+                  <li key={game.id}>
+                    <button
+                      type="button"
+                      className="game-row"
+                      data-testid={`upcoming-row-${game.id}`}
+                      onClick={() => void openGame(game.id)}
+                    >
+                      {game.coverUrl ? (
+                        <img className="game-cover" src={game.coverUrl} alt="" />
+                      ) : (
+                        <span className="game-cover placeholder" />
+                      )}
+                      <span className="game-row-body">
+                        <span className="game-title">
+                          {game.name}
+                          {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
+                        </span>
+                        <span className="game-meta">{formatDomainLabel(game.releaseStage)}</span>
+                        <span className="game-meta" data-testid={`upcoming-date-${game.id}`}>
+                          {game.releaseDate
+                            ? `Expected ${game.releaseDate}`
+                            : "Release date unknown"}
+                        </span>
+                        {game.recentTransition ? (
+                          <span
+                            className="stage-transition"
+                            data-testid={`upcoming-transition-${game.id}`}
+                          >
+                            {formatDomainLabel(game.recentTransition.fromStage)} →{" "}
+                            {formatDomainLabel(game.recentTransition.toStage)}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         ) : (

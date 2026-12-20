@@ -7,6 +7,13 @@ Bun.serve({
   development: true,
   routes: {
     "/": homepage,
+    "/games": homepage,
+    "/upcoming": homepage,
+    "/discover": homepage,
+    "/needs-info": homepage,
+    "/settings": homepage,
+    "/invite/:token": homepage,
+    "/groups/:groupId/games/:gameId": homepage,
   },
   async fetch(req) {
     const canonical = localhostRedirect(req.url);

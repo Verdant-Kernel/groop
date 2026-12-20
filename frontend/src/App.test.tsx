@@ -124,6 +124,9 @@ function stubFetch(options?: {
   for (const [uid, ids] of Object.entries(options?.initialManualOwnership ?? {})) {
     manualOwned[Number(uid)] = new Set(ids);
   }
+  const groupStatus: Record<number, string | undefined> = {};
+  const standingInterest: Record<number, string | undefined> = {};
+  const customTags: Record<number, string[]> = {};
   let nextGroupId = 10;
   const groups: StubGroup[] = options?.groups
     ? options.groups.map((group) => ({ ...group, members: [...group.members] }))
@@ -529,16 +532,12 @@ function stubFetch(options?: {
       );
     }
 
-    const groupGamesMatch = path.match(/^\/api\/groups\/(\d+)\/games$/);
-    if (groupGamesMatch && method === "GET") {
-      const includeSP =
-        new URL(url, "http://localhost").searchParams.get("includeSinglePlayer") === "true";
-      const q = (new URL(url, "http://localhost").searchParams.get("q") ?? "").toLowerCase();
+    const stubGames = () => {
       const owners = [
         { userId: 1, displayName: "Ada" },
         { userId: 2, displayName: "Blake" },
       ];
-      const games = [
+      return [
         {
           id: 1,
           name: "HELLDIVERS 2",
@@ -571,30 +570,101 @@ function stubFetch(options?: {
           ownedByMe: true,
           manualOwnedByMe: false,
         },
-      ]
+        {
+          id: 9,
+          name: "Starminer",
+          coverUrl: "",
+          releaseStage: "early_access",
+          releaseDate: "2027-06-01",
+          tags: ["Adventure"],
+          owners: [{ userId: 2, displayName: "Blake" }],
+          ownerCount: 1,
+          singlePlayerOnly: false,
+          freeToPlay: false,
+          cap: { value: 4, source: "PCGamingWiki", kind: "co-op" },
+          modes: ["coop"],
+          enrichmentStatus: "ok",
+          ownedByMe: false,
+          manualOwnedByMe: false,
+          recentTransition: {
+            fromStage: "upcoming",
+            toStage: "early_access",
+            changedAt: "2026-12-01T00:00:00Z",
+          },
+        },
+      ].map((game) => ({
+        ...game,
+        groupStatus: groupStatus[game.id],
+        standingInterest: standingInterest[game.id],
+        customTags: customTags[game.id] ?? [],
+      }));
+    };
+
+    const groupGamesMatch = path.match(/^\/api\/groups\/(\d+)\/games$/);
+    if (groupGamesMatch && method === "GET") {
+      const params = new URL(url, "http://localhost").searchParams;
+      const includeSP = params.get("includeSinglePlayer") === "true";
+      const q = (params.get("q") ?? "").toLowerCase();
+      const status = params.get("status") ?? "";
+      const interest = params.get("interest") ?? "";
+      const tag = params.get("tag") ?? "";
+      const showDismissed = params.get("showDismissed") === "true" || status === "dismissed";
+      const games = stubGames()
         .filter((game) => includeSP || !game.singlePlayerOnly)
-        .filter((game) => !q || game.name.toLowerCase().includes(q));
+        .filter((game) => !q || game.name.toLowerCase().includes(q))
+        .filter((game) => showDismissed || game.groupStatus !== "dismissed")
+        .filter(
+          (game) =>
+            !status || (status === "unset" ? !game.groupStatus : game.groupStatus === status),
+        )
+        .filter(
+          (game) =>
+            !interest ||
+            (interest === "unset" ? !game.standingInterest : game.standingInterest === interest),
+        )
+        .filter((game) => !tag || (game.customTags ?? []).includes(tag));
       return jsonResponse(games);
+    }
+
+    if (path.match(/^\/api\/groups\/(\d+)\/upcoming$/) && method === "GET") {
+      return jsonResponse(
+        stubGames().filter((game) => {
+          if (game.groupStatus === "dismissed") {
+            return false;
+          }
+          if (game.groupStatus === "watching") {
+            return true;
+          }
+          const tracked = Boolean(game.groupStatus);
+          const preRelease =
+            game.releaseStage === "upcoming" || game.releaseStage === "early_access";
+          return tracked && (preRelease || Boolean(game.recentTransition));
+        }),
+      );
     }
 
     const groupGameMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)$/);
     if (groupGameMatch && method === "GET") {
       const gameId = Number(groupGameMatch[2]);
+      const listed = stubGames().find((game) => game.id === gameId);
       const manual = (manualOwned[currentUser.id] ?? new Set()).has(gameId);
       return jsonResponse({
-        id: gameId,
-        name: gameId === 8 ? "Subnautica" : "HELLDIVERS 2",
-        coverUrl: "",
-        releaseStage: "released",
-        tags: ["TPS"],
-        owners: [{ userId: 1, displayName: "Ada" }],
-        ownerCount: 1,
-        singlePlayerOnly: gameId === 8,
-        freeToPlay: false,
-        cap: gameId === 8 ? {} : { value: 4, source: "PCGamingWiki", kind: "co-op" },
-        modes: gameId === 8 ? ["singleplayer"] : ["coop"],
-        enrichmentStatus: "ok",
-        ownedByMe: true,
+        ...(listed ?? {
+          id: gameId,
+          name: "HELLDIVERS 2",
+          coverUrl: "",
+          releaseStage: "released",
+          tags: ["TPS"],
+          owners: [{ userId: 1, displayName: "Ada" }],
+          ownerCount: 1,
+          singlePlayerOnly: false,
+          freeToPlay: false,
+          cap: { value: 4, source: "PCGamingWiki", kind: "co-op" },
+          modes: ["coop"],
+          enrichmentStatus: "ok",
+          ownedByMe: true,
+          customTags: [],
+        }),
         manualOwnedByMe: manual,
         attribution: { cap: "PCGamingWiki" },
         sources: [
@@ -604,7 +674,7 @@ function stubFetch(options?: {
               onlineCoopMax: 4,
               modes: ["coop"],
               tags: ["TPS"],
-              releaseStage: "released",
+              releaseStage: listed?.releaseStage ?? "released",
               freeToPlay: false,
             },
           },
@@ -612,6 +682,42 @@ function stubFetch(options?: {
           { source: "Steam Store", record: { releaseStage: "released" } },
         ],
       });
+    }
+
+    const statusMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)\/status$/);
+    if (statusMatch && method === "PATCH") {
+      const gameId = Number(statusMatch[2]);
+      const body = JSON.parse(raw || "{}") as { status?: string | null };
+      groupStatus[gameId] = body.status ?? undefined;
+      const listed = stubGames().find((game) => game.id === gameId);
+      return jsonResponse({ ...listed, attribution: {}, sources: [] });
+    }
+
+    const interestMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)\/interest$/);
+    if (interestMatch && method === "PATCH") {
+      const gameId = Number(interestMatch[2]);
+      const body = JSON.parse(raw || "{}") as { interest?: string | null };
+      standingInterest[gameId] = body.interest ?? undefined;
+      const listed = stubGames().find((game) => game.id === gameId);
+      return jsonResponse({ ...listed, attribution: {}, sources: [] });
+    }
+
+    const addTagMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)\/tags$/);
+    if (addTagMatch && method === "POST") {
+      const gameId = Number(addTagMatch[2]);
+      const body = JSON.parse(raw || "{}") as { tag?: string };
+      const tag = (body.tag ?? "").trim().toLowerCase();
+      customTags[gameId] = [...new Set([...(customTags[gameId] ?? []), tag])];
+      const listed = stubGames().find((game) => game.id === gameId);
+      return jsonResponse({ ...listed, attribution: {}, sources: [] }, 201);
+    }
+
+    const removeTagMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)\/tags\/([^/]+)$/);
+    if (removeTagMatch && method === "DELETE") {
+      const gameId = Number(removeTagMatch[2]);
+      const tag = decodeURIComponent(removeTagMatch[3] ?? "");
+      customTags[gameId] = (customTags[gameId] ?? []).filter((item) => item !== tag);
+      return new Response(null, { status: 204 });
     }
 
     const refreshMatch = path.match(/^\/api\/games\/(\d+)\/refresh-metadata$/);
@@ -1233,6 +1339,145 @@ test("Games view hides single-player Games, reveals them on toggle, and opens pr
   });
 });
 
+test("Games view curates Group Status, Standing Interest, and Custom Tags with filters", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Backlog");
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Keen");
+  });
+  fireEvent.change(screen.getByTestId("custom-tag-input"), { target: { value: "optional-pvp" } });
+  fireEvent.click(screen.getByTestId("custom-tag-add"));
+  await waitFor(() => {
+    expect(screen.getByTestId("custom-tag-optional-pvp")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).toContain("Backlog");
+  });
+  fireEvent.click(screen.getByTestId("filter-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("filter-interest-keen"));
+  fireEvent.click(screen.getByTestId("filter-tag-optional-pvp"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-9")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("filter-status-all"));
+  fireEvent.click(screen.getByTestId("filter-interest-all"));
+  fireEvent.click(screen.getByTestId("filter-tag-all"));
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-status-unset")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Unset");
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Unset");
+  });
+  fireEvent.click(screen.getByTestId("custom-tag-optional-pvp"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("custom-tag-optional-pvp")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("group-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Backlog");
+  });
+  fireEvent.click(screen.getByTestId("group-status-dismissed"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Dismissed");
+  });
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("game-row-1")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("show-dismissed"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).toContain("Dismissed");
+  });
+});
+
+test("Upcoming and Early Access view lists Watching and pre-1.0 Games with dates and transitions", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-upcoming")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-upcoming"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-upcoming")).toBeDefined();
+  });
+  expect(screen.queryByTestId("upcoming-row-9")).toBeNull();
+  expect(screen.queryByTestId("upcoming-row-1")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-status-backlog")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Backlog");
+  });
+  fireEvent.click(screen.getByTestId("nav-upcoming"));
+  await waitFor(() => {
+    expect(screen.getByTestId("upcoming-row-9").textContent).toContain("Starminer");
+  });
+  expect(screen.getByTestId("upcoming-date-9").textContent).toContain("2027-06-01");
+  expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Upcoming");
+  expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Early Access");
+
+  fireEvent.click(screen.getByTestId("upcoming-row-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("Starminer");
+  });
+  expect(window.location.pathname).toBe("/groups/1/games/9");
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-status-watching")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-watching"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Watching");
+  });
+  fireEvent.click(screen.getByTestId("nav-upcoming"));
+  await waitFor(() => {
+    expect(screen.getByTestId("upcoming-row-1").textContent).toContain("Watching");
+  });
+});
+
 test("returning from cross-User link conflict opens Profile Settings with a clear error alert", async () => {
   window.history.replaceState({}, "", "/?view=settings&link_error=conflict&provider=discord");
   stubFetch({
@@ -1429,4 +1674,37 @@ test("deleting one Group does not leave confirmation open on the next Group", as
   expect(screen.queryByTestId("delete-group-confirm")).toBeNull();
   expect(screen.getByTestId("delete-group")).toBeDefined();
   expect(screen.getByTestId("group-settings")).toBeDefined();
+});
+
+test("a shared Game URL opens the same Game detail as the Games list", async () => {
+  window.history.replaceState({}, "", "/groups/1/games/1");
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("view-games")).toBeDefined();
+  expect(window.location.pathname).toBe("/groups/1/games/1");
+});
+
+test("Standing Interest chips distinguish Keen, Okay, and Pass", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("standing-interest-keen")).toBeDefined();
+  });
+  expect(screen.getByTestId("standing-interest-keen").className).toContain("interest-keen");
+  expect(screen.getByTestId("standing-interest-okay").className).toContain("interest-okay");
+  expect(screen.getByTestId("standing-interest-pass").className).toContain("interest-pass");
+  expect(window.location.pathname).toBe("/groups/1/games/1");
 });
