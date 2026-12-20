@@ -121,6 +121,7 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 			continue
 		}
 		keen, pass := rosterInterestCounts(byGame[item.ID], roster)
+		item.Cap = finderModeCap(item, mode)
 		out = append(out, SessionFinderItem{
 			GroupGameListItem: item,
 			RosterSize:        len(roster),
@@ -182,7 +183,7 @@ func finderModeOK(item GroupGameListItem, mode string) bool {
 	case "singleplayer":
 		return item.SinglePlayerOnly
 	case "coop":
-		return !item.SinglePlayerOnly && hasPlayMode(item.Modes, "coop", "co-op")
+		return !item.SinglePlayerOnly && (item.MultiplayerViaMod || hasPlayMode(item.Modes, "coop", "co-op"))
 	case "pvp":
 		return !item.SinglePlayerOnly && hasPlayMode(item.Modes, "pvp", "competitive")
 	default:
@@ -194,10 +195,58 @@ func finderCapOK(item GroupGameListItem, mode string, playerCount int, includeUn
 	if mode == "singleplayer" {
 		return true
 	}
-	if item.Cap.Value == nil {
+	cap := finderCapValue(item, mode)
+	if cap == nil {
 		return includeUnknown
 	}
-	return *item.Cap.Value >= playerCount
+	return *cap >= playerCount
+}
+
+func finderCapValue(item GroupGameListItem, mode string) *int {
+	switch mode {
+	case "coop":
+		if item.coopCap != nil {
+			return item.coopCap
+		}
+		if item.MultiplayerViaMod || hasPlayMode(item.Modes, "coop", "co-op") {
+			return maxCap(item.onlineCap, item.lanCap, item.localCap, item.Cap.Value)
+		}
+		return item.Cap.Value
+	case "pvp":
+		if item.onlineCap != nil {
+			return item.onlineCap
+		}
+		return maxCap(item.lanCap, item.localCap, item.Cap.Value)
+	default:
+		return maxCap(item.coopCap, item.onlineCap, item.lanCap, item.localCap, item.Cap.Value)
+	}
+}
+
+func finderModeCap(item GroupGameListItem, mode string) GameCapBody {
+	switch mode {
+	case "coop":
+		if item.coopCap != nil {
+			return GameCapBody{Value: item.coopCap, Source: item.coopCapSource, Kind: "co-op"}
+		}
+	case "pvp":
+		if item.onlineCap != nil {
+			return GameCapBody{Value: item.onlineCap, Source: item.onlineCapSource, Kind: "multiplayer"}
+		}
+	}
+	return item.Cap
+}
+
+func maxCap(values ...*int) *int {
+	var best *int
+	for _, value := range values {
+		if value == nil {
+			continue
+		}
+		if best == nil || *value > *best {
+			best = value
+		}
+	}
+	return best
 }
 
 func finderStatusOK(item GroupGameListItem, statuses []string, excludePlaying, excludePlayed, showDismissed bool) bool {

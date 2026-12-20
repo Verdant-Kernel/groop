@@ -274,6 +274,68 @@ func indexOf(items []finderItem, id int64) int {
 	return len(items)
 }
 
+func TestSessionFinderUsesModeCapsAndModCoop(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	roster := fmt.Sprintf("%d,%d", adaID, blakeID)
+	civ := ownershipGameID(t, srv.URL, blake, "Sid Meier's Civilization VI")
+	subnautica := ownershipGameID(t, srv.URL, ada, "Subnautica")
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	drg := ownershipGameID(t, srv.URL, ada, "Deep Rock Galactic")
+	bg3 := ownershipGameID(t, srv.URL, ada, "Baldur's Gate 3")
+
+	putCorrection(t, srv.URL, ada, civ, map[string]any{"onlineCoopMax": 2})
+	pvp := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&mode=pvp&playerCount=4")
+	if findFinder(pvp, civ) == nil {
+		t.Fatal("PvP should keep Civilization VI when online max fits even if a smaller co-op cap is shown")
+	}
+	resetCorrection(t, srv.URL, ada, civ)
+
+	putCorrection(t, srv.URL, ada, hell, map[string]any{"onlineCoopMax": 2})
+	if findFinder(listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&mode=coop&playerCount=4"), hell) != nil {
+		t.Fatal("Co-op should drop Helldivers when co-op max is below the roster")
+	}
+	if findFinder(listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&playerCount=4"), hell) == nil {
+		t.Fatal("Any multiplayer should keep Helldivers when online max still fits the roster")
+	}
+	resetCorrection(t, srv.URL, ada, hell)
+
+	putCorrection(t, srv.URL, ada, subnautica, map[string]any{
+		"multiplayerViaMod": true,
+		"onlineCoopMax":     4,
+	})
+	modCoop := findFinder(listFinder(t, srv.URL, ada, "memberIds="+fmt.Sprintf("%d", adaID)+"&ownership=any&mode=coop"), subnautica)
+	if modCoop == nil || !modCoop.MultiplayerViaMod {
+		t.Fatal("multiplayer_via_mod with a co-op cap should appear in Co-op mode")
+	}
+	resetCorrection(t, srv.URL, ada, subnautica)
+
+	patchGameStatus(t, srv.URL, ada, 1, hell, "played")
+	if findFinder(listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&excludePlayed=true"), hell) != nil {
+		t.Fatal("Exclude Played should drop Helldivers")
+	}
+	patchGameStatus(t, srv.URL, ada, 1, hell, "playing")
+	addGameTag(t, srv.URL, ada, 1, drg, "short-session")
+	combined := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=everyone&mode=coop&excludePlaying=true&tags=short-session")
+	if findFinder(combined, drg) == nil {
+		t.Fatal("combined Co-op + Everyone owns + Exclude Playing + tag should keep Deep Rock")
+	}
+	if findFinder(combined, hell) != nil || findFinder(combined, bg3) != nil {
+		t.Fatal("combined filters should drop Playing Helldivers and Baldur's Gate 3 missing Blake")
+	}
+	patchGameStatus(t, srv.URL, ada, 1, hell, nil)
+
+	ranked := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(ranked, hell) > indexOf(ranked, bg3) {
+		t.Fatal("higher roster Ownership coverage should rank Helldivers ahead of Baldur's Gate 3")
+	}
+}
+
 func TestSessionFinderDefaultRosterUsesGroupMembers(t *testing.T) {
 	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
 	ada := devLogin(t, srv.URL, "ada")

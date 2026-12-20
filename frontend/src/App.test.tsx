@@ -2384,4 +2384,71 @@ test("Session Finder roster pills and composable filters update the candidate li
     expect(screen.getByTestId("session-row-1")).toBeDefined();
     expect(screen.queryByTestId("session-row-9")).toBeNull();
   });
+  fireEvent.click(screen.getByTestId("session-tag-TPS"));
+  fireEvent.click(screen.getByTestId("session-include-unknown"));
+  fireEvent.click(screen.getByTestId("session-mode-coop"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-4")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("session-mode-any"));
+  fireEvent.click(screen.getByTestId("session-ownership-at_most_one_missing"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.getByTestId("session-row-9")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("session-ownership-any"));
+
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-status-playing")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-playing"));
+  fireEvent.change(screen.getByTestId("custom-tag-input"), { target: { value: "short-session" } });
+  fireEvent.click(screen.getByTestId("custom-tag-add"));
+  await waitFor(() => {
+    expect(screen.getByTestId("custom-tag-short-session")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-status-dismissed")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-dismissed"));
+  fireEvent.click(screen.getByTestId("nav-session-finder"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-status-playing"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-9")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("session-status-playing"));
+  fireEvent.click(screen.getByTestId("session-exclude-playing"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("session-row-1")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("session-exclude-playing"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-9")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("session-show-dismissed"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-9")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("session-tag-short-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-9")).toBeNull();
+  });
 });
