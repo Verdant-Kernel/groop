@@ -1,0 +1,1056 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  errorDetail,
+  setOrClearGroupGameStatus,
+  setOrClearStandingInterest,
+  type GroupStatusValue,
+  type StandingInterestValue,
+} from "../api/client";
+import {
+  addGroupGameTag,
+  addManualOwnership,
+  getGroupGame,
+  listGroupGames,
+  listGroupUpcoming,
+  refreshGameMetadata,
+  removeGroupGameTag,
+  removeManualOwnership,
+  resetMetadataCorrection,
+  upsertMetadataCorrection,
+} from "../api/gen/sdk.gen";
+import type { GroupGameDetailBody, GroupGameListItem, GroupListItem } from "../api/gen/types.gen";
+import {
+  formatDomainLabel,
+  GameBadges,
+  GROUP_STATUSES,
+  SearchField,
+  STANDING_INTERESTS,
+} from "../ui";
+import {
+  buildDetailCorrectionInput,
+  buildNeedsInfoCorrectionInput,
+  formatSourceRecord,
+} from "./metadata-correction";
+
+export type GamePoolView = "games" | "upcoming" | "needs-info";
+
+export interface GamePoolWorkspaceProps {
+  activeGroup: GroupListItem | null;
+  view: GamePoolView;
+  routedGameId: number | null;
+  onOpenGameRoute: (groupId: number, gameId: number) => void;
+  onCloseGameRoute: () => void;
+  onNeedsInfoCountChange: (count: number) => void;
+  onError: (message: string | null) => void;
+}
+
+export async function fetchNeedsInfoCount(
+  groupId: number,
+): Promise<{ count: number; error?: string }> {
+  const result = await listGroupGames({ path: { id: groupId }, query: { needsInfo: true } });
+  if (result.data) {
+    return { count: result.data.length };
+  }
+  return { count: 0, error: errorDetail(result.error, "Could not load Needs Info") };
+}
+
+function omitDraft<T>(prev: Record<number, T>, gameId: number): Record<number, T> {
+  if (!(gameId in prev)) {
+    return prev;
+  }
+  const next = { ...prev };
+  delete next[gameId];
+  return next;
+}
+
+export function GamePoolWorkspace({
+  activeGroup,
+  view,
+  routedGameId,
+  onOpenGameRoute,
+  onCloseGameRoute,
+  onNeedsInfoCountChange,
+  onError,
+}: GamePoolWorkspaceProps) {
+  const [groupGames, setGroupGames] = useState<GroupGameListItem[]>([]);
+  const [upcomingGames, setUpcomingGames] = useState<GroupGameListItem[]>([]);
+  const [needsInfoGames, setNeedsInfoGames] = useState<GroupGameListItem[]>([]);
+  const [gamesSearch, setGamesSearch] = useState("");
+  const [showSinglePlayer, setShowSinglePlayer] = useState(false);
+  const [showDismissed, setShowDismissed] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [interestFilter, setInterestFilter] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
+  const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
+  const [gamesBusy, setGamesBusy] = useState(false);
+  const [customTagDraft, setCustomTagDraft] = useState("");
+  const [needsOnlineMax, setNeedsOnlineMax] = useState<Record<number, string>>({});
+  const [needsCoopMax, setNeedsCoopMax] = useState<Record<number, string>>({});
+  const [needsFreeToPlay, setNeedsFreeToPlay] = useState<Record<number, boolean>>({});
+  const [needsFriendsPass, setNeedsFriendsPass] = useState<Record<number, boolean>>({});
+  const [correctionOnlineMax, setCorrectionOnlineMax] = useState("");
+  const [correctionCoopMax, setCorrectionCoopMax] = useState("");
+  const [correctionLanMax, setCorrectionLanMax] = useState("");
+  const [correctionLocalMax, setCorrectionLocalMax] = useState("");
+  const [correctionFreeToPlay, setCorrectionFreeToPlay] = useState(false);
+  const [correctionFriendsPass, setCorrectionFriendsPass] = useState(false);
+  const [correctionViaMod, setCorrectionViaMod] = useState(false);
+  const [correctionModNote, setCorrectionModNote] = useState("");
+
+  const customTagChoices = [
+    ...new Set(knownCustomTags.concat(tagFilter ? [tagFilter] : [])),
+  ].sort();
+
+  const loadGroupGames = useCallback(
+    async (groupId: number, cancelled?: () => boolean) => {
+      const result = await listGroupGames({
+        path: { id: groupId },
+        query: {
+          q: gamesSearch || undefined,
+          includeSinglePlayer: showSinglePlayer,
+          status: statusFilter || undefined,
+          interest: interestFilter || undefined,
+          tag: tagFilter || undefined,
+          showDismissed,
+        },
+      });
+      if (cancelled?.()) {
+        return;
+      }
+      if (result.data) {
+        setGroupGames(result.data);
+        const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
+        if (!statusFilter && !interestFilter && !tagFilter) {
+          setKnownCustomTags(tags);
+        } else {
+          setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
+        }
+        return;
+      }
+      setGroupGames([]);
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not load Games"));
+      }
+    },
+    [
+      gamesSearch,
+      showSinglePlayer,
+      statusFilter,
+      interestFilter,
+      tagFilter,
+      showDismissed,
+      onError,
+    ],
+  );
+
+  const loadUpcoming = useCallback(
+    async (groupId: number, cancelled?: () => boolean) => {
+      const result = await listGroupUpcoming({ path: { id: groupId } });
+      if (cancelled?.()) {
+        return;
+      }
+      if (result.data) {
+        setUpcomingGames(result.data);
+        return;
+      }
+      setUpcomingGames([]);
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not load Upcoming & Early Access"));
+      }
+    },
+    [onError],
+  );
+
+  const loadNeedsInfo = useCallback(
+    async (groupId: number, cancelled?: () => boolean) => {
+      const result = await listGroupGames({ path: { id: groupId }, query: { needsInfo: true } });
+      if (cancelled?.()) {
+        return;
+      }
+      if (result.data) {
+        setNeedsInfoGames(result.data);
+        onNeedsInfoCountChange(result.data.length);
+        return;
+      }
+      setNeedsInfoGames([]);
+      onNeedsInfoCountChange(0);
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not load Needs Info"));
+      }
+    },
+    [onError, onNeedsInfoCountChange],
+  );
+
+  const refreshOpenGame = useCallback(
+    async (gameId: number, cancelled?: () => boolean) => {
+      if (!activeGroup) {
+        return;
+      }
+      const detail = await getGroupGame({ path: { id: activeGroup.id, gameId } });
+      if (cancelled?.()) {
+        return;
+      }
+      if (detail.data) {
+        setSelectedGame(detail.data);
+      }
+    },
+    [activeGroup],
+  );
+
+  const reloadAfterChange = useCallback(
+    async (gameId?: number) => {
+      if (!activeGroup) {
+        return;
+      }
+      if (view === "games") {
+        await loadGroupGames(activeGroup.id);
+      }
+      if (view === "upcoming") {
+        await loadUpcoming(activeGroup.id);
+      }
+      await loadNeedsInfo(activeGroup.id);
+      if (gameId) {
+        await refreshOpenGame(gameId);
+      }
+    },
+    [activeGroup, view, loadGroupGames, loadUpcoming, loadNeedsInfo, refreshOpenGame],
+  );
+
+  useEffect(() => {
+    if (!activeGroup || view !== "games") {
+      return;
+    }
+    let cancelled = false;
+    void loadGroupGames(activeGroup.id, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGroup, view, loadGroupGames]);
+
+  useEffect(() => {
+    if (!activeGroup || view !== "upcoming") {
+      return;
+    }
+    let cancelled = false;
+    void loadUpcoming(activeGroup.id, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGroup, view, loadUpcoming]);
+
+  useEffect(() => {
+    if (!activeGroup) {
+      return;
+    }
+    let cancelled = false;
+    void loadNeedsInfo(activeGroup.id, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGroup, loadNeedsInfo]);
+
+  useEffect(() => {
+    if (!selectedGame) {
+      return;
+    }
+    const correction = selectedGame.correction;
+    setCorrectionOnlineMax(correction?.onlineMax != null ? String(correction.onlineMax) : "");
+    setCorrectionCoopMax(correction?.onlineCoopMax != null ? String(correction.onlineCoopMax) : "");
+    setCorrectionLanMax(correction?.lanMax != null ? String(correction.lanMax) : "");
+    setCorrectionLocalMax(correction?.localMax != null ? String(correction.localMax) : "");
+    setCorrectionFreeToPlay(selectedGame.freeToPlay);
+    setCorrectionFriendsPass(selectedGame.singleCopyFriendsPass);
+    setCorrectionViaMod(selectedGame.multiplayerViaMod);
+    setCorrectionModNote(correction?.modNote ?? "");
+  }, [selectedGame]);
+
+  useEffect(() => {
+    if (routedGameId === null) {
+      setSelectedGame(null);
+      return;
+    }
+    if (!activeGroup || view !== "games") {
+      return;
+    }
+    if (selectedGame?.id === routedGameId) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const result = await getGroupGame({
+        path: { id: activeGroup.id, gameId: routedGameId },
+      });
+      if (cancelled) {
+        return;
+      }
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not load Game"));
+        return;
+      }
+      setSelectedGame(result.data);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGroup, view, routedGameId, selectedGame?.id, onError]);
+
+  async function openGame(gameId: number) {
+    if (!activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await getGroupGame({ path: { id: activeGroup.id, gameId } });
+    if (!result.data) {
+      onError(errorDetail(result.error, "Could not load Game"));
+      return;
+    }
+    setSelectedGame(result.data);
+    onOpenGameRoute(activeGroup.id, result.data.id);
+  }
+
+  function closeGame() {
+    setSelectedGame(null);
+    onCloseGameRoute();
+  }
+
+  async function handleGroupStatus(status: GroupStatusValue | null) {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await setOrClearGroupGameStatus(activeGroup.id, selectedGame.id, status);
+    if (!result.data) {
+      onError(errorDetail(result.error, "Could not update Group Status"));
+      return;
+    }
+    setSelectedGame(result.data);
+    await reloadAfterChange();
+  }
+
+  async function handleStandingInterest(interest: StandingInterestValue | null) {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await setOrClearStandingInterest(activeGroup.id, selectedGame.id, interest);
+    if (!result.data) {
+      onError(errorDetail(result.error, "Could not update Standing Interest"));
+      return;
+    }
+    setSelectedGame(result.data);
+    await reloadAfterChange();
+  }
+
+  async function handleAddCustomTag() {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await addGroupGameTag({
+      path: { id: activeGroup.id, gameId: selectedGame.id },
+      body: { tag: customTagDraft },
+    });
+    if (!result.data) {
+      onError(errorDetail(result.error, "Could not add Custom Tag"));
+      return;
+    }
+    setCustomTagDraft("");
+    setSelectedGame(result.data);
+    await reloadAfterChange();
+  }
+
+  async function handleRemoveCustomTag(tag: string) {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await removeGroupGameTag({
+      path: { id: activeGroup.id, gameId: selectedGame.id, tag },
+    });
+    if (result.error) {
+      onError(errorDetail(result.error, "Could not remove Custom Tag"));
+      return;
+    }
+    await reloadAfterChange(selectedGame.id);
+  }
+
+  async function handleToggleManualOwnership(gameId: number, currentlyManual: boolean) {
+    if (!activeGroup) {
+      return;
+    }
+    onError(null);
+    if (currentlyManual) {
+      const result = await removeManualOwnership({ path: { gameId } });
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not remove manual Ownership"));
+        return;
+      }
+    } else {
+      const result = await addManualOwnership({ path: { gameId } });
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not add manual Ownership"));
+        return;
+      }
+    }
+    await reloadAfterChange(gameId);
+  }
+
+  async function handleRefreshMetadata() {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    onError(null);
+    setGamesBusy(true);
+    try {
+      const result = await refreshGameMetadata({ path: { gameId: selectedGame.id } });
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not refresh metadata"));
+        return;
+      }
+      await reloadAfterChange(selectedGame.id);
+    } finally {
+      setGamesBusy(false);
+    }
+  }
+
+  function clearNeedsInfoDrafts(gameId: number) {
+    setNeedsOnlineMax((prev) => omitDraft(prev, gameId));
+    setNeedsCoopMax((prev) => omitDraft(prev, gameId));
+    setNeedsFreeToPlay((prev) => omitDraft(prev, gameId));
+    setNeedsFriendsPass((prev) => omitDraft(prev, gameId));
+  }
+
+  async function saveCorrection(
+    gameId: number,
+    body: Parameters<typeof upsertMetadataCorrection>[0]["body"],
+    options?: { clearNeedsDrafts?: boolean },
+  ) {
+    if (!activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await upsertMetadataCorrection({
+      path: { id: activeGroup.id, gameId },
+      body,
+    });
+    if (!result.data) {
+      onError(errorDetail(result.error, "Could not save Metadata Correction"));
+      return;
+    }
+    if (options?.clearNeedsDrafts) {
+      clearNeedsInfoDrafts(gameId);
+    }
+    if (selectedGame?.id === gameId) {
+      setSelectedGame(result.data);
+    }
+    await reloadAfterChange(selectedGame?.id === gameId ? gameId : undefined);
+  }
+
+  async function handleSaveCorrection() {
+    if (!selectedGame) {
+      return;
+    }
+    await saveCorrection(
+      selectedGame.id,
+      buildDetailCorrectionInput(selectedGame, {
+        onlineMax: correctionOnlineMax,
+        onlineCoopMax: correctionCoopMax,
+        lanMax: correctionLanMax,
+        localMax: correctionLocalMax,
+        freeToPlay: correctionFreeToPlay,
+        singleCopyFriendsPass: correctionFriendsPass,
+        multiplayerViaMod: correctionViaMod,
+        modNote: correctionModNote,
+      }),
+    );
+  }
+
+  async function handleResetCorrection() {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    onError(null);
+    const result = await resetMetadataCorrection({
+      path: { id: activeGroup.id, gameId: selectedGame.id },
+    });
+    if (!result.data) {
+      onError(errorDetail(result.error, "Could not reset Metadata Correction"));
+      return;
+    }
+    setSelectedGame(result.data);
+    await reloadAfterChange(selectedGame.id);
+  }
+
+  if (view === "upcoming") {
+    return (
+      <section className="card wide" data-testid="view-upcoming">
+        <h1>Upcoming & Early Access</h1>
+        {!activeGroup ? (
+          <p>Create or join a Group to track upcoming Games.</p>
+        ) : upcomingGames.length === 0 ? (
+          <p className="lede" data-testid="upcoming-empty">
+            No Watching or tracked Upcoming or Early Access Games in this Group yet.
+          </p>
+        ) : (
+          <ul className="games-list" data-testid="upcoming-list">
+            {upcomingGames.map((game) => (
+              <li key={game.id}>
+                <button
+                  type="button"
+                  className="game-row"
+                  data-testid={`upcoming-row-${game.id}`}
+                  onClick={() => void openGame(game.id)}
+                >
+                  {game.coverUrl ? (
+                    <img className="game-cover" src={game.coverUrl} alt="" />
+                  ) : (
+                    <span className="game-cover placeholder" />
+                  )}
+                  <span className="game-row-body">
+                    <span className="game-title">
+                      {game.name}
+                      {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
+                    </span>
+                    <span className="game-meta">{formatDomainLabel(game.releaseStage)}</span>
+                    <span className="game-meta" data-testid={`upcoming-date-${game.id}`}>
+                      {game.releaseDate ? `Expected ${game.releaseDate}` : "Release date unknown"}
+                    </span>
+                    {game.recentTransition ? (
+                      <span
+                        className="stage-transition"
+                        data-testid={`upcoming-transition-${game.id}`}
+                      >
+                        {formatDomainLabel(game.recentTransition.fromStage)} →{" "}
+                        {formatDomainLabel(game.recentTransition.toStage)}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  }
+
+  if (view === "needs-info") {
+    return (
+      <section className="card wide" data-testid="view-needs-info">
+        <h1>Needs Info</h1>
+        {!activeGroup ? (
+          <p>Create or join a Group to backfill missing player counts.</p>
+        ) : needsInfoGames.length === 0 ? (
+          <p className="lede" data-testid="needs-info-empty">
+            No Games in this Group are missing player-count data.
+          </p>
+        ) : (
+          <ul className="games-list" data-testid="needs-info-list">
+            {needsInfoGames.map((game) => (
+              <li
+                key={game.id}
+                className="needs-info-row"
+                data-testid={`needs-info-row-${game.id}`}
+              >
+                <strong>{game.name}</strong>
+                <div className="settings-row">
+                  <input
+                    data-testid={`needs-info-online-max-${game.id}`}
+                    inputMode="numeric"
+                    placeholder="Online max"
+                    value={needsOnlineMax[game.id] ?? ""}
+                    onChange={(event) =>
+                      setNeedsOnlineMax((prev) => ({ ...prev, [game.id]: event.target.value }))
+                    }
+                  />
+                  <input
+                    data-testid={`needs-info-coop-max-${game.id}`}
+                    inputMode="numeric"
+                    placeholder="Co-op max"
+                    value={needsCoopMax[game.id] ?? ""}
+                    onChange={(event) =>
+                      setNeedsCoopMax((prev) => ({ ...prev, [game.id]: event.target.value }))
+                    }
+                  />
+                  <label>
+                    <input
+                      type="checkbox"
+                      data-testid={`needs-info-free-to-play-${game.id}`}
+                      checked={needsFreeToPlay[game.id] ?? game.freeToPlay}
+                      onChange={(event) =>
+                        setNeedsFreeToPlay((prev) => ({
+                          ...prev,
+                          [game.id]: event.target.checked,
+                        }))
+                      }
+                    />
+                    Free to Play
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      data-testid={`needs-info-friends-pass-${game.id}`}
+                      checked={needsFriendsPass[game.id] ?? game.singleCopyFriendsPass}
+                      onChange={(event) =>
+                        setNeedsFriendsPass((prev) => ({
+                          ...prev,
+                          [game.id]: event.target.checked,
+                        }))
+                      }
+                    />
+                    Friend&apos;s Pass
+                  </label>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid={`needs-info-save-${game.id}`}
+                    onClick={() =>
+                      void saveCorrection(
+                        game.id,
+                        buildNeedsInfoCorrectionInput(game, {
+                          onlineMax: needsOnlineMax[game.id] ?? "",
+                          onlineCoopMax: needsCoopMax[game.id] ?? "",
+                          freeToPlay: needsFreeToPlay[game.id] ?? game.freeToPlay,
+                          singleCopyFriendsPass:
+                            needsFriendsPass[game.id] ?? game.singleCopyFriendsPass,
+                        }),
+                        { clearNeedsDrafts: true },
+                      )
+                    }
+                  >
+                    Save Metadata Correction
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid={`needs-info-single-player-${game.id}`}
+                    onClick={() => void saveCorrection(game.id, { singlePlayerOnly: true })}
+                  >
+                    Mark single-player
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="card wide" data-testid="view-games">
+      <h1>Games</h1>
+      {!activeGroup ? (
+        <p>Create or join a Group to browse Games owned by Members.</p>
+      ) : (
+        <>
+          <div className="settings-row games-toolbar">
+            <SearchField
+              testId="games-search"
+              value={gamesSearch}
+              placeholder="Search Games…"
+              onChange={setGamesSearch}
+            />
+            <button
+              type="button"
+              className="btn"
+              role="switch"
+              aria-checked={showSinglePlayer}
+              data-testid="show-single-player"
+              onClick={() => setShowSinglePlayer((open) => !open)}
+            >
+              Show single-player games: {showSinglePlayer ? "on" : "off"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              role="switch"
+              aria-checked={showDismissed}
+              data-testid="show-dismissed"
+              onClick={() => setShowDismissed((open) => !open)}
+            >
+              Show dismissed: {showDismissed ? "on" : "off"}
+            </button>
+          </div>
+          <div className="filter-row" data-testid="games-filters">
+            <button
+              type="button"
+              className={statusFilter === "" ? "chip active" : "chip"}
+              aria-pressed={statusFilter === ""}
+              data-testid="filter-status-all"
+              onClick={() => setStatusFilter("")}
+            >
+              All statuses
+            </button>
+            {GROUP_STATUSES.map((status) => (
+              <button
+                key={status}
+                type="button"
+                className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
+                aria-pressed={statusFilter === status}
+                data-testid={`filter-status-${status}`}
+                onClick={() => setStatusFilter(status)}
+              >
+                {formatDomainLabel(status)}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={statusFilter === "unset" ? "chip active" : "chip"}
+              aria-pressed={statusFilter === "unset"}
+              data-testid="filter-status-unset"
+              onClick={() => setStatusFilter("unset")}
+            >
+              Untracked
+            </button>
+            <button
+              type="button"
+              className={interestFilter === "" ? "chip active" : "chip"}
+              aria-pressed={interestFilter === ""}
+              data-testid="filter-interest-all"
+              onClick={() => setInterestFilter("")}
+            >
+              All Standing Interest
+            </button>
+            {STANDING_INTERESTS.map((interest) => (
+              <button
+                key={interest}
+                type="button"
+                className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
+                aria-pressed={interestFilter === interest}
+                data-testid={`filter-interest-${interest}`}
+                onClick={() => setInterestFilter(interest)}
+              >
+                {formatDomainLabel(interest)}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={interestFilter === "unset" ? "chip active" : "chip"}
+              aria-pressed={interestFilter === "unset"}
+              data-testid="filter-interest-unset"
+              onClick={() => setInterestFilter("unset")}
+            >
+              Unset
+            </button>
+            <button
+              type="button"
+              className={tagFilter === "" ? "chip active" : "chip"}
+              aria-pressed={tagFilter === ""}
+              data-testid="filter-tag-all"
+              onClick={() => setTagFilter("")}
+            >
+              All tags
+            </button>
+            {customTagChoices.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className={tagFilter === tag ? "chip active" : "chip"}
+                aria-pressed={tagFilter === tag}
+                data-testid={`filter-tag-${tag}`}
+                onClick={() => setTagFilter(tag)}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+          {selectedGame ? (
+            <div className="game-detail" data-testid="game-detail">
+              <button
+                type="button"
+                className="btn"
+                data-testid="game-detail-back"
+                onClick={() => closeGame()}
+              >
+                Back to Games
+              </button>
+              <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
+              <GameBadges game={selectedGame} detail />
+              <p data-testid="game-detail-status">
+                Group Status:{" "}
+                {selectedGame.groupStatus ? formatDomainLabel(selectedGame.groupStatus) : "Unset"}
+              </p>
+              <div className="filter-row">
+                {GROUP_STATUSES.map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    className={`chip status-${status}${selectedGame.groupStatus === status ? " active" : ""}`}
+                    aria-pressed={selectedGame.groupStatus === status}
+                    data-testid={`group-status-${status}`}
+                    onClick={() => void handleGroupStatus(status)}
+                  >
+                    {formatDomainLabel(status)}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="chip"
+                  data-testid="group-status-unset"
+                  onClick={() => void handleGroupStatus(null)}
+                >
+                  Clear status
+                </button>
+              </div>
+              <p data-testid="game-detail-interest">
+                Standing Interest:{" "}
+                {selectedGame.standingInterest
+                  ? formatDomainLabel(selectedGame.standingInterest)
+                  : "Unset"}
+              </p>
+              <div className="filter-row">
+                {STANDING_INTERESTS.map((interest) => (
+                  <button
+                    key={interest}
+                    type="button"
+                    className={`chip interest-${interest}${selectedGame.standingInterest === interest ? " active" : ""}`}
+                    aria-pressed={selectedGame.standingInterest === interest}
+                    data-testid={`standing-interest-${interest}`}
+                    onClick={() => void handleStandingInterest(interest)}
+                  >
+                    {formatDomainLabel(interest)}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="chip"
+                  data-testid="standing-interest-unset"
+                  onClick={() => void handleStandingInterest(null)}
+                >
+                  Clear Standing Interest
+                </button>
+              </div>
+              <div className="settings-row">
+                <input
+                  data-testid="custom-tag-input"
+                  value={customTagDraft}
+                  placeholder="Custom Tag"
+                  onChange={(event) => setCustomTagDraft(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="custom-tag-add"
+                  onClick={() => void handleAddCustomTag()}
+                >
+                  Add Custom Tag
+                </button>
+              </div>
+              <div className="filter-row" data-testid="game-detail-tags">
+                {(selectedGame.customTags ?? []).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="chip"
+                    data-testid={`custom-tag-${tag}`}
+                    onClick={() => void handleRemoveCustomTag(tag)}
+                  >
+                    {tag} ×
+                  </button>
+                ))}
+              </div>
+              <p data-testid="game-detail-cap">
+                {selectedGame.cap.value
+                  ? `Up to ${selectedGame.cap.value} ${selectedGame.cap.kind ?? "players"} · ${selectedGame.cap.source}`
+                  : "Player cap unknown"}
+              </p>
+              <div className="correction-form" data-testid="correction-form">
+                <label>
+                  Online max
+                  <input
+                    data-testid="correction-online-max"
+                    inputMode="numeric"
+                    value={correctionOnlineMax}
+                    onChange={(event) => setCorrectionOnlineMax(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Online co-op max
+                  <input
+                    data-testid="correction-online-coop-max"
+                    inputMode="numeric"
+                    value={correctionCoopMax}
+                    onChange={(event) => setCorrectionCoopMax(event.target.value)}
+                  />
+                </label>
+                <label>
+                  LAN max
+                  <input
+                    data-testid="correction-lan-max"
+                    inputMode="numeric"
+                    value={correctionLanMax}
+                    onChange={(event) => setCorrectionLanMax(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Local max
+                  <input
+                    data-testid="correction-local-max"
+                    inputMode="numeric"
+                    value={correctionLocalMax}
+                    onChange={(event) => setCorrectionLocalMax(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    data-testid="correction-free-to-play"
+                    checked={correctionFreeToPlay}
+                    onChange={(event) => setCorrectionFreeToPlay(event.target.checked)}
+                  />
+                  Free to Play
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    data-testid="correction-friends-pass"
+                    checked={correctionFriendsPass}
+                    onChange={(event) => setCorrectionFriendsPass(event.target.checked)}
+                  />
+                  Friend&apos;s Pass
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    data-testid="correction-multiplayer-via-mod"
+                    checked={correctionViaMod}
+                    onChange={(event) => setCorrectionViaMod(event.target.checked)}
+                  />
+                  Multiplayer via mod
+                </label>
+                <label>
+                  Mod note
+                  <input
+                    data-testid="correction-mod-note"
+                    value={correctionModNote}
+                    onChange={(event) => setCorrectionModNote(event.target.value)}
+                  />
+                </label>
+                {selectedGame.correction ? (
+                  <p data-testid="correction-audit">
+                    Last edited by {selectedGame.correction.updatedByDisplayName} at{" "}
+                    {selectedGame.correction.updatedAt}
+                  </p>
+                ) : null}
+                <div className="settings-row">
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="save-correction"
+                    onClick={() => void handleSaveCorrection()}
+                  >
+                    Save Metadata Correction
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="reset-correction"
+                    onClick={() => void handleResetCorrection()}
+                  >
+                    Reset Metadata Correction
+                  </button>
+                </div>
+              </div>
+              <ul className="source-list" data-testid="game-detail-sources">
+                {(selectedGame.sources ?? []).map((source) => (
+                  <li key={source.source} data-testid={`game-source-${source.source}`}>
+                    <strong>{source.source}</strong>
+                    <span>{formatSourceRecord(source.record)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="settings-row">
+                <button
+                  type="button"
+                  className="btn"
+                  aria-pressed={selectedGame.manualOwnedByMe}
+                  data-testid="game-detail-ownership"
+                  onClick={() =>
+                    void handleToggleManualOwnership(selectedGame.id, selectedGame.manualOwnedByMe)
+                  }
+                >
+                  {selectedGame.manualOwnedByMe ? "Remove manual Ownership" : "Mark owned"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="refresh-metadata"
+                  disabled={gamesBusy}
+                  onClick={() => void handleRefreshMetadata()}
+                >
+                  Refresh metadata
+                </button>
+              </div>
+            </div>
+          ) : groupGames.length === 0 ? (
+            <p className="lede" data-testid="games-empty">
+              No Games in this Group pool yet. Connect Steam or mark Ownership.
+            </p>
+          ) : (
+            <ul className="games-list" data-testid="games-list">
+              {groupGames.map((game) => (
+                <li key={game.id}>
+                  <button
+                    type="button"
+                    className="game-row"
+                    data-testid={`game-row-${game.id}`}
+                    onClick={() => void openGame(game.id)}
+                  >
+                    {game.coverUrl ? (
+                      <img className="game-cover" src={game.coverUrl} alt="" />
+                    ) : (
+                      <span className="game-cover placeholder" />
+                    )}
+                    <span className="game-row-body">
+                      <span className="game-title">
+                        {game.name}
+                        {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
+                        <GameBadges game={game} />
+                      </span>
+                      <span className="game-meta">
+                        {formatDomainLabel(game.releaseStage)}
+                        {game.standingInterest ? (
+                          <>
+                            {" · "}
+                            <span className={`interest-label interest-${game.standingInterest}`}>
+                              {formatDomainLabel(game.standingInterest)}
+                            </span>
+                          </>
+                        ) : null}
+                        {(game.customTags ?? []).length > 0
+                          ? ` · ${(game.customTags ?? []).join(", ")}`
+                          : ""}
+                        {(game.tags ?? []).length > 0 ? ` · ${(game.tags ?? []).join(", ")}` : ""}
+                      </span>
+                      <span className="game-meta" data-testid={`game-cap-${game.id}`}>
+                        {game.cap.value
+                          ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
+                          : "Player cap unknown"}
+                      </span>
+                      <span className="owner-row" data-testid={`game-owners-${game.id}`}>
+                        {(game.owners ?? []).map((owner) => (
+                          <span
+                            key={owner.userId}
+                            className="owner-avatar"
+                            title={owner.displayName}
+                          >
+                            {owner.displayName.slice(0, 1)}
+                          </span>
+                        ))}
+                        <span>
+                          {game.ownerCount} {game.ownerCount === 1 ? "Member owns" : "Members own"}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
