@@ -1,8 +1,10 @@
 package live_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -109,6 +111,46 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 	}
 	if rec.ReleaseStage != "" {
 		t.Fatalf("pcgamingwiki should not invent a release stage, got %q", rec.ReleaseStage)
+	}
+}
+
+func TestPCGamingWikiLogsFetchFailureWithoutSuccessBodies(t *testing.T) {
+	var logs bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<!DOCTYPE html><html><title>Just a moment...</title></html>"))
+	}))
+	t.Cleanup(srv.Close)
+
+	p := live.NewPCGamingWiki()
+	p.ExportURL = srv.URL
+	p.HTTP = srv.Client()
+	if _, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}}); err == nil {
+		t.Fatal("expected cargo failure")
+	}
+	got := logs.String()
+	if !strings.Contains(got, "pcgamingwiki cargo failed:") || !strings.Contains(got, "status=403") || !strings.Contains(got, `content_type="text/html"`) || !strings.Contains(got, "Just a moment") {
+		t.Fatalf("logs=%q", got)
+	}
+
+	logs.Reset()
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"Page":"Among Us","Steam AppID":[945360],"Modes":["Multiplayer"]}]`))
+	}))
+	t.Cleanup(ok.Close)
+	p.ExportURL = ok.URL
+	p.HTTP = ok.Client()
+	if _, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), "pcgamingwiki cargo failed:") || strings.Contains(logs.String(), "Among Us") {
+		t.Fatalf("success logged body: %q", logs.String())
 	}
 }
 

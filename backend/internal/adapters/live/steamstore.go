@@ -79,7 +79,7 @@ func (p *SteamStoreProvider) fetchOne(ctx context.Context, appID int64) (ports.S
 	if err != nil {
 		return ports.SourceRecord{}, false, err
 	}
-	payload, status, err := doBytes(ctx, p.HTTP, req, 4<<20)
+	payload, status, _, err := doBytes(ctx, p.HTTP, req, 4<<20)
 	if err != nil {
 		return ports.SourceRecord{}, false, fmt.Errorf("steam store: %w", err)
 	}
