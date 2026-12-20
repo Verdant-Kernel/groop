@@ -2437,6 +2437,8 @@ test("Session Finder roster pills and composable filters update the candidate li
   await waitFor(() => {
     expect(screen.queryByTestId("session-row-1")).toBeNull();
   });
+  fireEvent.click(screen.getByTestId("session-exclude-played"));
+  fireEvent.click(screen.getByTestId("session-exclude-played"));
   fireEvent.click(screen.getByTestId("session-exclude-playing"));
   await waitFor(() => {
     expect(screen.getByTestId("session-row-1")).toBeDefined();

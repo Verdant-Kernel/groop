@@ -300,8 +300,12 @@ func TestSessionFinderUsesModeCapsAndModCoop(t *testing.T) {
 	if findFinder(listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&mode=coop&playerCount=4"), hell) != nil {
 		t.Fatal("Co-op should drop Helldivers when co-op max is below the roster")
 	}
-	if findFinder(listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&playerCount=4"), hell) == nil {
+	anyFit := findFinder(listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any&playerCount=4"), hell)
+	if anyFit == nil {
 		t.Fatal("Any multiplayer should keep Helldivers when online max still fits the roster")
+	}
+	if anyFit.Cap.Value == nil || *anyFit.Cap.Value < 4 {
+		t.Fatalf("Any multiplayer should show a fitting player cap, got %+v", anyFit.Cap)
 	}
 	resetCorrection(t, srv.URL, ada, hell)
 

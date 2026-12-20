@@ -223,15 +223,24 @@ func finderCapValue(item GroupGameListItem, mode string) *int {
 }
 
 func finderModeCap(item GroupGameListItem, mode string) GameCapBody {
-	switch mode {
-	case "coop":
-		if item.coopCap != nil {
-			return GameCapBody{Value: item.coopCap, Source: item.coopCapSource, Kind: "co-op"}
-		}
-	case "pvp":
-		if item.onlineCap != nil {
-			return GameCapBody{Value: item.onlineCap, Source: item.onlineCapSource, Kind: "multiplayer"}
-		}
+	value := finderCapValue(item, mode)
+	if value == nil {
+		return item.Cap
+	}
+	if item.Cap.Value != nil && *item.Cap.Value == *value {
+		return item.Cap
+	}
+	if item.coopCap != nil && *item.coopCap == *value {
+		return GameCapBody{Value: item.coopCap, Source: item.coopCapSource, Kind: "co-op"}
+	}
+	if item.onlineCap != nil && *item.onlineCap == *value {
+		return GameCapBody{Value: item.onlineCap, Source: item.onlineCapSource, Kind: "multiplayer"}
+	}
+	if item.lanCap != nil && *item.lanCap == *value {
+		return GameCapBody{Value: item.lanCap, Source: item.lanCapSource, Kind: "LAN"}
+	}
+	if item.localCap != nil && *item.localCap == *value {
+		return GameCapBody{Value: item.localCap, Source: item.localCapSource, Kind: "local"}
 	}
 	return item.Cap
 }
@@ -357,8 +366,8 @@ func finderLess(left, right SessionFinderItem) bool {
 	if left.RosterCoverage != right.RosterCoverage {
 		return left.RosterCoverage > right.RosterCoverage
 	}
-	if statusPref(left.GroupStatus) != statusPref(right.GroupStatus) {
-		return statusPref(left.GroupStatus) > statusPref(right.GroupStatus)
+	if trackedPref(left.GroupStatus) != trackedPref(right.GroupStatus) {
+		return trackedPref(left.GroupStatus) > trackedPref(right.GroupStatus)
 	}
 	if !strings.EqualFold(left.Name, right.Name) {
 		return strings.ToLower(left.Name) < strings.ToLower(right.Name)
@@ -366,14 +375,12 @@ func finderLess(left, right SessionFinderItem) bool {
 	return left.ID < right.ID
 }
 
-func statusPref(status *string) int {
+func trackedPref(status *string) int {
 	if status == nil {
 		return 0
 	}
 	switch *status {
-	case "playing":
-		return 2
-	case "backlog":
+	case "playing", "backlog":
 		return 1
 	default:
 		return 0
