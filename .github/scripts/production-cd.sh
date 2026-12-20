@@ -117,15 +117,46 @@ serving_image() {
   printf '%s@%s\n' "$(image_repo)" "$(serving_digest)"
 }
 
+registry_manifest() {
+  local digest="$1" token
+  token="$(gcloud auth print-access-token)"
+  curl -fsSL \
+    -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+    "https://${GCP_REGION}-docker.pkg.dev/v2/${GCP_PROJECT_ID}/${ARTIFACT_REPOSITORY}/${ARTIFACT_IMAGE}/manifests/${digest}"
+}
+
+# Cloud Run records the linux/amd64 child when the deployed digest is an OCI index.
+index_has_platform_digest() {
+  local index_digest="$1" platform_digest="$2" manifest
+  manifest="$(registry_manifest "$index_digest")" || return 1
+  printf '%s' "$manifest" | python3 -c '
+import json, sys
+
+want = sys.argv[1]
+data = json.load(sys.stdin)
+for item in data.get("manifests") or []:
+    platform = item.get("platform") or {}
+    if (
+        platform.get("os") == "linux"
+        and platform.get("architecture") == "amd64"
+        and item.get("digest") == want
+    ):
+        raise SystemExit(0)
+raise SystemExit(1)
+' "$platform_digest"
+}
+
 verify_serving_digest() {
   local want got
   want="$(normalize_digest "$1")"
   got="$(serving_digest)"
-  if [ "$got" != "$want" ]; then
-    echo "Serving digest is $got; expected $want. Previous ready revision remains in service if the new revision failed." >&2
-    exit 1
+  if [ "$got" = "$want" ] || index_has_platform_digest "$want" "$got"; then
+    echo "Cloud Run is serving $got"
+    return
   fi
-  echo "Cloud Run is serving $want"
+  echo "Serving digest is $got; expected $want. Previous ready revision remains in service if the new revision failed." >&2
+  exit 1
 }
 
 assert_plan_redacted() {

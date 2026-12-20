@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Self-check for production CD digest verification.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$ROOT/production-cd.sh"
+WORKDIR="$(mktemp -d)"
+trap 'rm -rf "$WORKDIR"' EXIT
+
+INDEX="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CHILD="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+OTHER="sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+ATTEST="sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+PLAIN="sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+mkdir -p "$WORKDIR/bin" "$WORKDIR/manifests"
+cat > "$WORKDIR/manifests/$INDEX" <<EOF
+{
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": [
+    {
+      "digest": "$CHILD",
+      "platform": {"architecture": "amd64", "os": "linux"}
+    },
+    {
+      "digest": "$ATTEST",
+      "platform": {"architecture": "unknown", "os": "unknown"}
+    }
+  ]
+}
+EOF
+cat > "$WORKDIR/manifests/$PLAIN" <<EOF
+{
+  "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+  "config": {"digest": "$OTHER"}
+}
+EOF
+
+cat > "$WORKDIR/bin/gcloud" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
+  echo "test-token"
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; then
+  cat <<JSON
+{"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
+JSON
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "revisions" && "${3:-}" == "describe" ]]; then
+  printf 'europe-north1-docker.pkg.dev/vk-groop/groop/groop@%s\n' "${SERVING_DIGEST:?}"
+  exit 0
+fi
+echo "unexpected gcloud invocation: $*" >&2
+exit 1
+EOF
+
+cat > "$WORKDIR/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+url="${!#}"
+digest="${url##*/}"
+file="${MANIFEST_DIR:?}/$digest"
+if [[ ! -f "$file" ]]; then
+  echo "missing manifest $digest" >&2
+  exit 22
+fi
+cat "$file"
+EOF
+chmod +x "$WORKDIR/bin/gcloud" "$WORKDIR/bin/curl"
+
+run_verify() {
+  SERVING_DIGEST="$1" MANIFEST_DIR="$WORKDIR/manifests" PATH="$WORKDIR/bin:$PATH" \
+    bash "$SCRIPT" verify-serving-digest "$2"
+}
+
+expect_ok() {
+  local name="$1"
+  shift
+  if ! output="$("$@" 2>&1)"; then
+    echo "FAIL $name: expected success, got: $output" >&2
+    exit 1
+  fi
+  echo "ok $name"
+}
+
+expect_fail() {
+  local name="$1"
+  shift
+  if output="$("$@" 2>&1)"; then
+    echo "FAIL $name: expected failure, got: $output" >&2
+    exit 1
+  fi
+  echo "ok $name"
+}
+
+expect_ok "equal digests" run_verify "$PLAIN" "$PLAIN"
+expect_ok "index accepts linux/amd64 child" run_verify "$CHILD" "$INDEX"
+expect_fail "index rejects unrelated digest" run_verify "$OTHER" "$INDEX"
+expect_fail "index rejects attestation digest" run_verify "$ATTEST" "$INDEX"
+expect_fail "single manifest rejects mismatch" run_verify "$OTHER" "$PLAIN"
