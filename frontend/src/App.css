@@ -409,6 +409,23 @@ h2 {
   flex: 1;
 }
 
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.chip.active {
+  background: var(--violet-soft);
+  border-color: var(--violet-ring);
+}
+
+.stage-transition {
+  color: var(--ink-bright);
+  font-size: 12px;
+}
+
 .games-list,
 .source-list {
   list-style: none;

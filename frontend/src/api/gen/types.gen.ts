@@ -4,6 +4,14 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AddGroupGameTagInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  tag: string;
+};
+
 export type Cookie = {
   Domain: string;
   Expires: string;
@@ -122,8 +130,10 @@ export type GroupGameDetailBody = {
   };
   cap: GameCapBody;
   coverUrl: string;
+  customTags: Array<string> | null;
   enrichmentStatus: string;
   freeToPlay: boolean;
+  groupStatus?: string;
   id: number;
   manualOwnedByMe: boolean;
   modes: Array<string> | null;
@@ -132,10 +142,12 @@ export type GroupGameDetailBody = {
   ownedByMe: boolean;
   ownerCount: number;
   owners: Array<GameOwnerBody> | null;
+  recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
   singlePlayerOnly: boolean;
   sources: Array<SourceBreakdownBody> | null;
+  standingInterest?: string;
   steamAppId?: number;
   tags: Array<string> | null;
 };
@@ -143,8 +155,10 @@ export type GroupGameDetailBody = {
 export type GroupGameListItem = {
   cap: GameCapBody;
   coverUrl: string;
+  customTags: Array<string> | null;
   enrichmentStatus: string;
   freeToPlay: boolean;
+  groupStatus?: string;
   id: number;
   manualOwnedByMe: boolean;
   modes: Array<string> | null;
@@ -153,9 +167,11 @@ export type GroupGameListItem = {
   ownedByMe: boolean;
   ownerCount: number;
   owners: Array<GameOwnerBody> | null;
+  recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
   singlePlayerOnly: boolean;
+  standingInterest?: string;
   steamAppId?: number;
   tags: Array<string> | null;
 };
@@ -279,6 +295,20 @@ export type SourceRecord = {
   tags?: Array<string> | null;
 };
 
+export type StageTransitionBody = {
+  changedAt: string;
+  fromStage: string;
+  toStage: string;
+};
+
+export type UpdateGroupGameStatusInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  status: 'watching' | 'backlog' | 'playing' | 'played' | 'dismissed';
+};
+
 export type UpdateGroupInputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -294,6 +324,14 @@ export type UpdateMemberInputBody = {
    */
   readonly $schema?: string;
   role: 'owner' | 'member';
+};
+
+export type UpdateStandingInterestInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  interest: 'keen' | 'okay' | 'pass';
 };
 
 export type UserBody = {
@@ -317,6 +355,10 @@ export type UserGameOwnershipItem = {
   playtimeMinutes: number;
   sources: Array<string> | null;
   steamAppId?: number;
+};
+
+export type AddGroupGameTagInputBodyWritable = {
+  tag: string;
 };
 
 export type CreateGroupInputBodyWritable = {
@@ -368,8 +410,10 @@ export type GroupGameDetailBodyWritable = {
   };
   cap: GameCapBody;
   coverUrl: string;
+  customTags: Array<string> | null;
   enrichmentStatus: string;
   freeToPlay: boolean;
+  groupStatus?: string;
   id: number;
   manualOwnedByMe: boolean;
   modes: Array<string> | null;
@@ -378,10 +422,12 @@ export type GroupGameDetailBodyWritable = {
   ownedByMe: boolean;
   ownerCount: number;
   owners: Array<GameOwnerBody> | null;
+  recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
   singlePlayerOnly: boolean;
   sources: Array<SourceBreakdownBody> | null;
+  standingInterest?: string;
   steamAppId?: number;
   tags: Array<string> | null;
 };
@@ -445,6 +491,10 @@ export type PlatformStatusBodyWritable = {
   steamConfigured: boolean;
 };
 
+export type UpdateGroupGameStatusInputBodyWritable = {
+  status: 'watching' | 'backlog' | 'playing' | 'played' | 'dismissed';
+};
+
 export type UpdateGroupInputBodyWritable = {
   membersCanInvite?: boolean;
   name?: string;
@@ -452,6 +502,10 @@ export type UpdateGroupInputBodyWritable = {
 
 export type UpdateMemberInputBodyWritable = {
   role: 'owner' | 'member';
+};
+
+export type UpdateStandingInterestInputBodyWritable = {
+  interest: 'keen' | 'okay' | 'pass';
 };
 
 export type UserBodyWritable = {
@@ -845,6 +899,10 @@ export type ListGroupGamesData = {
   query?: {
     q?: string;
     includeSinglePlayer?: boolean;
+    status?: string;
+    interest?: string;
+    tag?: string;
+    showDismissed?: boolean;
   };
   url: '/api/groups/{id}/games';
 };
@@ -894,6 +952,119 @@ export type GetGroupGameResponses = {
 };
 
 export type GetGroupGameResponse = GetGroupGameResponses[keyof GetGroupGameResponses];
+
+export type UpdateStandingInterestData = {
+  body: UpdateStandingInterestInputBodyWritable;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}/interest';
+};
+
+export type UpdateStandingInterestErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UpdateStandingInterestError = UpdateStandingInterestErrors[keyof UpdateStandingInterestErrors];
+
+export type UpdateStandingInterestResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type UpdateStandingInterestResponse = UpdateStandingInterestResponses[keyof UpdateStandingInterestResponses];
+
+export type UpdateGroupGameStatusData = {
+  body: UpdateGroupGameStatusInputBodyWritable;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}/status';
+};
+
+export type UpdateGroupGameStatusErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UpdateGroupGameStatusError = UpdateGroupGameStatusErrors[keyof UpdateGroupGameStatusErrors];
+
+export type UpdateGroupGameStatusResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type UpdateGroupGameStatusResponse = UpdateGroupGameStatusResponses[keyof UpdateGroupGameStatusResponses];
+
+export type AddGroupGameTagData = {
+  body: AddGroupGameTagInputBodyWritable;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}/tags';
+};
+
+export type AddGroupGameTagErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AddGroupGameTagError = AddGroupGameTagErrors[keyof AddGroupGameTagErrors];
+
+export type AddGroupGameTagResponses = {
+  /**
+   * Created
+   */
+  201: GroupGameDetailBody;
+};
+
+export type AddGroupGameTagResponse = AddGroupGameTagResponses[keyof AddGroupGameTagResponses];
+
+export type RemoveGroupGameTagData = {
+  body?: never;
+  path: {
+    id: number;
+    gameId: number;
+    tag: string;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}/tags/{tag}';
+};
+
+export type RemoveGroupGameTagErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type RemoveGroupGameTagError = RemoveGroupGameTagErrors[keyof RemoveGroupGameTagErrors];
+
+export type RemoveGroupGameTagResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RemoveGroupGameTagResponse = RemoveGroupGameTagResponses[keyof RemoveGroupGameTagResponses];
 
 export type GetGroupInviteData = {
   body?: never;
@@ -1031,6 +1202,33 @@ export type UpdateGroupMemberResponses = {
 };
 
 export type UpdateGroupMemberResponse = UpdateGroupMemberResponses[keyof UpdateGroupMemberResponses];
+
+export type ListGroupUpcomingData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/upcoming';
+};
+
+export type ListGroupUpcomingErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListGroupUpcomingError = ListGroupUpcomingErrors[keyof ListGroupUpcomingErrors];
+
+export type ListGroupUpcomingResponses = {
+  /**
+   * OK
+   */
+  200: Array<GroupGameListItem> | null;
+};
+
+export type ListGroupUpcomingResponse = ListGroupUpcomingResponses[keyof ListGroupUpcomingResponses];
 
 export type GetHealthData = {
   body?: never;
