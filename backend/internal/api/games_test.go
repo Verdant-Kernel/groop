@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,12 @@ func (s *stubMeta) Fetch(_ context.Context, games []ports.GameRef) (map[int64]po
 		}
 	}
 	return out, nil
+}
+
+type errMeta struct{}
+
+func (errMeta) Fetch(context.Context, []ports.GameRef) (map[int64]ports.SourceRecord, error) {
+	return nil, errors.New("metadata source down")
 }
 
 type groupGameItem struct {
@@ -214,6 +221,42 @@ func TestReleaseStageTransitionIsRecorded(t *testing.T) {
 	}
 	if transitions == 0 {
 		t.Fatal("expected a recorded release stage transition")
+	}
+}
+
+func TestPartialSourceFailureLeavesGameRetryable(t *testing.T) {
+	cfg := testConfig(t, true)
+	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+	}}
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, errMeta{}, &stubMeta{records: map[int64]ports.SourceRecord{}}))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = listGroupGames(t, srv.URL, ada, true)
+
+	var status string
+	if err := sqlDB.QueryRow(`SELECT enrichment_status FROM games WHERE steam_app_id = 553850`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "error" {
+		t.Fatalf("enrichment_status=%s, want error so scheduled sync retries", status)
+	}
+
+	_ = listGroupGames(t, srv.URL, ada, true)
+	if err := sqlDB.QueryRow(`SELECT enrichment_status FROM games WHERE steam_app_id = 553850`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "error" {
+		t.Fatalf("list retry changed enrichment_status=%s", status)
 	}
 }
 

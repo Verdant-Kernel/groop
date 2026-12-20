@@ -245,42 +245,6 @@ func (q *Queries) ListPreReleaseGames(ctx context.Context, limit int64) ([]Game,
 	return items, nil
 }
 
-const listStageTransitionsByGame = `-- name: ListStageTransitionsByGame :many
-SELECT id, game_id, from_stage, to_stage, changed_at
-FROM game_stage_transitions
-WHERE game_id = ?
-ORDER BY changed_at, id
-`
-
-func (q *Queries) ListStageTransitionsByGame(ctx context.Context, gameID int64) ([]GameStageTransition, error) {
-	rows, err := q.db.QueryContext(ctx, listStageTransitionsByGame, gameID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GameStageTransition{}
-	for rows.Next() {
-		var i GameStageTransition
-		if err := rows.Scan(
-			&i.ID,
-			&i.GameID,
-			&i.FromStage,
-			&i.ToStage,
-			&i.ChangedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSteamAccountsDueForRefresh = `-- name: ListSteamAccountsDueForRefresh :many
 SELECT user_id, provider, external_id, display_name, last_synced_at, last_sync_status, privacy_warning
 FROM platform_accounts

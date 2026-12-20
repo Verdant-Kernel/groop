@@ -39,11 +39,42 @@ import type {
   InvitePreviewBody,
   PlatformAccountBody,
   PlatformStatusBody,
+  SourceRecord,
   UserBody,
   UserGameOwnershipItem,
 } from "./api/gen/types.gen";
 
 type View = "session-finder" | "games" | "upcoming" | "discover" | "needs-info" | "settings";
+
+function formatSourceRecord(record: SourceRecord): string {
+  const parts: string[] = [];
+  if (record.onlineCoopMax) {
+    parts.push(`co-op ${record.onlineCoopMax}`);
+  }
+  if (record.onlineMax) {
+    parts.push(`online ${record.onlineMax}`);
+  }
+  if (record.lanMax) {
+    parts.push(`LAN ${record.lanMax}`);
+  }
+  if (record.localMax) {
+    parts.push(`local ${record.localMax}`);
+  }
+  if ((record.modes ?? []).length > 0) {
+    parts.push((record.modes ?? []).join(", "));
+  }
+  if (record.freeToPlay) {
+    parts.push("free-to-play");
+  }
+  const tags = [...(record.tags ?? []), ...(record.genres ?? [])];
+  if (tags.length > 0) {
+    parts.push(tags.join(", "));
+  }
+  if (record.releaseStage) {
+    parts.push(record.releaseStage.replace("_", " "));
+  }
+  return parts.length > 0 ? ` ${parts.join(" · ")}` : " no source fields";
+}
 
 function DevUserButtons({
   users,
@@ -1311,14 +1342,7 @@ export function App() {
                       {(selectedGame.sources ?? []).map((source) => (
                         <li key={source.source} data-testid={`game-source-${source.source}`}>
                           <strong>{source.source}</strong>
-                          <span>
-                            {source.record.onlineCoopMax
-                              ? ` co-op ${source.record.onlineCoopMax}`
-                              : source.record.onlineMax
-                                ? ` online ${source.record.onlineMax}`
-                                : " no cap"}
-                            {source.record.releaseStage ? ` · ${source.record.releaseStage}` : ""}
-                          </span>
+                          <span>{formatSourceRecord(source.record)}</span>
                         </li>
                       ))}
                     </ul>

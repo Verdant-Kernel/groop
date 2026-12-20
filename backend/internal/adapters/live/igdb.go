@@ -125,6 +125,11 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 	if err := p.postApicalypse(ctx, token, "/external_games", extQuery, &externals); err != nil {
 		return nil, err
 	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(250 * time.Millisecond):
+	}
 
 	igdbToLocal := map[int64][]int64{}
 	igdbIDs := make([]string, 0, len(externals))

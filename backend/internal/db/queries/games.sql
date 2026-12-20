@@ -67,12 +67,6 @@ LIMIT ?;
 INSERT INTO game_stage_transitions (game_id, from_stage, to_stage, changed_at)
 VALUES (?, ?, ?, ?);
 
--- name: ListStageTransitionsByGame :many
-SELECT id, game_id, from_stage, to_stage, changed_at
-FROM game_stage_transitions
-WHERE game_id = ?
-ORDER BY changed_at, id;
-
 -- name: ListSteamAccountsDueForRefresh :many
 SELECT user_id, provider, external_id, display_name, last_synced_at, last_sync_status, privacy_warning
 FROM platform_accounts

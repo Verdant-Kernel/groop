@@ -92,7 +92,7 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 		if !strings.Contains(r.URL.Query().Get("where"), "Steam_AppID") {
 			t.Errorf("query=%s", r.URL.RawQuery)
 		}
-		_, _ = w.Write([]byte(`[{"Page":"Deep Rock Galactic","Steam AppID":[548430],"Online":"true","Online players":4,"Cover URL":"https://images.pcgamingwiki.com/drg.png","Genres":["FPS"],"Released":["2020-05-13"]}]`))
+		_, _ = w.Write([]byte(`[{"Page":"Deep Rock Galactic","Steam AppID":[548430],"Modes":["Singleplayer"," Multiplayer"],"Online":"true","Online players":4,"Cover URL":"https://images.pcgamingwiki.com/drg.png","Genres":["FPS"],"Released":["2020-05-13"]}]`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -109,6 +109,25 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 	}
 	if rec.ReleaseStage != "" {
 		t.Fatalf("pcgamingwiki should not invent a release stage, got %q", rec.ReleaseStage)
+	}
+}
+
+func TestPCGamingWikiFlagsSinglePlayerFromModes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"Page":"Subnautica","Steam AppID":[264710],"Modes":["Singleplayer"],"Online":null,"Cover URL":"https://images.pcgamingwiki.com/subnautica.jpg"}]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	p := live.NewPCGamingWiki()
+	p.ExportURL = srv.URL
+	p.HTTP = srv.Client()
+	got, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 8, SteamAppID: 264710, Name: "Subnautica"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := got[8]
+	if rec.SinglePlayerOnly == nil || !*rec.SinglePlayerOnly {
+		t.Fatalf("record=%+v", rec)
 	}
 }
 

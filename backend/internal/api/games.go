@@ -132,6 +132,22 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 	if err != nil {
 		return nil, huma.Error500InternalServerError("game lookup failed")
 	}
+	pending := make([]gendb.Game, 0, enrichBatchSize)
+	for _, row := range rows {
+		if row.EnrichmentStatus == "pending" {
+			pending = append(pending, row)
+			if len(pending) == enrichBatchSize {
+				break
+			}
+		}
+	}
+	if len(pending) > 0 {
+		_ = s.enrichGames(ctx, pending, false)
+		rows, err = s.q.ListGroupOwnedGames(ctx, in.ID)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("game lookup failed")
+		}
+	}
 	owners, err := s.groupOwners(ctx, in.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("game lookup failed")
@@ -351,6 +367,10 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 		if resolved.ReleaseDate != "" {
 			releaseDate = sql.NullString{String: resolved.ReleaseDate, Valid: true}
 		}
+		status := "ok"
+		if sourceFailed(s.pcgw, pcgwErr) || sourceFailed(s.igdb, igdbErr) || sourceFailed(s.steamStore, steamErr) {
+			status = "error"
+		}
 		if err := s.q.SaveGameEnrichment(ctx, gendb.SaveGameEnrichmentParams{
 			IgdbID:             igdbID,
 			CoverUrl:           cover,
@@ -358,7 +378,7 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 			ReleaseDate:        releaseDate,
 			StageChangedAt:     stageChanged,
 			IsSinglePlayerOnly: single,
-			EnrichmentStatus:   "ok",
+			EnrichmentStatus:   status,
 			EnrichedAt:         sql.NullString{String: nowStr, Valid: true},
 			SourcePcgamingwiki: sql.NullString{String: metadata.EncodeRecord(pcgwRec), Valid: true},
 			SourceIgdb:         sql.NullString{String: metadata.EncodeRecord(igdbRec), Valid: true},
@@ -387,6 +407,10 @@ func allEnabledSourcesFailed(pcgw ports.MetadataSource, pcgwErr error, igdb port
 		}
 	}
 	return enabled > 0 && failed == enabled
+}
+
+func sourceFailed(src ports.MetadataSource, err error) bool {
+	return src != nil && err != nil
 }
 
 func fetchSource(ctx context.Context, src ports.MetadataSource, games []ports.GameRef) (map[int64]ports.SourceRecord, error) {

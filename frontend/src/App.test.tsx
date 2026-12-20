@@ -598,7 +598,16 @@ function stubFetch(options?: {
         manualOwnedByMe: manual,
         attribution: { cap: "PCGamingWiki" },
         sources: [
-          { source: "PCGamingWiki", record: { onlineCoopMax: 4, releaseStage: "released" } },
+          {
+            source: "PCGamingWiki",
+            record: {
+              onlineCoopMax: 4,
+              modes: ["coop"],
+              tags: ["TPS"],
+              releaseStage: "released",
+              freeToPlay: false,
+            },
+          },
           { source: "IGDB", record: { onlineCoopMax: 0, releaseStage: "released" } },
           { source: "Steam Store", record: { releaseStage: "released" } },
         ],
@@ -1214,6 +1223,8 @@ test("Games view hides single-player Games, reveals them on toggle, and opens pr
     expect(screen.getByTestId("game-detail")).toBeDefined();
   });
   expect(screen.getByTestId("game-source-PCGamingWiki").textContent).toContain("PCGamingWiki");
+  expect(screen.getByTestId("game-source-PCGamingWiki").textContent).toContain("co-op 4");
+  expect(screen.getByTestId("game-source-PCGamingWiki").textContent).toContain("coop");
   expect(screen.getByTestId("game-detail-ownership")).toBeDefined();
   fireEvent.click(screen.getByTestId("refresh-metadata"));
   await waitFor(() => {

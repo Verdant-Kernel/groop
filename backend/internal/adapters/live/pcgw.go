@@ -34,6 +34,7 @@ func NewPCGamingWiki() *PCGamingWikiProvider {
 type pcgwRow struct {
 	Page          string          `json:"Page"`
 	SteamAppID    json.RawMessage `json:"Steam AppID"`
+	Modes         json.RawMessage `json:"Modes"`
 	Online        string          `json:"Online"`
 	OnlinePlayers json.RawMessage `json:"Online players"`
 	LANPlayers    json.RawMessage `json:"LAN players"`
@@ -60,14 +61,55 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 	if len(clauses) == 0 {
 		return out, nil
 	}
+	where := strings.Join(clauses, " OR ")
 
-	q := url.Values{}
-	q.Set("tables", "Game,Multiplayer")
-	q.Set("fields", "Game._pageName=Page,Game.Steam_AppID,Multiplayer.Online,Multiplayer.Online_players,Multiplayer.LAN_players,Multiplayer.Local_players,Game.Cover_URL,Game.Genres,Game.Released")
-	q.Set("join_on", "Game._pageID=Multiplayer._pageID")
-	q.Set("where", strings.Join(clauses, " OR "))
-	q.Set("limit", "50")
-	q.Set("format", "json")
+	gameRows, err := p.cargo(ctx, url.Values{
+		"tables": {"Game"},
+		"fields": {"Game._pageName=Page,Game.Steam_AppID,Game.Modes,Game.Cover_URL,Game.Genres,Game.Released"},
+		"where":  {where},
+		"limit":  {"50"},
+		"format": {"json"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	mpRows, err := p.cargo(ctx, url.Values{
+		"tables":  {"Game,Multiplayer"},
+		"fields":  {"Game._pageName=Page,Game.Steam_AppID,Game.Modes,Multiplayer.Online,Multiplayer.Online_players,Multiplayer.LAN_players,Multiplayer.Local_players,Game.Cover_URL,Game.Genres,Game.Released"},
+		"join_on": {"Game._pageID=Multiplayer._pageID"},
+		"where":   {where},
+		"limit":   {"50"},
+		"format":  {"json"},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	byPage := map[string]ports.SourceRecord{}
+	pageApps := map[string][]int64{}
+	for _, row := range gameRows {
+		byPage[row.Page] = pcgwRecord(row)
+		pageApps[row.Page] = parseAppIDs(row.SteamAppID)
+	}
+	for _, row := range mpRows {
+		rec := byPage[row.Page]
+		applyPCGWMultiplayer(&rec, row)
+		byPage[row.Page] = rec
+		if len(pageApps[row.Page]) == 0 {
+			pageApps[row.Page] = parseAppIDs(row.SteamAppID)
+		}
+	}
+	for page, rec := range byPage {
+		for _, appID := range pageApps[page] {
+			for _, localID := range byApp[appID] {
+				out[localID] = rec
+			}
+		}
+	}
+	return out, nil
+}
+
+func (p *PCGamingWikiProvider) cargo(ctx context.Context, q url.Values) ([]pcgwRow, error) {
 	endpoint := p.ExportURL + "?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -85,15 +127,7 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 	if err := json.Unmarshal(payload, &rows); err != nil {
 		return nil, fmt.Errorf("decode pcgamingwiki cargo: %w", err)
 	}
-	for _, row := range rows {
-		rec := pcgwRecord(row)
-		for _, appID := range parseAppIDs(row.SteamAppID) {
-			for _, localID := range byApp[appID] {
-				out[localID] = rec
-			}
-		}
-	}
-	return out, nil
+	return rows, nil
 }
 
 func pcgwRecord(row pcgwRow) ports.SourceRecord {
@@ -101,11 +135,16 @@ func pcgwRecord(row pcgwRow) ports.SourceRecord {
 		CoverURL:    strings.TrimSpace(row.CoverURL),
 		Genres:      parseStringList(row.Genres),
 		ReleaseDate: firstDate(row.Released),
+		Modes:       pcgwModes(row.Modes),
 	}
 	if rec.CoverURL != "" && strings.HasPrefix(rec.CoverURL, "//") {
 		rec.CoverURL = "https:" + rec.CoverURL
 	}
-	online := strings.EqualFold(row.Online, "true")
+	applyPCGWMultiplayer(&rec, row)
+	return rec
+}
+
+func applyPCGWMultiplayer(rec *ports.SourceRecord, row pcgwRow) {
 	if n := parsePlayerCount(row.OnlinePlayers); n != nil {
 		rec.OnlineMax = n
 	}
@@ -115,14 +154,60 @@ func pcgwRecord(row pcgwRow) ports.SourceRecord {
 	if n := parsePlayerCount(row.LocalPlayers); n != nil {
 		rec.LocalMax = n
 	}
-	if online {
-		rec.Modes = []string{"multiplayer"}
-	} else if strings.EqualFold(row.Online, "false") {
+	if modes := pcgwModes(row.Modes); len(modes) > 0 {
+		rec.Modes = modes
+	}
+	if strings.EqualFold(row.Online, "true") && !containsMode(rec.Modes, "multiplayer") {
+		rec.Modes = append(rec.Modes, "multiplayer")
+	}
+	if confirmedPCGWSinglePlayer(*rec, row.Online) {
 		v := true
 		rec.SinglePlayerOnly = &v
-		rec.Modes = []string{"singleplayer"}
+		if !containsMode(rec.Modes, "singleplayer") {
+			rec.Modes = append(rec.Modes, "singleplayer")
+		}
 	}
-	return rec
+}
+
+func pcgwModes(raw json.RawMessage) []string {
+	var out []string
+	for _, mode := range parseStringList(raw) {
+		switch strings.ToLower(strings.TrimSpace(mode)) {
+		case "singleplayer", "single-player", "single player":
+			out = appendUniqueMode(out, "singleplayer")
+		case "multiplayer", "multi-player", "multi player":
+			out = appendUniqueMode(out, "multiplayer")
+		case "co-op", "coop":
+			out = appendUniqueMode(out, "coop")
+		}
+	}
+	return out
+}
+
+func confirmedPCGWSinglePlayer(rec ports.SourceRecord, online string) bool {
+	if containsMode(rec.Modes, "multiplayer") || containsMode(rec.Modes, "coop") {
+		return false
+	}
+	if len(rec.Modes) == 1 && rec.Modes[0] == "singleplayer" {
+		return true
+	}
+	return strings.EqualFold(online, "false")
+}
+
+func containsMode(modes []string, want string) bool {
+	for _, mode := range modes {
+		if mode == want {
+			return true
+		}
+	}
+	return false
+}
+
+func appendUniqueMode(modes []string, value string) []string {
+	if containsMode(modes, value) {
+		return modes
+	}
+	return append(modes, value)
 }
 
 func parseAppIDs(raw json.RawMessage) []int64 {

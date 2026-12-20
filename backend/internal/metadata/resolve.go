@@ -211,17 +211,34 @@ func displayCap(res Resolved) (*int, string, string) {
 		src  string
 		kind string
 	}
+	var best cand
 	for _, c := range []cand{
 		{res.OnlineCoopMax, res.OnlineCoopSource, "co-op"},
 		{res.OnlineMax, res.OnlineMaxSource, "multiplayer"},
 		{res.LanMax, res.LanMaxSource, "LAN"},
 		{res.LocalMax, res.LocalMaxSource, "local"},
 	} {
-		if c.v != nil {
-			return c.v, c.src, c.kind
+		if c.v == nil {
+			continue
+		}
+		if best.v == nil || sourceRank(c.src) > sourceRank(best.src) {
+			best = c
 		}
 	}
-	return nil, "", ""
+	return best.v, best.src, best.kind
+}
+
+func sourceRank(src string) int {
+	switch src {
+	case SourcePCGamingWiki:
+		return 3
+	case SourceIGDB:
+		return 2
+	case SourceSteamStore:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // Int is a helper for fixture and adapter literals.
