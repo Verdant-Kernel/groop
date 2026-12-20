@@ -183,28 +183,27 @@ assert_plan_redacted() {
   done
 }
 
+route_latest() {
+  # A named-revision pin keeps later deploys on the old revision.
+  gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --to-latest
+}
+
 deploy_digest() {
-  local digest image revision
+  local digest image
   digest="$(normalize_digest "$1")"
   image="$(image_repo)@${digest}"
+  # Clear any named-revision pin first so the new revision can become ready.
+  route_latest
   # Update only the image. Cloud Run keeps the previous ready revision serving
   # when the new revision fails its startup health check.
   gcloud run services update "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
     --image="$image"
-  revision="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
-    --project="$GCP_PROJECT_ID" \
-    --region="$GCP_REGION" \
-    --format='value(status.latestReadyRevisionName)')"
-  if [ -z "$revision" ]; then
-    echo "Cloud Run has no ready revision after deploy." >&2
-    exit 1
-  fi
-  gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
-    --project="$GCP_PROJECT_ID" \
-    --region="$GCP_REGION" \
-    --to-revisions="${revision}=100"
+  route_latest
   verify_serving_digest "$digest"
 }
 
