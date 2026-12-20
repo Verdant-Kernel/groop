@@ -39,6 +39,7 @@ EOF
 cat > "$WORKDIR/bin/gcloud" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+printf '%s\n' "$*" >> "${GCLOUD_LOG:?}"
 if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
   echo "test-token"
   exit 0
@@ -51,6 +52,12 @@ JSON
 fi
 if [[ "${1:-}" == "run" && "${2:-}" == "revisions" && "${3:-}" == "describe" ]]; then
   printf 'europe-north1-docker.pkg.dev/vk-groop/groop/groop@%s\n' "${SERVING_DIGEST:?}"
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update" ]]; then
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update-traffic" ]]; then
   exit 0
 fi
 echo "unexpected gcloud invocation: $*" >&2
@@ -73,7 +80,15 @@ chmod +x "$WORKDIR/bin/gcloud" "$WORKDIR/bin/curl"
 
 run_verify() {
   SERVING_DIGEST="$1" MANIFEST_DIR="$WORKDIR/manifests" PATH="$WORKDIR/bin:$PATH" \
+    GCLOUD_LOG="$WORKDIR/gcloud.log" \
     bash "$SCRIPT" verify-serving-digest "$2"
+}
+
+run_deploy() {
+  : > "$WORKDIR/gcloud.log"
+  SERVING_DIGEST="$1" MANIFEST_DIR="$WORKDIR/manifests" PATH="$WORKDIR/bin:$PATH" \
+    GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    bash "$SCRIPT" deploy-digest "$2"
 }
 
 expect_ok() {
@@ -101,3 +116,15 @@ expect_ok "index accepts linux/amd64 child" run_verify "$CHILD" "$INDEX"
 expect_fail "index rejects unrelated digest" run_verify "$OTHER" "$INDEX"
 expect_fail "index rejects attestation digest" run_verify "$ATTEST" "$INDEX"
 expect_fail "single manifest rejects mismatch" run_verify "$OTHER" "$PLAIN"
+expect_ok "deploy routes traffic to latest" run_deploy "$CHILD" "$INDEX"
+if ! grep -q -- '--to-latest' "$WORKDIR/gcloud.log"; then
+  echo "FAIL deploy did not send traffic to latest" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+if grep -q -- '--to-revisions=' "$WORKDIR/gcloud.log"; then
+  echo "FAIL deploy pinned traffic to a named revision" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+echo "ok deploy leaves traffic on latest"
