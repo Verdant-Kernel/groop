@@ -686,6 +686,33 @@ test("Profile Settings shows linked login providers and offers Link actions only
   expect(linkDiscord.textContent).toContain("Link Discord");
 });
 
+test("Profile Settings offers Link Google when Discord is the only linked provider", async () => {
+  stubFetch({
+    signedIn: {
+      id: 1,
+      email: "ada@work.example",
+      displayName: "Ada",
+      providers: ["discord"],
+    },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-settings")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("profile-settings")).toBeDefined();
+  });
+  expect(screen.getByTestId("linked-provider-discord")).toBeDefined();
+  expect(screen.queryByTestId("link-provider-discord")).toBeNull();
+
+  const linkGoogle = screen.getByTestId("link-provider-google");
+  expect(linkGoogle.getAttribute("href")).toBe("/api/auth/google/link");
+  expect(linkGoogle.textContent).toContain("Link Google");
+});
+
 test("returning from successful provider link opens Profile Settings and shows newly linked provider", async () => {
   window.history.replaceState({}, "", "/?view=settings&linked=discord");
   stubFetch({
