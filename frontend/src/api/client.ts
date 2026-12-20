@@ -1,4 +1,9 @@
 import { client } from "./gen/client.gen";
+import { updateGroupGameStatus, updateStandingInterest } from "./gen/sdk.gen";
+import type {
+  UpdateGroupGameStatusInputBodyWritable,
+  UpdateStandingInterestInputBodyWritable,
+} from "./gen/types.gen";
 
 const baseUrl =
   typeof window !== "undefined" && window.location?.origin
@@ -11,3 +16,41 @@ client.setConfig({
 });
 
 export { client };
+
+export type GroupStatusValue = "watching" | "backlog" | "playing" | "played" | "dismissed";
+export type StandingInterestValue = "keen" | "okay" | "pass";
+
+export function errorDetail(error: unknown, fallback: string): string {
+  if (
+    error &&
+    typeof error === "object" &&
+    "detail" in error &&
+    typeof error.detail === "string" &&
+    error.detail.length > 0
+  ) {
+    return error.detail;
+  }
+  return fallback;
+}
+
+export function setOrClearGroupGameStatus(
+  groupId: number,
+  gameId: number,
+  status: GroupStatusValue | null,
+) {
+  return updateGroupGameStatus({
+    path: { id: groupId, gameId },
+    body: { status: status as UpdateGroupGameStatusInputBodyWritable["status"] },
+  });
+}
+
+export function setOrClearStandingInterest(
+  groupId: number,
+  gameId: number,
+  interest: StandingInterestValue | null,
+) {
+  return updateStandingInterest({
+    path: { id: groupId, gameId },
+    body: { interest: interest as UpdateStandingInterestInputBodyWritable["interest"] },
+  });
+}
