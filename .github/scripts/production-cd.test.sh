@@ -117,8 +117,13 @@ expect_fail "index rejects unrelated digest" run_verify "$OTHER" "$INDEX"
 expect_fail "index rejects attestation digest" run_verify "$ATTEST" "$INDEX"
 expect_fail "single manifest rejects mismatch" run_verify "$OTHER" "$PLAIN"
 expect_ok "deploy routes traffic to latest" run_deploy "$CHILD" "$INDEX"
-if ! grep -q -- '--to-latest' "$WORKDIR/gcloud.log"; then
-  echo "FAIL deploy did not send traffic to latest" >&2
+if [ "$(grep -c -- '--to-latest' "$WORKDIR/gcloud.log")" -ne 1 ]; then
+  echo "FAIL deploy should send traffic to latest once" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+if ! grep -q -- 'services update groop' "$WORKDIR/gcloud.log"; then
+  echo "FAIL deploy did not update the Cloud Run image" >&2
   cat "$WORKDIR/gcloud.log" >&2
   exit 1
 fi
@@ -127,4 +132,4 @@ if grep -q -- '--to-revisions=' "$WORKDIR/gcloud.log"; then
   cat "$WORKDIR/gcloud.log" >&2
   exit 1
 fi
-echo "ok deploy leaves traffic on latest"
+echo "ok deploy updates the image once and leaves traffic on latest"
