@@ -5,10 +5,11 @@ import "context"
 
 // Identity is a provider-authenticated user identity.
 type Identity struct {
-	Provider    string
-	Subject     string
-	Email       string
-	DisplayName string
+	Provider      string
+	Subject       string
+	Email         string
+	EmailVerified bool
+	DisplayName   string
 }
 
 // AuthProvider hides SSO / identity-provider details from the rest of the app.

@@ -20,6 +20,10 @@ type Config struct {
 	OIDCClientSecret string
 	OIDCRedirectURL  string
 
+	DiscordClientID     string
+	DiscordClientSecret string
+	DiscordRedirectURL  string
+
 	EmailAllowlist []string
 
 	ExternalDataBaseURL string
@@ -34,9 +38,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	redirectFallback := ""
+	googleRedirectFallback := ""
+	discordRedirectFallback := ""
 	if devMode {
-		redirectFallback = "http://localhost:3000/api/auth/google/callback"
+		googleRedirectFallback = "http://localhost:3000/api/auth/google/callback"
+		discordRedirectFallback = "http://localhost:3000/api/auth/discord/callback"
 	}
 
 	cfg := Config{
@@ -47,7 +53,10 @@ func Load() (Config, error) {
 		InternalSyncToken:   env("INTERNAL_SYNC_TOKEN", "dev-internal-sync-token"),
 		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
 		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
-		OIDCRedirectURL:     env("OIDC_REDIRECT_URL", redirectFallback),
+		OIDCRedirectURL:     env("OIDC_REDIRECT_URL", googleRedirectFallback),
+		DiscordClientID:     strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID")),
+		DiscordClientSecret: strings.TrimSpace(os.Getenv("DISCORD_CLIENT_SECRET")),
+		DiscordRedirectURL:  env("DISCORD_REDIRECT_URL", discordRedirectFallback),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
 		ExternalDataBaseURL: os.Getenv("EXTERNAL_DATA_BASE_URL"),
 		ExternalDataAPIKey:  os.Getenv("EXTERNAL_DATA_API_KEY"),
@@ -60,8 +69,16 @@ func Load() (Config, error) {
 		if cfg.InternalSyncToken == "" || cfg.InternalSyncToken == "dev-internal-sync-token" {
 			return Config{}, fmt.Errorf("INTERNAL_SYNC_TOKEN must be set when DEV_MODE=false")
 		}
-		if cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "" {
-			return Config{}, fmt.Errorf("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, and OIDC_REDIRECT_URL must be set when DEV_MODE=false")
+		hasGoogle := cfg.OIDCClientID != "" || cfg.OIDCClientSecret != "" || cfg.OIDCRedirectURL != ""
+		if hasGoogle && (cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "") {
+			return Config{}, fmt.Errorf("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, and OIDC_REDIRECT_URL must all be set")
+		}
+		hasDiscord := cfg.DiscordClientID != "" || cfg.DiscordClientSecret != "" || cfg.DiscordRedirectURL != ""
+		if hasDiscord && (cfg.DiscordClientID == "" || cfg.DiscordClientSecret == "" || cfg.DiscordRedirectURL == "") {
+			return Config{}, fmt.Errorf("DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and DISCORD_REDIRECT_URL must all be set")
+		}
+		if !hasGoogle && !hasDiscord {
+			return Config{}, fmt.Errorf("at least one login provider (Google OIDC or Discord OAuth2) must be configured when DEV_MODE=false")
 		}
 	}
 	return cfg, nil

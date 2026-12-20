@@ -18,8 +18,10 @@ const (
 	CookieName = "groop_session"
 	// StateCookieName is the OAuth CSRF state cookie name.
 	StateCookieName = "groop_oauth_state"
-	cookieTTL       = 24 * time.Hour
-	stateTTL        = 10 * time.Minute
+	// LinkCookieName binds an active OAuth flow to an authenticated User linking a provider.
+	LinkCookieName = "groop_oauth_link"
+	cookieTTL      = 24 * time.Hour
+	stateTTL       = 10 * time.Minute
 )
 
 // Sign returns a cookie value binding userID and expiry to the HMAC secret.
@@ -107,6 +109,65 @@ func StateCookie(value string, secure bool) http.Cookie {
 // ClearStateCookie expires the OAuth CSRF state cookie.
 func ClearStateCookie(secure bool) http.Cookie {
 	c := StateCookie("", secure)
+	c.MaxAge = -1
+	return c
+}
+
+// SignLink signs an explicit provider-linking intent bound to userID, provider, and OAuth state.
+func SignLink(userID int64, provider, state, secret string) string {
+	return signLink(userID, provider, state, secret, time.Now())
+}
+
+func signLink(userID int64, provider, state, secret string, now time.Time) string {
+	payload := strconv.FormatInt(userID, 10) + "." + provider + "." + state + "." + strconv.FormatInt(now.Add(stateTTL).Unix(), 10)
+	return payload + "." + mac(payload, secret)
+}
+
+// VerifyLink verifies a signed link cookie and returns (userID, provider, state).
+func VerifyLink(value, secret string) (int64, string, string, error) {
+	return verifyLink(value, secret, time.Now())
+}
+
+func verifyLink(value, secret string, now time.Time) (int64, string, string, error) {
+	parts := strings.Split(value, ".")
+	if len(parts) != 5 || parts[0] == "" || parts[1] == "" || parts[2] == "" || parts[3] == "" || parts[4] == "" {
+		return 0, "", "", fmt.Errorf("malformed link token")
+	}
+	payload := strings.Join(parts[:4], ".")
+	expected := mac(payload, secret)
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(parts[4])) != 1 {
+		return 0, "", "", fmt.Errorf("invalid link token")
+	}
+	userID, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return 0, "", "", fmt.Errorf("invalid link user: %w", err)
+	}
+	exp, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		return 0, "", "", fmt.Errorf("invalid link expiry: %w", err)
+	}
+	if now.Unix() > exp {
+		return 0, "", "", fmt.Errorf("expired link token")
+	}
+	return userID, parts[1], parts[2], nil
+}
+
+// LinkCookie stores the signed OAuth provider-linking intent.
+func LinkCookie(value string, secure bool) http.Cookie {
+	return http.Cookie{
+		Name:     LinkCookieName,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   int(stateTTL.Seconds()),
+	}
+}
+
+// ClearLinkCookie expires the OAuth provider-linking intent cookie.
+func ClearLinkCookie(secure bool) http.Cookie {
+	c := LinkCookie("", secure)
 	c.MaxAge = -1
 	return c
 }

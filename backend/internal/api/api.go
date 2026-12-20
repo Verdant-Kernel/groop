@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -109,10 +111,19 @@ func (s *Server) register(api huma.API) {
 	}, s.authStart)
 
 	huma.Register(api, huma.Operation{
+		OperationID:   "authLinkStart",
+		Method:        http.MethodGet,
+		Path:          "/api/auth/{provider}/link",
+		Summary:       "Start linking an additional login provider to the current User",
+		Tags:          []string{"auth"},
+		DefaultStatus: http.StatusFound,
+	}, s.authLinkStart)
+
+	huma.Register(api, huma.Operation{
 		OperationID:   "authCallback",
 		Method:        http.MethodGet,
 		Path:          "/api/auth/{provider}/callback",
-		Summary:       "Finish login with a named provider",
+		Summary:       "Finish login or provider linking with a named provider",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusFound,
 	}, s.authCallback)
@@ -236,18 +247,52 @@ func (s *Server) authStart(_ context.Context, in *AuthStartInput) (*RedirectOutp
 		return nil, huma.Error500InternalServerError("login failed")
 	}
 	return &RedirectOutput{
-		Location:  provider.AuthorizationURL(state),
-		SetCookie: []http.Cookie{auth.StateCookie(state, s.secure)},
+		Location: provider.AuthorizationURL(state),
+		SetCookie: []http.Cookie{
+			auth.StateCookie(state, s.secure),
+			auth.ClearLinkCookie(s.secure),
+		},
 	}, nil
 }
 
-// AuthCallbackInput completes a provider login.
+// AuthLinkStartInput starts linking a provider onto the signed-in User.
+type AuthLinkStartInput struct {
+	Provider string      `path:"provider"`
+	Session  http.Cookie `cookie:"groop_session"`
+}
+
+func (s *Server) authLinkStart(ctx context.Context, in *AuthLinkStartInput) (*RedirectOutput, error) {
+	user, err := s.userFromCookie(ctx, in.Session.Value)
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := s.login[in.Provider]
+	if !ok {
+		return nil, huma.Error404NotFound("not found")
+	}
+	state, err := randomState()
+	if err != nil {
+		return nil, huma.Error500InternalServerError("link failed")
+	}
+	linkToken := auth.SignLink(user.ID, in.Provider, state, s.cfg.SessionSecret)
+	return &RedirectOutput{
+		Location: provider.AuthorizationURL(state),
+		SetCookie: []http.Cookie{
+			auth.StateCookie(state, s.secure),
+			auth.LinkCookie(linkToken, s.secure),
+		},
+	}, nil
+}
+
+// AuthCallbackInput completes a provider login or explicit link.
 type AuthCallbackInput struct {
 	Provider    string      `path:"provider"`
 	Code        string      `query:"code"`
 	State       string      `query:"state"`
 	Error       string      `query:"error"`
 	StateCookie http.Cookie `cookie:"groop_oauth_state"`
+	LinkCookie  http.Cookie `cookie:"groop_oauth_link"`
+	Session     http.Cookie `cookie:"groop_session"`
 }
 
 func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*RedirectOutput, error) {
@@ -261,6 +306,9 @@ func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*Redi
 	if in.Code == "" || !stateOK(in.State, in.StateCookie.Value) {
 		return nil, huma.Error400BadRequest("invalid oauth state")
 	}
+	if in.LinkCookie.Value != "" {
+		return s.completeLinkCallback(ctx, provider, in)
+	}
 	ident, err := provider.Exchange(ctx, in.Code)
 	if err != nil {
 		return nil, huma.Error502BadGateway("login failed")
@@ -268,8 +316,14 @@ func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*Redi
 	ident.Provider = in.Provider
 	user, err := s.ensureIdentity(ctx, ident)
 	if err != nil {
+		if errors.Is(err, errUnverifiedEmail) {
+			return nil, huma.Error403Forbidden("verified email required")
+		}
 		if errors.Is(err, errForbidden) {
 			return nil, huma.Error403Forbidden("email not allowed")
+		}
+		if errors.Is(err, errIdentityConflict) {
+			return nil, huma.Error409Conflict("identity conflict")
 		}
 		return nil, huma.Error500InternalServerError("login failed")
 	}
@@ -278,7 +332,51 @@ func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*Redi
 		SetCookie: []http.Cookie{
 			auth.SessionCookie(auth.Sign(user.ID, s.cfg.SessionSecret), s.secure),
 			auth.ClearStateCookie(s.secure),
+			auth.ClearLinkCookie(s.secure),
 		},
+	}, nil
+}
+
+func (s *Server) completeLinkCallback(ctx context.Context, provider ports.AuthProvider, in *AuthCallbackInput) (*RedirectOutput, error) {
+	linkUserID, linkProvider, linkState, err := auth.VerifyLink(in.LinkCookie.Value, s.cfg.SessionSecret)
+	if err != nil || linkProvider != in.Provider || !stateOK(in.State, linkState) {
+		return nil, huma.Error400BadRequest("invalid oauth link state")
+	}
+	currentUser, err := s.userFromCookie(ctx, in.Session.Value)
+	if err != nil {
+		return nil, err
+	}
+	if currentUser.ID != linkUserID {
+		return nil, huma.Error400BadRequest("session mismatch during provider link")
+	}
+	ident, err := provider.Exchange(ctx, in.Code)
+	if err != nil {
+		return nil, huma.Error502BadGateway("provider link failed")
+	}
+	ident.Provider = in.Provider
+
+	clearCookies := []http.Cookie{
+		auth.ClearStateCookie(s.secure),
+		auth.ClearLinkCookie(s.secure),
+	}
+	if err := s.linkIdentity(ctx, currentUser.ID, ident); err != nil {
+		if errors.Is(err, errIdentityConflict) {
+			return &RedirectOutput{
+				Location:  "/?view=settings&link_error=conflict&provider=" + url.QueryEscape(in.Provider),
+				SetCookie: clearCookies,
+			}, nil
+		}
+		if errors.Is(err, errProviderAlreadyLinked) {
+			return &RedirectOutput{
+				Location:  "/?view=settings&link_error=already_linked&provider=" + url.QueryEscape(in.Provider),
+				SetCookie: clearCookies,
+			}, nil
+		}
+		return nil, huma.Error500InternalServerError("provider link failed")
+	}
+	return &RedirectOutput{
+		Location:  "/?view=settings&linked=" + url.QueryEscape(in.Provider),
+		SetCookie: clearCookies,
 	}, nil
 }
 
@@ -441,15 +539,17 @@ func userBodyFrom(ctx context.Context, q *gendb.Queries, row gendb.User) (UserBo
 	return UserBody{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName, Providers: providers}, nil
 }
 
-var errForbidden = errors.New("email not allowed")
+var (
+	errForbidden             = errors.New("email not allowed")
+	errUnverifiedEmail       = errors.New("verified email required")
+	errIdentityConflict      = errors.New("identity already linked to another user")
+	errProviderAlreadyLinked = errors.New("provider already linked to user")
+)
 
 func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (UserBody, error) {
 	ident.Email = strings.ToLower(strings.TrimSpace(ident.Email))
-	if ident.Email == "" || ident.Subject == "" || ident.Provider == "" {
+	if ident.Subject == "" || ident.Provider == "" {
 		return UserBody{}, fmt.Errorf("incomplete identity")
-	}
-	if !s.cfg.EmailAllowed(ident.Email) {
-		return UserBody{}, errForbidden
 	}
 	if s.db == nil {
 		return UserBody{}, fmt.Errorf("database unavailable")
@@ -487,17 +587,36 @@ func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (User
 		return UserBody{}, err
 	}
 
+	if !ident.EmailVerified || ident.Email == "" {
+		return UserBody{}, errUnverifiedEmail
+	}
+	if !s.cfg.EmailAllowed(ident.Email) {
+		return UserBody{}, errForbidden
+	}
+
 	user, err := q.GetUserByEmail(ctx, ident.Email)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return UserBody{}, err
 		}
+		displayName := strings.TrimSpace(ident.DisplayName)
+		if displayName == "" {
+			displayName = ident.Email
+		}
 		user, err = q.CreateUser(ctx, gendb.CreateUserParams{
 			Email:       ident.Email,
-			DisplayName: ident.DisplayName,
+			DisplayName: displayName,
 		})
 		if err != nil {
 			return UserBody{}, err
+		}
+	} else {
+		providers, listErr := q.ListIdentitiesByUser(ctx, user.ID)
+		if listErr != nil {
+			return UserBody{}, listErr
+		}
+		if slices.Contains(providers, ident.Provider) {
+			return UserBody{}, errIdentityConflict
 		}
 	}
 	if err := q.CreateIdentity(ctx, gendb.CreateIdentityParams{
@@ -515,6 +634,55 @@ func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (User
 		return UserBody{}, err
 	}
 	return body, nil
+}
+
+func (s *Server) linkIdentity(ctx context.Context, userID int64, ident ports.Identity) error {
+	if ident.Subject == "" || ident.Provider == "" {
+		return fmt.Errorf("incomplete identity")
+	}
+	if s.db == nil {
+		return fmt.Errorf("database unavailable")
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+
+	if _, err := q.GetUser(ctx, userID); err != nil {
+		return err
+	}
+	existing, err := q.GetIdentity(ctx, gendb.GetIdentityParams{
+		Provider: ident.Provider,
+		Subject:  ident.Subject,
+	})
+	if err == nil {
+		if existing.UserID != userID {
+			return errIdentityConflict
+		}
+		return tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	providers, err := q.ListIdentitiesByUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(providers, ident.Provider) {
+		return errProviderAlreadyLinked
+	}
+	if err := q.CreateIdentity(ctx, gendb.CreateIdentityParams{
+		UserID:   userID,
+		Provider: ident.Provider,
+		Subject:  ident.Subject,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func tokenOK(got, want string) bool {

@@ -451,8 +451,256 @@ func TestOpenAPIIncludesCoreOperations(t *testing.T) {
 	if doc.Paths["/api/auth/{provider}/start"]["get"].OperationID != "authStart" {
 		t.Fatalf("auth start missing: %#v", doc.Paths["/api/auth/{provider}/start"])
 	}
+	if doc.Paths["/api/auth/{provider}/link"]["get"].OperationID != "authLinkStart" {
+		t.Fatalf("auth link start missing: %#v", doc.Paths["/api/auth/{provider}/link"])
+	}
 	if doc.Paths["/api/auth/logout"]["post"].OperationID != "logout" {
 		t.Fatalf("logout missing")
+	}
+}
+
+func TestDiscordSignInAndVerifiedEmailAutoLinking(t *testing.T) {
+	srv := startServerProviders(t, testConfig(t, false), map[string]ports.AuthProvider{
+		"google":  stubProvider("google", "g-pat", "pat@example.com", true),
+		"discord": stubProvider("discord", "d-pat", "Pat@Example.COM", true),
+	})
+
+	googleSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || googleSession == nil {
+		t.Fatalf("google login status=%d session=%v", status, googleSession)
+	}
+	first := getMe(t, srv.URL, googleSession)
+	if len(first.Providers) != 1 || first.Providers[0] != "google" {
+		t.Fatalf("first providers=%v", first.Providers)
+	}
+
+	discordSession, status := completeProviderLogin(t, srv.URL, "discord")
+	if status != http.StatusFound || discordSession == nil {
+		t.Fatalf("discord login status=%d session=%v", status, discordSession)
+	}
+	second := getMe(t, srv.URL, discordSession)
+	if second.ID != first.ID {
+		t.Fatalf("expected auto-link onto user %d, got duplicate user %d", first.ID, second.ID)
+	}
+	if len(second.Providers) != 2 || second.Providers[0] != "discord" || second.Providers[1] != "google" {
+		t.Fatalf("auto-linked providers=%v", second.Providers)
+	}
+}
+
+func TestDiscordToGoogleVerifiedEmailAutoLinking(t *testing.T) {
+	srv := startServerProviders(t, testConfig(t, false), map[string]ports.AuthProvider{
+		"discord": stubProvider("discord", "d-sam", "sam@example.com", true),
+		"google":  stubProvider("google", "g-sam", "SAM@example.com", true),
+	})
+
+	discordSession, status := completeProviderLogin(t, srv.URL, "discord")
+	if status != http.StatusFound || discordSession == nil {
+		t.Fatalf("discord login status=%d", status)
+	}
+	first := getMe(t, srv.URL, discordSession)
+
+	googleSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || googleSession == nil {
+		t.Fatalf("google login status=%d", status)
+	}
+	second := getMe(t, srv.URL, googleSession)
+	if second.ID != first.ID {
+		t.Fatalf("expected auto-link onto user %d, got %d", first.ID, second.ID)
+	}
+}
+
+func TestUnverifiedEmailRejectedAndNeverAutoLinksExistingUser(t *testing.T) {
+	srv := startServerProviders(t, testConfig(t, false), map[string]ports.AuthProvider{
+		"google":  stubProvider("google", "g-victim", "victim@example.com", true),
+		"discord": stubProvider("discord", "d-spoof", "victim@example.com", false),
+	})
+
+	victimSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || victimSession == nil {
+		t.Fatalf("google login status=%d", status)
+	}
+
+	unverifiedSession, status := completeProviderLogin(t, srv.URL, "discord")
+	if status != http.StatusForbidden {
+		t.Fatalf("unverified discord login status=%d, want 403", status)
+	}
+	if unverifiedSession != nil {
+		t.Fatal("unverified email must not receive a session cookie")
+	}
+
+	victim := getMe(t, srv.URL, victimSession)
+	if len(victim.Providers) != 1 || victim.Providers[0] != "google" {
+		t.Fatalf("unverified email must not auto-link onto victim, providers=%v", victim.Providers)
+	}
+}
+
+func TestExplicitSecondaryProviderLinkingWithDifferingEmailAndConflict(t *testing.T) {
+	discord := &mutableStubProvider{ident: ports.Identity{
+		Provider:      "discord",
+		Subject:       "discord-alice",
+		Email:         "alice.gaming@chat.example",
+		EmailVerified: false,
+		DisplayName:   "AliceDiscord",
+	}}
+	google := &mutableStubProvider{ident: ports.Identity{
+		Provider:      "google",
+		Subject:       "google-alice",
+		Email:         "alice@work.example",
+		EmailVerified: true,
+		DisplayName:   "Alice",
+	}}
+	cfg := testConfig(t, false)
+	cfg.EmailAllowlist = []string{"alice@work.example", "bob@work.example"}
+	srv := startServerProviders(t, cfg, map[string]ports.AuthProvider{
+		"google":  google,
+		"discord": discord,
+	})
+
+	client := noRedirectClient()
+	unauthLink, err := client.Get(srv.URL + "/api/auth/discord/link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = unauthLink.Body.Close()
+	if unauthLink.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated link start status=%d, want 401", unauthLink.StatusCode)
+	}
+
+	aliceSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || aliceSession == nil {
+		t.Fatalf("alice login status=%d", status)
+	}
+	aliceBefore := getMe(t, srv.URL, aliceSession)
+
+	linkLoc, linkStatus := completeProviderLink(t, srv.URL, "discord", aliceSession)
+	if linkStatus != http.StatusFound {
+		t.Fatalf("alice link status=%d, want 302", linkStatus)
+	}
+	if linkLoc != "/?view=settings&linked=discord" {
+		t.Fatalf("alice link location=%q", linkLoc)
+	}
+	aliceAfter := getMe(t, srv.URL, aliceSession)
+	if aliceAfter.ID != aliceBefore.ID || aliceAfter.Email != "alice@work.example" {
+		t.Fatalf("alice user mutated: %+v", aliceAfter)
+	}
+	if len(aliceAfter.Providers) != 2 || aliceAfter.Providers[0] != "discord" || aliceAfter.Providers[1] != "google" {
+		t.Fatalf("alice providers=%v", aliceAfter.Providers)
+	}
+
+	// Alice can now sign in directly with that linked Discord identity, even though its email differed and was not in EMAIL_ALLOWLIST.
+	aliceViaDiscord, status := completeProviderLogin(t, srv.URL, "discord")
+	if status != http.StatusFound || aliceViaDiscord == nil {
+		t.Fatalf("alice login via linked discord status=%d", status)
+	}
+	if got := getMe(t, srv.URL, aliceViaDiscord); got.ID != aliceBefore.ID {
+		t.Fatalf("linked discord signed into user %d, want %d", got.ID, aliceBefore.ID)
+	}
+
+	// Bob signs in and tries to link the exact same Discord subject -> rejected with a clear conflict redirect.
+	google.ident = ports.Identity{
+		Provider:      "google",
+		Subject:       "google-bob",
+		Email:         "bob@work.example",
+		EmailVerified: true,
+		DisplayName:   "Bob",
+	}
+	bobSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || bobSession == nil {
+		t.Fatalf("bob login status=%d", status)
+	}
+	bobBefore := getMe(t, srv.URL, bobSession)
+	if bobBefore.ID == aliceBefore.ID {
+		t.Fatal("bob should be a distinct User")
+	}
+
+	conflictLoc, conflictStatus := completeProviderLink(t, srv.URL, "discord", bobSession)
+	if conflictStatus != http.StatusFound {
+		t.Fatalf("conflict link status=%d, want 302", conflictStatus)
+	}
+	if conflictLoc != "/?view=settings&link_error=conflict&provider=discord" {
+		t.Fatalf("conflict location=%q", conflictLoc)
+	}
+	bobAfter := getMe(t, srv.URL, bobSession)
+	if len(bobAfter.Providers) != 1 || bobAfter.Providers[0] != "google" {
+		t.Fatalf("bob providers after rejected link=%v, want [google]", bobAfter.Providers)
+	}
+
+	// Verify Discord identity still resolves to Alice, not Bob.
+	stillAliceSession, status := completeProviderLogin(t, srv.URL, "discord")
+	if status != http.StatusFound || stillAliceSession == nil {
+		t.Fatalf("discord login after conflict status=%d", status)
+	}
+	if got := getMe(t, srv.URL, stillAliceSession); got.ID != aliceBefore.ID {
+		t.Fatalf("discord identity reassigned to %d, want %d", got.ID, aliceBefore.ID)
+	}
+
+	// Alice cannot attach a second distinct Discord subject onto the same User.
+	discord.ident.Subject = "discord-alice-second"
+	dupLoc, dupStatus := completeProviderLink(t, srv.URL, "discord", aliceSession)
+	if dupStatus != http.StatusFound || dupLoc != "/?view=settings&link_error=already_linked&provider=discord" {
+		t.Fatalf("duplicate provider link status=%d loc=%q", dupStatus, dupLoc)
+	}
+	if got := getMe(t, srv.URL, aliceSession); len(got.Providers) != 2 {
+		t.Fatalf("duplicate provider should not add row, providers=%v", got.Providers)
+	}
+
+	// Cross-session link CSRF: link cookies minted for Alice must be rejected if replayed with Bob's session.
+	startReq, err := http.NewRequest(http.MethodGet, srv.URL+"/api/auth/discord/link", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startReq.AddCookie(aliceSession)
+	startResp, err := client.Do(startReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = startResp.Body.Close()
+	parsedLoc, err := url.Parse(startResp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayReq, err := http.NewRequest(http.MethodGet, srv.URL+"/api/auth/discord/callback?code=good-code&state="+url.QueryEscape(parsedLoc.Query().Get("state")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayReq.AddCookie(bobSession)
+	for _, c := range startResp.Cookies() {
+		replayReq.AddCookie(c)
+	}
+	replayResp, err := client.Do(replayReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = replayResp.Body.Close()
+	if replayResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("cross-session link replay status=%d, want 400", replayResp.StatusCode)
+	}
+}
+
+func TestDevModeMockProviderLinkingAndConflictOffline(t *testing.T) {
+	srv := startServerProviders(t, testConfig(t, true), map[string]ports.AuthProvider{
+		"google":  dev.NewOAuthProvider("google"),
+		"discord": dev.NewOAuthProvider("discord"),
+	})
+
+	adaSession := devLogin(t, srv.URL, "ada")
+	loc, status := followLocalDevLink(t, srv.URL, "discord", adaSession)
+	if status != http.StatusFound || loc != "/?view=settings&linked=discord" {
+		t.Fatalf("ada dev link status=%d loc=%q", status, loc)
+	}
+	meAda := getMe(t, srv.URL, adaSession)
+	if len(meAda.Providers) != 2 || meAda.Providers[0] != "dev" || meAda.Providers[1] != "discord" {
+		t.Fatalf("ada providers=%v", meAda.Providers)
+	}
+
+	blakeSession := devLogin(t, srv.URL, "blake")
+	conflictLoc, conflictStatus := followLocalDevLink(t, srv.URL, "discord", blakeSession)
+	if conflictStatus != http.StatusFound || conflictLoc != "/?view=settings&link_error=conflict&provider=discord" {
+		t.Fatalf("blake dev conflict status=%d loc=%q", conflictStatus, conflictLoc)
+	}
+	meBlake := getMe(t, srv.URL, blakeSession)
+	if len(meBlake.Providers) != 1 || meBlake.Providers[0] != "dev" {
+		t.Fatalf("blake providers=%v", meBlake.Providers)
 	}
 }
 
@@ -554,12 +802,22 @@ func startServer(t *testing.T, cfg config.Config, google ports.AuthProvider) *ht
 
 func startServerWithData(t *testing.T, cfg config.Config, google ports.AuthProvider, data ports.ExternalDataProvider) *httptest.Server {
 	t.Helper()
+	return startServerWithProvidersAndData(t, cfg, map[string]ports.AuthProvider{"google": google}, data)
+}
+
+func startServerProviders(t *testing.T, cfg config.Config, login map[string]ports.AuthProvider) *httptest.Server {
+	t.Helper()
+	return startServerWithProvidersAndData(t, cfg, login, dev.DataProvider{})
+}
+
+func startServerWithProvidersAndData(t *testing.T, cfg config.Config, login map[string]ports.AuthProvider, data ports.ExternalDataProvider) *httptest.Server {
+	t.Helper()
 	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": google}, data)
+	handler, _ := api.New(cfg, sqlDB, login, data)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	return srv
@@ -599,10 +857,11 @@ type stubAuth struct {
 
 func stubGoogle(email string) stubAuth {
 	return stubAuth{ident: ports.Identity{
-		Provider:    "google",
-		Subject:     "google-" + strings.ToLower(email),
-		Email:       email,
-		DisplayName: "Google User",
+		Provider:      "google",
+		Subject:       "google-" + strings.ToLower(email),
+		Email:         email,
+		EmailVerified: true,
+		DisplayName:   "Google User",
 	}}
 }
 
@@ -615,6 +874,135 @@ func (s stubAuth) Exchange(_ context.Context, code string) (ports.Identity, erro
 		return ports.Identity{}, errBadCode
 	}
 	return s.ident, nil
+}
+
+func stubProvider(provider, subject, email string, verified bool) stubAuth {
+	return stubAuth{ident: ports.Identity{
+		Provider:      provider,
+		Subject:       subject,
+		Email:         email,
+		EmailVerified: verified,
+		DisplayName:   provider + " user",
+	}}
+}
+
+type mutableStubProvider struct {
+	ident ports.Identity
+}
+
+func (m *mutableStubProvider) AuthorizationURL(state string) string {
+	return "https://auth.test/" + m.ident.Provider + "?state=" + url.QueryEscape(state)
+}
+
+func (m *mutableStubProvider) Exchange(_ context.Context, code string) (ports.Identity, error) {
+	if code != "good-code" {
+		return ports.Identity{}, errBadCode
+	}
+	return m.ident, nil
+}
+
+func completeProviderLogin(t *testing.T, base, provider string) (*http.Cookie, int) {
+	t.Helper()
+	client := noRedirectClient()
+	start, err := client.Get(base + "/api/auth/" + provider + "/start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = start.Body.Close() }()
+	if start.StatusCode != http.StatusFound {
+		return nil, start.StatusCode
+	}
+	stateCookie := cookieNamed(start.Cookies(), "groop_oauth_state")
+	loc, err := url.Parse(start.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/callback?code=good-code&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateCookie != nil {
+		req.AddCookie(stateCookie)
+	}
+	callback, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = callback.Body.Close() }()
+	return cookieNamed(callback.Cookies(), "groop_session"), callback.StatusCode
+}
+
+func completeProviderLink(t *testing.T, base, provider string, session *http.Cookie) (string, int) {
+	t.Helper()
+	client := noRedirectClient()
+	startReq, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/link", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startReq.AddCookie(session)
+	start, err := client.Do(startReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = start.Body.Close() }()
+	if start.StatusCode != http.StatusFound {
+		return "", start.StatusCode
+	}
+	stateCookie := cookieNamed(start.Cookies(), "groop_oauth_state")
+	linkCookie := cookieNamed(start.Cookies(), "groop_oauth_link")
+	loc, err := url.Parse(start.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cbReq, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/callback?code=good-code&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cbReq.AddCookie(session)
+	if stateCookie != nil {
+		cbReq.AddCookie(stateCookie)
+	}
+	if linkCookie != nil {
+		cbReq.AddCookie(linkCookie)
+	}
+	callback, err := client.Do(cbReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = callback.Body.Close() }()
+	return callback.Header.Get("Location"), callback.StatusCode
+}
+
+func followLocalDevLink(t *testing.T, base, provider string, session *http.Cookie) (string, int) {
+	t.Helper()
+	client := noRedirectClient()
+	startReq, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/link", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startReq.AddCookie(session)
+	start, err := client.Do(startReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = start.Body.Close() }()
+	if start.StatusCode != http.StatusFound {
+		return "", start.StatusCode
+	}
+	cbReq, err := http.NewRequest(http.MethodGet, base+start.Header.Get("Location"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cbReq.AddCookie(session)
+	for _, c := range start.Cookies() {
+		cbReq.AddCookie(c)
+	}
+	callback, err := client.Do(cbReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = callback.Body.Close() }()
+	return callback.Header.Get("Location"), callback.StatusCode
 }
 
 type constError string

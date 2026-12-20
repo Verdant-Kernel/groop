@@ -60,3 +60,29 @@ func TestEmptyAllowlistAllowsAnyEmail(t *testing.T) {
 		t.Fatal("empty allowlist should stay open")
 	}
 }
+
+func TestLoadProductionSupportsDiscordAndRejectsPartialDiscordConfig(t *testing.T) {
+	t.Setenv("DEV_MODE", "false")
+	t.Setenv("SESSION_SECRET", "prod-session-secret")
+	t.Setenv("INTERNAL_SYNC_TOKEN", "prod-sync-token")
+	t.Setenv("OIDC_CLIENT_ID", "")
+	t.Setenv("OIDC_CLIENT_SECRET", "")
+	t.Setenv("OIDC_REDIRECT_URL", "")
+	t.Setenv("DISCORD_CLIENT_ID", "discord-client")
+	t.Setenv("DISCORD_CLIENT_SECRET", "")
+	t.Setenv("DISCORD_REDIRECT_URL", "")
+
+	if _, err := config.Load(); err == nil {
+		t.Fatal("expected error on partial Discord OAuth2 config")
+	}
+
+	t.Setenv("DISCORD_CLIENT_SECRET", "discord-secret")
+	t.Setenv("DISCORD_REDIRECT_URL", "https://groop.example/api/auth/discord/callback")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load with Discord only: %v", err)
+	}
+	if cfg.DiscordClientID != "discord-client" || cfg.DiscordRedirectURL != "https://groop.example/api/auth/discord/callback" {
+		t.Fatalf("unexpected discord config: %+v", cfg)
+	}
+}
