@@ -77,7 +77,7 @@ Starting CSS custom properties (adaptable as components evolve):
 
 ## 3. Application Shell
 
-Two-column desktop layout (`~236px` sticky left sidebar + fluid main stage, `max-width: ~1040–1160px` centered inner container), collapsing cleanly to a top navigation/drawer on narrow viewports:
+Two-column desktop layout (`280px` sticky left sidebar + fluid main stage, `max-width: 1040px` centered inner container), collapsing cleanly to a top navigation/drawer on narrow viewports at `820px`. Primary nav items stay labeled and show a leading Lucide icon (`16px`, stroke `1.75`, `aria-hidden="true"`). Labels stay on one line, including **Upcoming & Early Access**. The active nav item keeps the dark sidebar surface, a violet label, and a violet left rail.
 
 1. **Group Switcher (Sidebar Top)**: Displays active **Group** emblem, name, member/game summary, and dropdown to switch **Groups** or create a new **Group**.
 2. **Primary Navigation (6 Views)**:
@@ -143,11 +143,12 @@ Reuse the same sidebar shell, filter bar chips, semantic badges, and single-colu
 - **Upcoming & Early Access**: Single-column list grouped or sorted by **Release Stage** (`Early Access`, `Upcoming`) and release date, highlighting recent stage transitions (e.g. `Upcoming → Early Access`, `Early Access → Released`).
 - **Discover**: Live IGDB search bar + structured filters (player count, mode, genres/themes, **Release Stage**) rendering single-column rows with "In group" / "Owned by N" indicators and a one-click **Track** action (`Watching` or `Backlog`).
 - **Needs Info**: Focused single-column queue of the active **Group**'s non-single-player, non-`Dismissed` games missing player counts, with inline quick-edit inputs (online max, co-op max, F2P/Friend's Pass, or mark single-player) that save global **Metadata Corrections**.
-- **Settings**: Tabbed or sectioned clean dark cards for **Group Settings** (name, **Members** & `Owner` roles, **Invite Link** rotation + member-invite toggle, **Play Log** history) and **Profile Settings** (linked Google/Discord login providers, Steam **Platform Account** connect/unlink/Sync now + private-library warning banner, manual **Ownership** overview).
+- **Settings**: **Group Settings**, the empty Group Settings card, and **Profile Settings** share the same `1040px` card width as **Games**. On desktop, Group Settings is two columns: identity, rename, **Invite Link**, and the members-can-invite toggle on the left; **Member** cards, Delete Group, and Leave Group on the right. Columns stack on narrow screens. **Copy Invite Link** stays labeled; a successful copy briefly shows a Check icon and **Copied**, then returns. Failure keeps the copy-status message.
+- **Labeled Lucide icons**: Required leading icons on every primary nav item, Rename, Copy Invite Link, Rotate Invite Link, Promote to Owner, Delete Group, and Sync now (refresh icon, spinning while busy). Leave Group, Remove, and Unlink Steam keep their labels; a leading icon is optional and unused in this pass. Games search and Profile “Filter known Games…” keep their placeholders and gain a decorative leading search icon. Everything else stays text-only, including toggles, chips, Sign out, Create Group, Link Google, Link Discord, Connect Steam, Demote to Member, Mark owned, game-detail editors, and list-row actions such as Boost, Veto, and Pick. No icon-only controls.
 
 ---
 
 ## 6. Accessibility & Testing Hooks
 
-- Keep interactive controls semantic (`button`, `role="switch"`, `aria-pressed`, `aria-expanded`, `aria-live="polite"` for status toasts and Session proposal updates).
+- Keep interactive controls semantic (`button`, `role="switch"`, `aria-pressed`, `aria-expanded`, `aria-live="polite"` for status toasts and Session proposal updates). Decorative Lucide icons use `aria-hidden="true"`; every action keeps a visible text label.
 - Add stable, semantic `data-testid` attributes on key interactive elements (group switcher, roster toggles, filter chips, game rows, boost/veto/pick/confirm/clear buttons, track/backfill forms) to support both `bun test` + Testing Library and future Spana E2E tests.

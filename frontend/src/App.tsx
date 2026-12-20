@@ -1,4 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import {
+  CalendarClock,
+  Check,
+  CircleHelp,
+  Compass,
+  Copy,
+  Dices,
+  Library,
+  Pencil,
+  RefreshCw,
+  Search,
+  Settings,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import "./api/client";
 import "./App.css";
 import {
@@ -105,13 +121,56 @@ function DevUserButtons({
   ));
 }
 
-const NAV: { id: View; label: string; testId: string }[] = [
-  { id: "session-finder", label: "Session Finder", testId: "nav-session-finder" },
-  { id: "games", label: "Games", testId: "nav-games" },
-  { id: "upcoming", label: "Upcoming & Early Access", testId: "nav-upcoming" },
-  { id: "discover", label: "Discover", testId: "nav-discover" },
-  { id: "needs-info", label: "Needs Info", testId: "nav-needs-info" },
-  { id: "settings", label: "Settings", testId: "nav-settings" },
+const ICON_PROPS = { size: 16, strokeWidth: 1.75, "aria-hidden": true as const };
+
+function LabeledIcon({
+  icon: Icon,
+  children,
+  spin,
+}: {
+  icon: LucideIcon;
+  children: string;
+  spin?: boolean;
+}) {
+  return (
+    <>
+      <Icon {...ICON_PROPS} className={spin ? "spin" : undefined} />
+      {children}
+    </>
+  );
+}
+
+function SearchField({
+  testId,
+  value,
+  placeholder,
+  onChange,
+}: {
+  testId: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="field-with-icon">
+      <Search className="field-icon" {...ICON_PROPS} />
+      <input
+        data-testid={testId}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
+
+const NAV: { id: View; label: string; testId: string; icon: LucideIcon }[] = [
+  { id: "session-finder", label: "Session Finder", testId: "nav-session-finder", icon: Dices },
+  { id: "games", label: "Games", testId: "nav-games", icon: Library },
+  { id: "upcoming", label: "Upcoming & Early Access", testId: "nav-upcoming", icon: CalendarClock },
+  { id: "discover", label: "Discover", testId: "nav-discover", icon: Compass },
+  { id: "needs-info", label: "Needs Info", testId: "nav-needs-info", icon: CircleHelp },
+  { id: "settings", label: "Settings", testId: "nav-settings", icon: Settings },
 ];
 
 function inviteTokenFromLocation(): string | null {
@@ -275,6 +334,7 @@ export function App() {
   const [newGroupName, setNewGroupName] = useState("");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteCopyStatus, setInviteCopyStatus] = useState<string | null>(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [renameStatus, setRenameStatus] = useState<string | null>(null);
   const [deleteConfirming, setDeleteConfirming] = useState(false);
@@ -585,6 +645,7 @@ export function App() {
       setDeleteConfirming(false);
       setRenameStatus(null);
       setInviteCopyStatus(null);
+      setInviteCopied(false);
     }
   }, [view]);
 
@@ -592,7 +653,16 @@ export function App() {
     setDeleteConfirming(false);
     setRenameStatus(null);
     setInviteCopyStatus(null);
+    setInviteCopied(false);
   }, [activeGroup?.id]);
+
+  useEffect(() => {
+    if (!inviteCopied) {
+      return;
+    }
+    const id = window.setTimeout(() => setInviteCopied(false), 1500);
+    return () => window.clearTimeout(id);
+  }, [inviteCopied]);
 
   useEffect(() => {
     if (!user || !inviteToken) {
@@ -756,10 +826,13 @@ export function App() {
     }
     setInviteCopyStatus(null);
     setRenameStatus(null);
+    setInviteCopied(false);
     try {
       await navigator.clipboard.writeText(inviteLink);
       setInviteCopyStatus("Invite Link copied");
+      setInviteCopied(true);
     } catch {
+      setInviteCopied(false);
       setInviteCopyStatus("Could not copy Invite Link. Copy it manually from the link above.");
     }
   }
@@ -771,6 +844,7 @@ export function App() {
     setError(null);
     setInviteCopyStatus(null);
     setRenameStatus(null);
+    setInviteCopied(false);
     const result = await rotateGroupInvite({ path: { id: activeGroup.id } });
     if (!result.data) {
       setError(errorDetail(result.error, "Could not rotate Invite Link"));
@@ -1215,7 +1289,7 @@ export function App() {
                 setNavOpen(false);
               }}
             >
-              {item.label}
+              <LabeledIcon icon={item.icon}>{item.label}</LabeledIcon>
             </button>
           ))}
         </nav>
@@ -1338,199 +1412,211 @@ export function App() {
         ) : view === "settings" ? (
           <>
             {activeGroup && groupDetail ? (
-              <section className="card" data-testid="group-settings">
+              <section className="card wide" data-testid="group-settings">
                 <h1>Group Settings</h1>
-                {isOwner ? (
-                  <div className="settings-row">
-                    <input
-                      data-testid="group-name"
-                      value={renameValue}
-                      onChange={(event) => setRenameValue(event.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn"
-                      data-testid="rename-group"
-                      onClick={() => void saveGroupName()}
-                    >
-                      Rename
-                    </button>
-                    {renameStatus ? (
-                      <p
-                        role="status"
-                        aria-live="polite"
-                        className="lede"
-                        data-testid="rename-status"
-                      >
-                        {renameStatus}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <p data-testid="group-name-readonly">{groupDetail.name}</p>
-                )}
-                {inviteLink ? (
-                  <div className="settings-row">
-                    <p>
-                      Invite Link:{" "}
-                      <a
-                        className="invite-link"
-                        href={inviteLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-testid="invite-link"
-                      >
-                        {inviteLink}
-                      </a>
-                    </p>
-                    <button
-                      type="button"
-                      className="btn"
-                      data-testid="copy-invite-link"
-                      onClick={() => void copyInviteLink()}
-                    >
-                      Copy Invite Link
-                    </button>
-                    {inviteCopyStatus ? (
-                      <p
-                        role={inviteCopyStatus.startsWith("Could not") ? "alert" : "status"}
-                        aria-live="polite"
-                        className={inviteCopyStatus.startsWith("Could not") ? "error" : "lede"}
-                        data-testid="invite-link-status"
-                      >
-                        {inviteCopyStatus}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : isOwner || groupDetail.membersCanInvite ? (
-                  <p>Could not load Invite Link.</p>
-                ) : (
-                  <p>Invite Link is limited to Owners.</p>
-                )}
-                {isOwner ? (
-                  <>
-                    <div className="settings-row">
-                      <button
-                        type="button"
-                        className="btn"
-                        data-testid="rotate-invite"
-                        onClick={() => void rotateInvite()}
-                      >
-                        Rotate Invite Link
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        role="switch"
-                        aria-checked={groupDetail.membersCanInvite}
-                        data-testid="members-can-invite"
-                        onClick={() => void toggleMembersCanInvite()}
-                      >
-                        Members can invite: {groupDetail.membersCanInvite ? "on" : "off"}
-                      </button>
-                    </div>
-                    <ul className="member-list" data-testid="member-list">
-                      {members.map((member) => (
-                        <li key={member.id} data-testid={`member-${member.id}`}>
-                          <span>{member.displayName}</span>
-                          <span data-testid={`member-role-${member.id}`}>
-                            {member.role === "owner" ? "Owner" : "Member"}
-                          </span>
-                          {member.role === "member" ? (
-                            <button
-                              type="button"
-                              className="btn"
-                              data-testid={`promote-member-${member.id}`}
-                              onClick={() => void setMemberRole(member.id, "owner")}
-                            >
-                              Promote to Owner
-                            </button>
-                          ) : member.id !== user.id || ownerCount > 1 ? (
-                            <button
-                              type="button"
-                              className="btn"
-                              data-testid={`demote-member-${member.id}`}
-                              onClick={() => void setMemberRole(member.id, "member")}
-                            >
-                              Demote to Member
-                            </button>
-                          ) : null}
-                          {member.id !== user.id ? (
-                            <button
-                              type="button"
-                              className="btn"
-                              data-testid={`remove-member-${member.id}`}
-                              onClick={() => void removeMember(member.id)}
-                            >
-                              Remove
-                            </button>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                    {deleteConfirming ? (
-                      <div className="settings-row" data-testid="delete-group-confirm">
-                        <p>Delete this Group? This cannot be undone.</p>
+                <div className="group-settings-split">
+                  <div className="settings-main" data-testid="settings-main-identity">
+                    {isOwner ? (
+                      <div className="settings-row">
+                        <input
+                          data-testid="group-name"
+                          value={renameValue}
+                          onChange={(event) => setRenameValue(event.target.value)}
+                        />
                         <button
-                          ref={cancelDeleteRef}
                           type="button"
                           className="btn"
-                          data-testid="cancel-delete-group"
-                          onClick={() => setDeleteConfirming(false)}
+                          data-testid="rename-group"
+                          onClick={() => void saveGroupName()}
                         >
-                          Cancel
+                          <LabeledIcon icon={Pencil}>Rename</LabeledIcon>
+                        </button>
+                        {renameStatus ? (
+                          <p
+                            role="status"
+                            aria-live="polite"
+                            className="lede"
+                            data-testid="rename-status"
+                          >
+                            {renameStatus}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p data-testid="group-name-readonly">{groupDetail.name}</p>
+                    )}
+                    {inviteLink ? (
+                      <div className="settings-row">
+                        <p>
+                          Invite Link:{" "}
+                          <a
+                            className="invite-link"
+                            href={inviteLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid="invite-link"
+                          >
+                            {inviteLink}
+                          </a>
+                        </p>
+                        <button
+                          type="button"
+                          className="btn"
+                          data-testid="copy-invite-link"
+                          onClick={() => void copyInviteLink()}
+                        >
+                          {inviteCopied ? (
+                            <LabeledIcon icon={Check}>Copied</LabeledIcon>
+                          ) : (
+                            <LabeledIcon icon={Copy}>Copy Invite Link</LabeledIcon>
+                          )}
+                        </button>
+                        {inviteCopyStatus ? (
+                          <p
+                            role={inviteCopyStatus.startsWith("Could not") ? "alert" : "status"}
+                            aria-live="polite"
+                            className={inviteCopyStatus.startsWith("Could not") ? "error" : "lede"}
+                            data-testid="invite-link-status"
+                          >
+                            {inviteCopyStatus}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : isOwner || groupDetail.membersCanInvite ? (
+                      <p>Could not load Invite Link.</p>
+                    ) : (
+                      <p>Invite Link is limited to Owners.</p>
+                    )}
+                    {isOwner ? (
+                      <div className="settings-row">
+                        <button
+                          type="button"
+                          className="btn"
+                          data-testid="rotate-invite"
+                          onClick={() => void rotateInvite()}
+                        >
+                          <LabeledIcon icon={RefreshCw}>Rotate Invite Link</LabeledIcon>
                         </button>
                         <button
                           type="button"
-                          className="btn danger"
-                          data-testid="confirm-delete-group"
-                          onClick={() => void deleteActiveGroup()}
+                          className="btn"
+                          role="switch"
+                          aria-checked={groupDetail.membersCanInvite}
+                          data-testid="members-can-invite"
+                          onClick={() => void toggleMembersCanInvite()}
                         >
-                          Delete Group
+                          Members can invite: {groupDetail.membersCanInvite ? "on" : "off"}
                         </button>
                       </div>
+                    ) : null}
+                  </div>
+                  <div className="settings-side">
+                    {isOwner ? (
+                      <>
+                        <ul className="member-list" data-testid="member-list">
+                          {members.map((member) => (
+                            <li key={member.id} data-testid={`member-${member.id}`}>
+                              <span>{member.displayName}</span>
+                              <span data-testid={`member-role-${member.id}`}>
+                                {member.role === "owner" ? "Owner" : "Member"}
+                              </span>
+                              {member.role === "member" ? (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  data-testid={`promote-member-${member.id}`}
+                                  onClick={() => void setMemberRole(member.id, "owner")}
+                                >
+                                  <LabeledIcon icon={UserPlus}>Promote to Owner</LabeledIcon>
+                                </button>
+                              ) : member.id !== user.id || ownerCount > 1 ? (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  data-testid={`demote-member-${member.id}`}
+                                  onClick={() => void setMemberRole(member.id, "member")}
+                                >
+                                  Demote to Member
+                                </button>
+                              ) : null}
+                              {member.id !== user.id ? (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  data-testid={`remove-member-${member.id}`}
+                                  onClick={() => void removeMember(member.id)}
+                                >
+                                  Remove
+                                </button>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                        {deleteConfirming ? (
+                          <div className="settings-row" data-testid="delete-group-confirm">
+                            <p>Delete this Group? This cannot be undone.</p>
+                            <button
+                              ref={cancelDeleteRef}
+                              type="button"
+                              className="btn"
+                              data-testid="cancel-delete-group"
+                              onClick={() => setDeleteConfirming(false)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn danger"
+                              data-testid="confirm-delete-group"
+                              onClick={() => void deleteActiveGroup()}
+                            >
+                              <LabeledIcon icon={Trash2}>Delete Group</LabeledIcon>
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn danger"
+                            data-testid="delete-group"
+                            onClick={() => setDeleteConfirming(true)}
+                          >
+                            <LabeledIcon icon={Trash2}>Delete Group</LabeledIcon>
+                          </button>
+                        )}
+                      </>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn danger"
-                        data-testid="delete-group"
-                        onClick={() => setDeleteConfirming(true)}
-                      >
-                        Delete Group
-                      </button>
+                      <ul className="member-list" data-testid="member-list">
+                        {members.map((member) => (
+                          <li key={member.id} data-testid={`member-${member.id}`}>
+                            <span>{member.displayName}</span>
+                            <span data-testid={`member-role-${member.id}`}>
+                              {member.role === "owner" ? "Owner" : "Member"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
                     )}
-                  </>
-                ) : (
-                  <ul className="member-list" data-testid="member-list">
-                    {members.map((member) => (
-                      <li key={member.id} data-testid={`member-${member.id}`}>
-                        <span>{member.displayName}</span>
-                        <span data-testid={`member-role-${member.id}`}>
-                          {member.role === "owner" ? "Owner" : "Member"}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="leave-group"
-                  onClick={() => {
-                    setDeleteConfirming(false);
-                    void leaveActiveGroup();
-                  }}
-                >
-                  Leave Group
-                </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="leave-group"
+                      onClick={() => {
+                        setDeleteConfirming(false);
+                        void leaveActiveGroup();
+                      }}
+                    >
+                      Leave Group
+                    </button>
+                  </div>
+                </div>
               </section>
             ) : (
-              <section className="card" data-testid="group-settings-empty">
+              <section className="card wide" data-testid="group-settings-empty">
                 <h1>Group Settings</h1>
                 <p>Create or join a Group to manage Members and Invite Links.</p>
               </section>
             )}
-            <section className="card" data-testid="profile-settings">
+            <section className="card wide" data-testid="profile-settings">
               <h1>Profile Settings</h1>
               {linkError ? (
                 <p role="alert" className="error" data-testid="profile-link-error">
@@ -1642,7 +1728,9 @@ export function App() {
                         disabled={steamBusy || steamCooldownActive}
                         onClick={() => void handleSyncSteam()}
                       >
-                        Sync now
+                        <LabeledIcon icon={RefreshCw} spin={steamBusy}>
+                          Sync now
+                        </LabeledIcon>
                       </button>
                       <button
                         type="button"
@@ -1670,11 +1758,11 @@ export function App() {
                   private. Unlinking Steam preserves manual Ownership.
                 </p>
                 <div className="settings-row">
-                  <input
-                    data-testid="ownership-search"
+                  <SearchField
+                    testId="ownership-search"
                     value={ownershipSearch}
                     placeholder="Filter known Games…"
-                    onChange={(event) => setOwnershipSearch(event.target.value)}
+                    onChange={setOwnershipSearch}
                   />
                 </div>
                 {ownershipGames.length === 0 ? (
@@ -1722,11 +1810,11 @@ export function App() {
             ) : (
               <>
                 <div className="settings-row games-toolbar">
-                  <input
-                    data-testid="games-search"
+                  <SearchField
+                    testId="games-search"
                     value={gamesSearch}
                     placeholder="Search Games…"
-                    onChange={(event) => setGamesSearch(event.target.value)}
+                    onChange={setGamesSearch}
                   />
                   <button
                     type="button"

@@ -1519,7 +1519,7 @@ test("Group Settings shows the Invite Link as a new-tab link with a copy control
   expect(link.getAttribute("href")).toContain("/invite/dev-invite");
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel") ?? "").toContain("noopener");
-  expect(screen.getByTestId("copy-invite-link").textContent).toBe("Copy Invite Link");
+  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
 });
 
 test("Copy Invite Link writes the full URL and shows Invite Link copied", async () => {
@@ -1542,6 +1542,13 @@ test("Copy Invite Link writes the full URL and shows Invite Link copied", async 
   });
   expect(written).toEqual([href]);
   expect(href).toContain("/invite/dev-invite");
+  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copied");
+  await waitFor(
+    () => {
+      expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
+    },
+    { timeout: 2500 },
+  );
 });
 
 test("failed Copy Invite Link tells the Member to copy the link manually", async () => {
@@ -1562,6 +1569,30 @@ test("failed Copy Invite Link tells the Member to copy the link manually", async
       "Could not copy Invite Link. Copy it manually from the link above.",
     );
   });
+  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
+  expect(screen.getByTestId("copy-invite-link").textContent).not.toContain("Copied");
+});
+
+test("rotating the Invite Link clears Copied from the copy control", async () => {
+  stubFetch({ signedIn: ada });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async () => undefined,
+    },
+  });
+  await openGroupSettings();
+
+  fireEvent.click(screen.getByTestId("copy-invite-link"));
+  await waitFor(() => {
+    expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copied");
+  });
+  fireEvent.click(screen.getByTestId("rotate-invite"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link").textContent).toContain("/invite/dev-invite-rotated");
+  });
+  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
+  expect(screen.getByTestId("copy-invite-link").textContent).not.toContain("Copied");
 });
 
 test("a changed Group name that saves shows Group renamed", async () => {
@@ -1707,4 +1738,107 @@ test("Standing Interest chips distinguish Keen, Okay, and Pass", async () => {
   expect(screen.getByTestId("standing-interest-okay").className).toContain("interest-okay");
   expect(screen.getByTestId("standing-interest-pass").className).toContain("interest-pass");
   expect(window.location.pathname).toBe("/groups/1/games/1");
+});
+
+function decorativeIconsHidden(root: HTMLElement) {
+  for (const icon of root.querySelectorAll("svg")) {
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+  }
+}
+
+test("sidebar nav keeps labeled views beside decorative icons", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-session-finder")).toBeDefined();
+  });
+  expect(screen.getByTestId("nav-session-finder").textContent).toContain("Session Finder");
+  expect(screen.getByTestId("nav-games").textContent).toContain("Games");
+  expect(screen.getByTestId("nav-upcoming").textContent).toContain("Upcoming & Early Access");
+  expect(screen.getByTestId("nav-discover").textContent).toContain("Discover");
+  expect(screen.getByTestId("nav-needs-info").textContent).toContain("Needs Info");
+  expect(screen.getByTestId("nav-settings").textContent).toContain("Settings");
+  decorativeIconsHidden(screen.getByTestId("sidebar"));
+  expect(screen.getByTestId("sidebar").querySelectorAll("svg").length).toBeGreaterThan(0);
+  expect(screen.getByTestId("nav-toggle").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(screen.getByTestId("nav-toggle"));
+  expect(screen.getByTestId("app-shell").className).toContain("nav-open");
+  expect(screen.getByTestId("nav-toggle").getAttribute("aria-expanded")).toBe("true");
+});
+
+test("Group Settings and Profile Settings share the wide card and split Group layout", async () => {
+  stubFetch({ signedIn: ada });
+  await openGroupSettings();
+
+  expect(screen.getByTestId("group-settings").className).toContain("wide");
+  expect(screen.getByTestId("profile-settings").className).toContain("wide");
+  expect(
+    screen.getByTestId("group-settings").querySelector(".group-settings-split"),
+  ).not.toBeNull();
+  expect(screen.getByTestId("group-settings").querySelector(".settings-main")).not.toBeNull();
+  expect(screen.getByTestId("group-settings").querySelector(".settings-side")).not.toBeNull();
+  expect(screen.getByTestId("settings-main-identity")).toBeDefined();
+  expect(screen.getByTestId("member-list")).toBeDefined();
+  expect(screen.getByTestId("rename-group").textContent).toContain("Rename");
+  expect(screen.getByTestId("rotate-invite").textContent).toContain("Rotate Invite Link");
+  expect(screen.getByTestId("promote-member-2").textContent).toContain("Promote to Owner");
+  expect(screen.getByTestId("delete-group").textContent).toContain("Delete Group");
+  expect(screen.getByTestId("leave-group").textContent).toContain("Leave Group");
+  expect(screen.getByTestId("members-can-invite").querySelector("svg")).toBeNull();
+  expect(screen.getByTestId("sign-out").querySelector("svg")).toBeNull();
+  decorativeIconsHidden(screen.getByTestId("group-settings"));
+});
+
+test("empty Group Settings uses the wide card", async () => {
+  stubFetch({ signedIn: ada, groups: [] });
+  render(<App />);
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-settings")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings-empty")).toBeDefined();
+  });
+  expect(screen.getByTestId("group-settings-empty").className).toContain("wide");
+  expect(screen.getByTestId("profile-settings").className).toContain("wide");
+});
+
+test("Games and Profile search fields keep placeholders and a decorative leading icon", async () => {
+  stubFetch({
+    signedIn: ada,
+    initialSteam: {
+      1: {
+        externalId: "76561198000000001",
+        displayName: "Ada",
+        lastSyncedAt: new Date().toISOString(),
+        lastSyncStatus: "ok",
+        privacyWarning: false,
+      },
+    },
+    initialSteamOwnership: { 1: [1] },
+  });
+  render(<App />);
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-search")).toBeDefined();
+  });
+  const gamesSearch = screen.getByTestId("games-search");
+  expect(gamesSearch.getAttribute("placeholder")).toBe("Search Games…");
+  const gamesField = gamesSearch.parentElement;
+  expect(gamesField?.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+  expect(screen.getByTestId("filter-status-all").querySelector("svg")).toBeNull();
+  expect(screen.getByTestId("show-single-player").querySelector("svg")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-search")).toBeDefined();
+  });
+  const ownershipSearch = screen.getByTestId("ownership-search");
+  expect(ownershipSearch.getAttribute("placeholder")).toBe("Filter known Games…");
+  expect(ownershipSearch.parentElement?.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+  expect(screen.getByTestId("sync-steam").textContent).toContain("Sync now");
 });
