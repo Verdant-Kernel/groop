@@ -1573,6 +1573,28 @@ test("failed Copy Invite Link tells the Member to copy the link manually", async
   expect(screen.getByTestId("copy-invite-link").textContent).not.toContain("Copied");
 });
 
+test("rotating the Invite Link clears Copied from the copy control", async () => {
+  stubFetch({ signedIn: ada });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async () => undefined,
+    },
+  });
+  await openGroupSettings();
+
+  fireEvent.click(screen.getByTestId("copy-invite-link"));
+  await waitFor(() => {
+    expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copied");
+  });
+  fireEvent.click(screen.getByTestId("rotate-invite"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link").textContent).toContain("/invite/dev-invite-rotated");
+  });
+  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
+  expect(screen.getByTestId("copy-invite-link").textContent).not.toContain("Copied");
+});
+
 test("a changed Group name that saves shows Group renamed", async () => {
   stubFetch({ signedIn: ada });
   await openGroupSettings();
@@ -1739,6 +1761,10 @@ test("sidebar nav keeps labeled views beside decorative icons", async () => {
   expect(screen.getByTestId("nav-settings").textContent).toContain("Settings");
   decorativeIconsHidden(screen.getByTestId("sidebar"));
   expect(screen.getByTestId("sidebar").querySelectorAll("svg").length).toBeGreaterThan(0);
+  expect(screen.getByTestId("nav-toggle").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(screen.getByTestId("nav-toggle"));
+  expect(screen.getByTestId("app-shell").className).toContain("nav-open");
+  expect(screen.getByTestId("nav-toggle").getAttribute("aria-expanded")).toBe("true");
 });
 
 test("Group Settings and Profile Settings share the wide card and split Group layout", async () => {

@@ -844,6 +844,7 @@ export function App() {
     setError(null);
     setInviteCopyStatus(null);
     setRenameStatus(null);
+    setInviteCopied(false);
     const result = await rotateGroupInvite({ path: { id: activeGroup.id } });
     if (!result.data) {
       setError(errorDetail(result.error, "Could not rotate Invite Link"));
