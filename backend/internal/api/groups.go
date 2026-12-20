@@ -472,7 +472,11 @@ func (s *Server) joinInvite(ctx context.Context, in *inviteTokenInput) (*groupIt
 			UserID:  user.ID,
 			Role:    roleMember,
 		}); addErr != nil {
-			return nil, huma.Error500InternalServerError("join failed")
+			member, retryErr := q.GetGroupMember(ctx, gendb.GetGroupMemberParams{GroupID: group.ID, UserID: user.ID})
+			if retryErr != nil {
+				return nil, huma.Error500InternalServerError("join failed")
+			}
+			role = member.Role
 		}
 	} else {
 		return nil, huma.Error500InternalServerError("join failed")

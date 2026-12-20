@@ -529,6 +529,13 @@ test("opening a valid Invite Link previews and joins the Group", async () => {
   render(<App />);
 
   await waitFor(() => {
+    expect(screen.getByTestId("invite-group-name").textContent).toContain("Dev Group");
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-joined").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("invite-open-group"));
+  await waitFor(() => {
     expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
   });
 });
@@ -542,6 +549,10 @@ test("rotated Invite Link is rejected clearly", async () => {
     expect(screen.getByTestId("invite-error")).toBeDefined();
   });
   expect(screen.getByTestId("invite-error").textContent).toContain("invalid or has been rotated");
+  fireEvent.click(screen.getByTestId("invite-dismiss"));
+  await waitFor(() => {
+    expect(screen.getByTestId("app-shell")).toBeDefined();
+  });
 });
 
 test("Owner Group Settings can rotate the Invite Link, toggle Member invites, and promote a Member", async () => {

@@ -104,6 +104,7 @@ export function App() {
   const [inviteToken, setInviteToken] = useState<string | null>(inviteTokenFromLocation);
   const [invitePreview, setInvitePreview] = useState<InvitePreviewBody | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteJoinedId, setInviteJoinedId] = useState<number | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -137,8 +138,11 @@ export function App() {
     const invite = await getGroupInvite({ path: { id: groupId } });
     if (invite.data) {
       setInviteLink(`${window.location.origin}${invite.data.url}`);
-    } else {
-      setInviteLink(null);
+      return;
+    }
+    setInviteLink(null);
+    if (invite.response?.status !== 403) {
+      setError(errorDetail(invite.error, "Could not load Invite Link"));
     }
   }, []);
 
@@ -157,10 +161,7 @@ export function App() {
         setInviteError(errorDetail(joined.error, "Invite Link is invalid or has been rotated"));
         return;
       }
-      sessionStorage.removeItem("groop.pendingInvite");
-      window.history.replaceState({}, "", "/");
-      setInviteToken(null);
-      setInvitePreview(null);
+      setInviteJoinedId(joined.data.id);
       await loadGroups(signedIn, joined.data.id);
       await loadGroupDetail(joined.data.id);
     },
@@ -273,21 +274,26 @@ export function App() {
     await loadGroupDetail(result.data.id);
   }
 
-  async function joinCurrentInvite() {
-    if (!user || !inviteToken) {
-      return;
-    }
-    const result = await joinInvite({ path: { token: inviteToken } });
-    if (!result.data) {
-      setInviteError(errorDetail(result.error, "Invite Link is invalid or has been rotated"));
+  async function openJoinedInvite() {
+    if (!user || inviteJoinedId === null) {
       return;
     }
     sessionStorage.removeItem("groop.pendingInvite");
     window.history.replaceState({}, "", "/");
     setInviteToken(null);
     setInvitePreview(null);
-    await loadGroups(user, result.data.id);
-    await loadGroupDetail(result.data.id);
+    setInviteJoinedId(null);
+    await loadGroups(user, inviteJoinedId);
+    await loadGroupDetail(inviteJoinedId);
+  }
+
+  function dismissInvite() {
+    sessionStorage.removeItem("groop.pendingInvite");
+    window.history.replaceState({}, "", "/");
+    setInviteToken(null);
+    setInvitePreview(null);
+    setInviteError(null);
+    setInviteJoinedId(null);
   }
 
   async function saveGroupName() {
@@ -459,6 +465,7 @@ export function App() {
   const current = NAV.find((item) => item.id === view) ?? NAV[0];
   const isOwner = groupDetail?.role === "owner";
   const members = groupDetail?.members ?? [];
+  const ownerCount = members.filter((member) => member.role === "owner").length;
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -575,18 +582,37 @@ export function App() {
             {invitePreview ? (
               <>
                 <p>
-                  You are invited to{" "}
+                  {invitePreview.member ? "You already belong to " : "You are invited to "}
                   <strong data-testid="invite-group-name">{invitePreview.name}</strong>.
                 </p>
-                <button
-                  type="button"
-                  className="btn primary"
-                  data-testid="invite-join-button"
-                  onClick={() => void joinCurrentInvite()}
-                >
-                  {invitePreview.member ? "Open Group" : "Join Group"}
-                </button>
+                {inviteJoinedId !== null ? (
+                  <p data-testid="invite-joined">
+                    {invitePreview.member
+                      ? `You are in ${invitePreview.name}.`
+                      : `You joined ${invitePreview.name}.`}
+                  </p>
+                ) : null}
+                {inviteJoinedId !== null ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    data-testid="invite-open-group"
+                    onClick={() => void openJoinedInvite()}
+                  >
+                    Open Group
+                  </button>
+                ) : null}
               </>
+            ) : null}
+            {inviteError || inviteJoinedId !== null ? (
+              <button
+                type="button"
+                className="btn"
+                data-testid="invite-dismiss"
+                onClick={() => dismissInvite()}
+              >
+                Back to Groups
+              </button>
             ) : null}
           </section>
         ) : view === "settings" ? (
@@ -617,6 +643,8 @@ export function App() {
                   <p>
                     Invite Link: <span data-testid="invite-link">{inviteLink}</span>
                   </p>
+                ) : isOwner || groupDetail.membersCanInvite ? (
+                  <p>Could not load Invite Link.</p>
                 ) : (
                   <p>Invite Link is limited to Owners.</p>
                 )}
@@ -658,7 +686,7 @@ export function App() {
                             >
                               Promote to Owner
                             </button>
-                          ) : (
+                          ) : member.id !== user.id || ownerCount > 1 ? (
                             <button
                               type="button"
                               className="btn"
@@ -667,7 +695,7 @@ export function App() {
                             >
                               Demote to Member
                             </button>
-                          )}
+                          ) : null}
                           {member.id !== user.id ? (
                             <button
                               type="button"

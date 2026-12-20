@@ -73,6 +73,30 @@ func TestCreateListAndIsolateGroups(t *testing.T) {
 	if status := getGroupStatus(t, srv.URL, drew, created.ID); status != http.StatusNotFound {
 		t.Fatalf("drew get ada group status %d, want 404", status)
 	}
+	if status := inviteStatus(t, srv.URL, drew, created.ID); status != http.StatusNotFound {
+		t.Fatalf("non-member invite status %d, want 404", status)
+	}
+	if status := leaveGroupStatus(t, srv.URL, drew, created.ID); status != http.StatusNotFound {
+		t.Fatalf("non-member leave status %d, want 404", status)
+	}
+	resp := doJSON(t, http.MethodPatch, srv.URL+"/api/groups/"+strconv.FormatInt(created.ID, 10), drew, map[string]any{"name": "Stolen"})
+	patchStatus := resp.StatusCode
+	_ = resp.Body.Close()
+	if patchStatus != http.StatusNotFound {
+		t.Fatalf("non-member patch status %d, want 404", patchStatus)
+	}
+	rotate := doJSON(t, http.MethodPost, srv.URL+"/api/groups/"+strconv.FormatInt(created.ID, 10)+"/invite/rotate", drew, nil)
+	rotateStatus := rotate.StatusCode
+	_ = rotate.Body.Close()
+	if rotateStatus != http.StatusNotFound {
+		t.Fatalf("non-member rotate status %d, want 404", rotateStatus)
+	}
+	if status := deleteGroupStatus(t, srv.URL, drew, created.ID); status != http.StatusNotFound {
+		t.Fatalf("non-member delete status %d, want 404", status)
+	}
+	if status := setRoleStatus(t, srv.URL, drew, created.ID, meID(t, srv.URL, ada), "member"); status != http.StatusNotFound {
+		t.Fatalf("non-member role status %d, want 404", status)
+	}
 
 	got := getGroup(t, srv.URL, ada, created.ID)
 	if got.Name != "Friday Night" || len(got.Members) != 1 || got.Members[0].Role != "owner" {
@@ -91,6 +115,18 @@ func TestInviteLinkPermissionsRotationAndJoin(t *testing.T) {
 
 	if status := inviteStatus(t, srv.URL, blake, group.ID); status != http.StatusForbidden {
 		t.Fatalf("member invite status %d, want 403 when members cannot invite", status)
+	}
+	rotateDenied := doJSON(t, http.MethodPost, srv.URL+"/api/groups/"+strconv.FormatInt(group.ID, 10)+"/invite/rotate", blake, nil)
+	rotateStatus := rotateDenied.StatusCode
+	_ = rotateDenied.Body.Close()
+	if rotateStatus != http.StatusForbidden {
+		t.Fatalf("member rotate status %d, want 403", rotateStatus)
+	}
+	patchDenied := doJSON(t, http.MethodPatch, srv.URL+"/api/groups/"+strconv.FormatInt(group.ID, 10), blake, map[string]any{"membersCanInvite": true})
+	patchStatus := patchDenied.StatusCode
+	_ = patchDenied.Body.Close()
+	if patchStatus != http.StatusForbidden {
+		t.Fatalf("member toggle status %d, want 403", patchStatus)
 	}
 
 	ownerInvite := getInvite(t, srv.URL, ada, group.ID)
@@ -117,6 +153,10 @@ func TestInviteLinkPermissionsRotationAndJoin(t *testing.T) {
 	again := joinInvite(t, srv.URL, drew, ownerInvite.Token)
 	if again.ID != group.ID {
 		t.Fatalf("idempotent join=%+v", again)
+	}
+	ownerAgain := joinInvite(t, srv.URL, ada, ownerInvite.Token)
+	if ownerAgain.Role != "owner" {
+		t.Fatalf("owner rejoin role=%q, want owner", ownerAgain.Role)
 	}
 
 	rotated := rotateInvite(t, srv.URL, ada, group.ID)
