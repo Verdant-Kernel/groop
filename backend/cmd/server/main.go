@@ -16,6 +16,7 @@ import (
 	"github.com/Verdant-Kernel/groop/backend/internal/api"
 	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	"github.com/Verdant-Kernel/groop/backend/internal/db"
+	"github.com/Verdant-Kernel/groop/backend/internal/pcgwsync"
 	"github.com/Verdant-Kernel/groop/backend/internal/ports"
 )
 
@@ -71,7 +72,42 @@ func main() {
 	})
 
 	cli.Root().Aliases = append(cli.Root().Aliases, "serve")
+	cli.Root().AddCommand(pcgwSyncCommand())
 	cli.Run()
+}
+
+func pcgwSyncCommand() *cobra.Command {
+	var target string
+	var gameID int64
+	var limit int
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "pcgw-sync",
+		Short: "Fetch PCGamingWiki on this laptop and upload terminal records",
+		Run: func(cmd *cobra.Command, _ []string) {
+			if err := config.ApplyDotEnv(); err != nil {
+				log.Fatal(err)
+			}
+			err := pcgwsync.Run(cmd.Context(), pcgwsync.Options{
+				Target:      target,
+				Token:       pcgwsync.TokenFromEnv(os.Getenv("GROOP_PCGW_SYNC_TOKEN"), os.Getenv("INTERNAL_SYNC_TOKEN")),
+				GameID:      gameID,
+				Limit:       limit,
+				DryRun:      dryRun,
+				BotUser:     os.Getenv("PCGW_BOT_USER"),
+				BotPassword: os.Getenv("PCGW_BOT_PASSWORD"),
+				Out:         os.Stdout,
+			})
+			if err != nil {
+				log.Fatal(err)
+			}
+		},
+	}
+	cmd.Flags().StringVar(&target, "target", "http://127.0.0.1:8080", "Groop server origin")
+	cmd.Flags().Int64Var(&gameID, "game-id", 0, "Re-fetch one Game even if it already has a terminal PCGamingWiki marker")
+	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum Games to drain")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "List the queue and write nothing")
+	return cmd
 }
 
 func mustConfig(opts *Options) config.Config {

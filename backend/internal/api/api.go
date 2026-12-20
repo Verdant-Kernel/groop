@@ -74,8 +74,21 @@ func WithMetadata(pcgw, igdb, steamStore ports.MetadataSource) Option {
 	}
 }
 
-// New builds the chi router and Huma API. db may be nil only for OpenAPI export.
-func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, opts ...Option) (http.Handler, huma.API) {
+// WithIGDB sets the IGDB metadata source.
+func WithIGDB(igdb ports.MetadataSource) Option {
+	return func(s *Server) {
+		s.igdb = igdb
+	}
+}
+
+// WithSteamStore sets the Steam Store metadata source.
+func WithSteamStore(steamStore ports.MetadataSource) Option {
+	return func(s *Server) {
+		s.steamStore = steamStore
+	}
+}
+
+func newServer(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, opts ...Option) *Server {
 	var q *gendb.Queries
 	if sqlDB != nil {
 		q = gendb.New(sqlDB)
@@ -97,7 +110,6 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 		s.igdb = dev.IGDBProvider{}
 		s.steamStore = dev.SteamStoreProvider{}
 	} else {
-		s.pcgw = live.NewPCGamingWiki(cfg.PCGWBotUser, cfg.PCGWBotPassword)
 		s.steamStore = live.NewSteamStore()
 		if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
 			s.igdb = live.NewIGDB(cfg.IGDBClientID, cfg.IGDBClientSecret)
@@ -108,6 +120,12 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 			opt(s)
 		}
 	}
+	return s
+}
+
+// New builds the chi router and Huma API. db may be nil only for OpenAPI export.
+func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, opts ...Option) (http.Handler, huma.API) {
+	s := newServer(cfg, sqlDB, login, opts...)
 
 	router := chi.NewMux()
 	router.Use(middleware.RequestID)
@@ -122,6 +140,7 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 	s.registerGroups(api)
 	s.registerPlatform(api)
 	s.registerGames(api)
+	s.registerPCGW(api)
 	if cfg.DevMode && sqlDB != nil {
 		if err := s.seedDevGroups(context.Background()); err != nil {
 			panic(err)

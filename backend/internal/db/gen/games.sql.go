@@ -128,6 +128,55 @@ func (q *Queries) InsertStageTransition(ctx context.Context, arg InsertStageTran
 	return err
 }
 
+const listGamesWithSteamAppID = `-- name: ListGamesWithSteamAppID :many
+SELECT
+    id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+FROM games
+WHERE steam_app_id IS NOT NULL
+ORDER BY id
+`
+
+func (q *Queries) ListGamesWithSteamAppID(ctx context.Context) ([]Game, error) {
+	rows, err := q.db.QueryContext(ctx, listGamesWithSteamAppID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Game{}
+	for rows.Next() {
+		var i Game
+		if err := rows.Scan(
+			&i.ID,
+			&i.SteamAppID,
+			&i.IgdbID,
+			&i.Name,
+			&i.CoverUrl,
+			&i.CreatedAt,
+			&i.ReleaseStage,
+			&i.ReleaseDate,
+			&i.StageChangedAt,
+			&i.IsSinglePlayerOnly,
+			&i.EnrichmentStatus,
+			&i.EnrichedAt,
+			&i.SourcePcgamingwiki,
+			&i.SourceIgdb,
+			&i.SourceSteamStore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupGameOwners = `-- name: ListGroupGameOwners :many
 SELECT ugo.game_id, u.id AS user_id, u.display_name
 FROM user_game_ownership ugo
@@ -486,6 +535,41 @@ func (q *Queries) SaveGameEnrichment(ctx context.Context, arg SaveGameEnrichment
 		arg.SourcePcgamingwiki,
 		arg.SourceIgdb,
 		arg.SourceSteamStore,
+		arg.ID,
+	)
+	return err
+}
+
+const saveGamePCGWUpload = `-- name: SaveGamePCGWUpload :exec
+UPDATE games
+SET
+    cover_url = ?,
+    release_stage = ?,
+    release_date = ?,
+    stage_changed_at = ?,
+    is_single_player_only = ?,
+    source_pcgamingwiki = ?
+WHERE id = ?
+`
+
+type SaveGamePCGWUploadParams struct {
+	CoverUrl           string         `json:"cover_url"`
+	ReleaseStage       string         `json:"release_stage"`
+	ReleaseDate        sql.NullString `json:"release_date"`
+	StageChangedAt     sql.NullString `json:"stage_changed_at"`
+	IsSinglePlayerOnly int64          `json:"is_single_player_only"`
+	SourcePcgamingwiki sql.NullString `json:"source_pcgamingwiki"`
+	ID                 int64          `json:"id"`
+}
+
+func (q *Queries) SaveGamePCGWUpload(ctx context.Context, arg SaveGamePCGWUploadParams) error {
+	_, err := q.db.ExecContext(ctx, saveGamePCGWUpload,
+		arg.CoverUrl,
+		arg.ReleaseStage,
+		arg.ReleaseDate,
+		arg.StageChangedAt,
+		arg.IsSinglePlayerOnly,
+		arg.SourcePcgamingwiki,
 		arg.ID,
 	)
 	return err

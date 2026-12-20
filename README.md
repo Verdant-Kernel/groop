@@ -79,6 +79,13 @@ After PCGamingWiki Tofu is on `main` and the first production apply has created 
 ./scripts/pcgw-wizard.sh
 ```
 
+Laptop PCGamingWiki fetch and upload, while Cloud Run cannot reach the wiki:
+
+```bash
+./scripts/pcgw-sync-setup-wizard.sh
+./scripts/pcgw-sync.sh
+```
+
 Keep the production email allowlist in gitignored `.env.allowed-emails`, one address per line, then apply it with:
 
 ```bash
@@ -95,6 +102,8 @@ Keep the production email allowlist in gitignored `.env.allowed-emails`, one add
 - `scripts/steam-key-wizard.sh` — post-merge Steam Web API key and Cloud Run mount
 - `scripts/igdb-wizard.sh` — post-merge IGDB Twitch credentials and Cloud Run mount
 - `scripts/pcgw-wizard.sh` — post-merge PCGamingWiki bot credentials and Cloud Run mount
+- `scripts/pcgw-sync-setup-wizard.sh` — write laptop PCGamingWiki sync keys into gitignored `.env.live`
+- `scripts/pcgw-sync.sh` — confirm and drain the production PCGamingWiki queue from a laptop
 - `scripts/update-allowed-emails.sh` — production email allowlist from `.env.allowed-emails`
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices

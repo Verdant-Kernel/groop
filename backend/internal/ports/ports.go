@@ -64,6 +64,8 @@ type SourceRecord struct {
 	ReleaseStage     string   `json:"releaseStage,omitempty"`
 	ReleaseDate      string   `json:"releaseDate,omitempty"`
 	SinglePlayerOnly *bool    `json:"singlePlayerOnly,omitempty"`
+	Checked          bool     `json:"checked,omitempty"`
+	NotFound         bool     `json:"notFound,omitempty"`
 }
 
 // MetadataSource looks up Game metadata from one external catalog.

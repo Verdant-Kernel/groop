@@ -60,6 +60,15 @@ Cloud Run mounts PCGamingWiki bot credentials only when Tofu `enable_pcgw` is tr
 
 The PCGamingWiki wizard captures the bot username and password, writes a `groop-pcgw-bot-password` version, and applies Tofu with the currently serving image so Cloud Run mounts `PCGW_BOT_USER` and `PCGW_BOT_PASSWORD`. Later CD applies keep those credentials on when Cloud Run already has `PCGW_BOT_USER`. After the mount, refresh a Game such as Among Us and confirm PCGamingWiki source fields populate, then drain remaining `error` Games with repeated `POST /api/internal/sync` calls.
 
+Cloud Run in `europe-north1` currently cannot fetch PCGamingWiki. After this deploy, fill laptop operator keys and drain the queue from a residential IP:
+
+```bash
+./scripts/pcgw-sync-setup-wizard.sh
+./scripts/pcgw-sync.sh
+```
+
+The setup wizard writes gitignored `.env.live` keys `GROOP_PCGW_SYNC_TARGET`, `GROOP_PCGW_SYNC_TOKEN`, and PCGamingWiki bot username/password placeholders. It leaves `INTERNAL_SYNC_TOKEN` unchanged. The wrapper dry-runs the production queue, uploads the first Game after confirmation, asks you to **Refresh metadata** on that Game, then drains the rest after a second confirmation.
+
 The bootstrap wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the bootstrap wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
 Re-running the bootstrap wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.

@@ -308,14 +308,11 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 	pcgw, pcgwErr := fetchSource(ctx, s.pcgw, refs)
 	igdb, igdbErr := fetchSource(ctx, s.igdb, refs)
 	steam, steamErr := fetchSource(ctx, s.steamStore, refs)
-	if allEnabledSourcesFailed(s.pcgw, pcgwErr, s.igdb, igdbErr, s.steamStore, steamErr) {
+	if allEnabledSourcesFailed(s.igdb, igdbErr, s.steamStore, steamErr) {
 		for _, ref := range refs {
 			_ = s.q.MarkGameEnrichmentError(ctx, ref.ID)
 		}
-		if pcgwErr != nil {
-			return pcgwErr
-		}
-		if igdbErr != nil {
+		if igdbErr != nil && s.igdb != nil {
 			return igdbErr
 		}
 		return steamErr
@@ -328,12 +325,14 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 	}
 	for _, ref := range refs {
 		prev := byID[ref.ID]
-		pcgwRec := pcgw[ref.ID]
+		pcgwRaw := prev.SourcePcgamingwiki
+		pcgwRec := metadata.ParseRecord(nullString(prev.SourcePcgamingwiki))
+		if s.pcgw != nil && pcgwErr == nil {
+			pcgwRec = pcgw[ref.ID]
+			pcgwRaw = sql.NullString{String: metadata.EncodeRecord(pcgwRec), Valid: true}
+		}
 		igdbRec := igdb[ref.ID]
 		steamRec := steam[ref.ID]
-		if pcgwErr != nil {
-			pcgwRec = metadata.ParseRecord(nullString(prev.SourcePcgamingwiki))
-		}
 		if igdbErr != nil {
 			igdbRec = metadata.ParseRecord(nullString(prev.SourceIgdb))
 		}
@@ -378,7 +377,7 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 			releaseDate = sql.NullString{String: resolved.ReleaseDate, Valid: true}
 		}
 		status := "ok"
-		if sourceFailed(s.pcgw, pcgwErr) || sourceFailed(s.igdb, igdbErr) || sourceFailed(s.steamStore, steamErr) {
+		if sourceFailed(s.igdb, igdbErr) || sourceFailed(s.steamStore, steamErr) {
 			status = "error"
 		}
 		if err := s.q.SaveGameEnrichment(ctx, gendb.SaveGameEnrichmentParams{
@@ -390,7 +389,7 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 			IsSinglePlayerOnly: single,
 			EnrichmentStatus:   status,
 			EnrichedAt:         sql.NullString{String: nowStr, Valid: true},
-			SourcePcgamingwiki: sql.NullString{String: metadata.EncodeRecord(pcgwRec), Valid: true},
+			SourcePcgamingwiki: pcgwRaw,
 			SourceIgdb:         sql.NullString{String: metadata.EncodeRecord(igdbRec), Valid: true},
 			SourceSteamStore:   sql.NullString{String: metadata.EncodeRecord(steamRec), Valid: true},
 			ID:                 ref.ID,
@@ -401,13 +400,13 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 	return nil
 }
 
-func allEnabledSourcesFailed(pcgw ports.MetadataSource, pcgwErr error, igdb ports.MetadataSource, igdbErr error, steam ports.MetadataSource, steamErr error) bool {
+func allEnabledSourcesFailed(igdb ports.MetadataSource, igdbErr error, steam ports.MetadataSource, steamErr error) bool {
 	enabled := 0
 	failed := 0
 	for _, item := range []struct {
 		src ports.MetadataSource
 		err error
-	}{{pcgw, pcgwErr}, {igdb, igdbErr}, {steam, steamErr}} {
+	}{{igdb, igdbErr}, {steam, steamErr}} {
 		if item.src == nil {
 			continue
 		}
