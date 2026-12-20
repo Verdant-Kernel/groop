@@ -28,19 +28,17 @@ Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud aut
 
 The wizard does not enable billing, create the OAuth client, create the Steam Web API key, or approve production deploys. The Google client secret and Steam Web API key stay in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
 
-Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD sets that flag when Secret Manager already has a latest version of `groop-steam-web-api-key`. After this lands on `main`, the first apply creates the secret container with Steam still off. Then add the key without re-running the full bootstrap wizard:
+Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD sets that flag when Secret Manager already has a latest version of `groop-steam-web-api-key`. After this lands on `main`, the first apply creates the secret container with Steam still off. Then add the key with the Steam-only wizard. Do not re-run the full bootstrap wizard.
 
 ```bash
-printf '%s' "$STEAM_WEB_API_KEY" | gcloud secrets versions add groop-steam-web-api-key \
-  --project=vk-groop \
-  --data-file=-
+./scripts/steam-key-wizard.sh
 ```
 
-The next CD apply mounts the key. Set the Steam key domain to the live Cloud Run host.
+The wizard captures the Steam Web API key, sets its Domain Name to the live Cloud Run host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
 
-The wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
+The bootstrap wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the bootstrap wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
-Re-running the wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.
+Re-running the bootstrap wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.
 
 The `$5` monthly alerts-only budget emails the project owner. It does not use Pub/Sub and does not cap spend.
 

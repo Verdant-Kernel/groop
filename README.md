@@ -45,11 +45,18 @@ Bootstrap, CD approval, the scale-to-zero **User**-survival check, and digest ro
 ./scripts/bootstrap-wizard.sh
 ```
 
+After Steam linking is on `main` and the first production apply has created `groop-steam-web-api-key`, add the Steam Web API key with:
+
+```bash
+./scripts/steam-key-wizard.sh
+```
+
 ## Layout
 
 - `backend/` — Go API, SQLite, OpenAPI
 - `frontend/` — React + Bun
 - `deploy/` — OpenTofu, Litestream, and production runbook
 - `scripts/bootstrap-wizard.sh` — first production apply and GitHub Environment
+- `scripts/steam-key-wizard.sh` — post-merge Steam Web API key and Cloud Run mount
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices
