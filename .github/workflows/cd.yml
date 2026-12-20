@@ -179,6 +179,10 @@ jobs:
           set -euo pipefail
           gcloud storage cp "$TFPLAN_URI" tfplan
 
+      # A named-revision pin would retire the Tofu revision at 0% traffic.
+      - name: Route Cloud Run traffic to latest
+        run: bash .github/scripts/production-cd.sh route-latest
+
       - name: Apply the published Tofu plan
         working-directory: ${{ env.TOFU_DIR }}
         run: |
@@ -186,7 +190,7 @@ jobs:
           tofu init -input=false
           tofu apply -input=false tfplan
 
-      - name: Deploy Cloud Run by digest
+      - name: Verify serving digest
         env:
           DIGEST: ${{ needs.plan.outputs.digest }}
-        run: bash .github/scripts/production-cd.sh deploy-digest "$DIGEST"
+        run: bash .github/scripts/production-cd.sh verify-serving-digest "$DIGEST"
