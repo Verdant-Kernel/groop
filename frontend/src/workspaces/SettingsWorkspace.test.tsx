@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useCallback, useEffect, useState } from "react";
-import "../api/client";
+import { client } from "../api/client";
 import { getGroup, getPlatformStatus, listGroups } from "../api/gen/sdk.gen";
 import type {
   GroupDetailBody,
@@ -257,6 +257,44 @@ async function renderSettings(options: HarnessProps) {
   await waitFor(() => {
     expect(screen.getByTestId("profile-settings")).toBeDefined();
   });
+}
+
+function delayFirstRequest(match: (method: string, path: string) => boolean) {
+  const inner = client.getConfig().fetch;
+  if (!inner) {
+    throw new Error("missing fetch");
+  }
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let notifyStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    notifyStarted = resolve;
+  });
+  let notifyDelivered!: () => void;
+  const delivered = new Promise<void>((resolve) => {
+    notifyDelivered = resolve;
+  });
+  let used = false;
+  client.setConfig({
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request
+          ? input
+          : new Request(input instanceof URL ? input : String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      const response = await inner(input, init);
+      if (!used && match(request.method.toUpperCase(), url.pathname)) {
+        used = true;
+        notifyStarted();
+        await blocked;
+        notifyDelivered();
+      }
+      return response;
+    }) as typeof fetch,
+  });
+  return { started, delivered, release };
 }
 
 test("Settings workspace lazily fetches Invite Link and Ownership on mount", async () => {
@@ -935,4 +973,96 @@ test("Group Settings keeps the wide split layout and labeled controls", async ()
   expect(screen.getByTestId("ownership-search").getAttribute("placeholder")).toBe(
     "Filter known Games…",
   );
+});
+
+test("a late initial Invite Link GET does not overwrite a rotated URL", async () => {
+  const clock = createFakeClock();
+  seed({ signedIn: ada }, clock);
+  const delayed = delayFirstRequest(
+    (method, path) => method === "GET" && path === "/api/groups/1/invite",
+  );
+  await renderSettings({ clock, clipboard: createFakeClipboard() });
+  await delayed.started;
+  await waitFor(() => {
+    expect(screen.getByTestId("rotate-invite")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("rotate-invite"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link").textContent).toContain("/invite/dev-invite-rotated");
+  });
+  delayed.release();
+  await delayed.delivered;
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(screen.getByTestId("invite-link").textContent).toContain("/invite/dev-invite-rotated");
+});
+
+test("a late initial Ownership GET does not overwrite Steam Ownership after connect", async () => {
+  const clock = createFakeClock();
+  seed({ signedIn: ada }, clock);
+  const delayed = delayFirstRequest(
+    (method, path) => method === "GET" && path === "/api/me/ownership",
+  );
+  await renderSettings({ clock, clipboard: createFakeClipboard() });
+  await delayed.started;
+  await waitFor(() => {
+    expect(screen.getByTestId("connect-steam")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("connect-steam"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Steam");
+  });
+  delayed.release();
+  await delayed.delivered;
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Steam");
+});
+
+test("unmounting Settings drops late Invite Link and Ownership responses", async () => {
+  const clock = createFakeClock();
+  const errors: Array<string | null> = [];
+  seed({ signedIn: drew }, clock);
+  const delayedInvite = delayFirstRequest(
+    (method, path) => method === "GET" && path === "/api/groups/1/invite",
+  );
+  const delayedOwnership = delayFirstRequest(
+    (method, path) => method === "GET" && path === "/api/me/ownership",
+  );
+  const platform = await getPlatformStatus();
+  const view = render(
+    <SettingsWorkspace
+      user={drew}
+      providers={["google", "discord"]}
+      devMode
+      activeGroup={listItem(defaultGroup, drew.id)}
+      groupDetail={detailFor(defaultGroup, drew.id)}
+      platformStatus={platform.data ?? null}
+      linkStatus={null}
+      linkError={null}
+      onGroupUpdated={() => undefined}
+      onGroupRemoved={() => undefined}
+      onPlatformChanged={() => undefined}
+      onOwnershipChanged={() => undefined}
+      onError={(message) => {
+        errors.push(message);
+      }}
+      clock={clock}
+      clipboard={createFakeClipboard()}
+    />,
+  );
+  await Promise.all([delayedInvite.started, delayedOwnership.started]);
+  view.unmount();
+  delayedInvite.release();
+  delayedOwnership.release();
+  await Promise.all([delayedInvite.delivered, delayedOwnership.delivered]);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(errors.filter((message) => message != null)).toEqual([]);
 });

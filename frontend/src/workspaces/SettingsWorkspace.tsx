@@ -112,6 +112,18 @@ export function SettingsWorkspace({
   const [nowMs, setNowMs] = useState(() => clock.now());
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const mountedRef = useRef(false);
+  const inviteGenRef = useRef(0);
+  const ownershipGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      inviteGenRef.current += 1;
+      ownershipGenRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (groupDetail?.name != null) {
@@ -120,24 +132,22 @@ export function SettingsWorkspace({
   }, [groupDetail?.name]);
 
   useEffect(() => {
-    let cancelled = false;
+    const gen = ++ownershipGenRef.current;
     void (async () => {
       const result = await listUserOwnership();
-      if (cancelled) {
+      if (!mountedRef.current || gen !== ownershipGenRef.current) {
         return;
       }
       if (result.data) {
         setOwnershipGames(result.data);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
-  const loadInvite = async (groupId: number, cancelled: { current: boolean }) => {
-    const invite = await getGroupInvite({ path: { id: groupId } });
-    if (cancelled.current) {
+  const loadInvite = async (nextGroupId: number) => {
+    const gen = ++inviteGenRef.current;
+    const invite = await getGroupInvite({ path: { id: nextGroupId } });
+    if (!mountedRef.current || gen !== inviteGenRef.current) {
       return;
     }
     if (invite.data) {
@@ -155,14 +165,11 @@ export function SettingsWorkspace({
 
   useEffect(() => {
     if (groupId == null) {
+      inviteGenRef.current += 1;
       setInviteLink(null);
       return;
     }
-    const cancelled = { current: false };
-    void loadInvite(groupId, cancelled);
-    return () => {
-      cancelled.current = true;
-    };
+    void loadInvite(groupId);
   }, [groupId, membersCanInvite]);
 
   useEffect(() => {
@@ -204,7 +211,11 @@ export function SettingsWorkspace({
   }, [steamNextSyncAt, clock]);
 
   async function refreshOwnership() {
+    const gen = ++ownershipGenRef.current;
     const updated = await listUserOwnership();
+    if (!mountedRef.current || gen !== ownershipGenRef.current) {
+      return;
+    }
     if (updated.data) {
       setOwnershipGames(updated.data);
     }
@@ -243,7 +254,8 @@ export function SettingsWorkspace({
       onError(errorDetail(result.error, "Could not update invite settings"));
       return;
     }
-    await loadInvite(activeGroup.id, { current: false });
+    inviteGenRef.current += 1;
+    await loadInvite(activeGroup.id);
     await onGroupUpdated();
   }
 
@@ -277,6 +289,7 @@ export function SettingsWorkspace({
       onError(errorDetail(result.error, "Could not rotate Invite Link"));
       return;
     }
+    inviteGenRef.current += 1;
     setInviteLink(`${window.location.origin}${result.data.url}`);
   }
 
@@ -345,6 +358,7 @@ export function SettingsWorkspace({
         onError(errorDetail(result.error, "Could not connect Steam"));
         return;
       }
+      ownershipGenRef.current += 1;
       await refreshOwnership();
       await onPlatformChanged();
     } finally {
@@ -361,6 +375,7 @@ export function SettingsWorkspace({
         onError(errorDetail(result.error, "Could not sync Steam library"));
         return;
       }
+      ownershipGenRef.current += 1;
       await refreshOwnership();
       await onPlatformChanged();
     } finally {
@@ -377,6 +392,7 @@ export function SettingsWorkspace({
         onError(errorDetail(result.error, "Could not unlink Steam"));
         return;
       }
+      ownershipGenRef.current += 1;
       await refreshOwnership();
       await onPlatformChanged();
     } finally {
@@ -399,6 +415,7 @@ export function SettingsWorkspace({
         return;
       }
     }
+    ownershipGenRef.current += 1;
     await refreshOwnership();
     await onOwnershipChanged();
   }
