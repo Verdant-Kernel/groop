@@ -58,10 +58,14 @@ INSERT INTO games (steam_app_id, name)
 VALUES (?, ?)
 ON CONFLICT (steam_app_id) DO UPDATE SET
     name = excluded.name
-RETURNING id, steam_app_id, igdb_id, name, cover_url, created_at;
+RETURNING id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store;
 
 -- name: GetGame :one
-SELECT id, steam_app_id, igdb_id, name, cover_url, created_at
+SELECT id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
 FROM games
 WHERE id = ?;
 

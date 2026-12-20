@@ -35,13 +35,16 @@ func (s *Server) seedDevGroups(ctx context.Context) error {
 		ids[persona.Subject] = id
 	}
 
+	seeded := make([]gendb.Game, 0, len(dev.Games))
 	for _, game := range dev.Games {
-		if _, upsertErr := q.UpsertSteamGame(ctx, gendb.UpsertSteamGameParams{
+		saved, upsertErr := q.UpsertSteamGame(ctx, gendb.UpsertSteamGameParams{
 			SteamAppID: sql.NullInt64{Int64: game.AppID, Valid: true},
 			Name:       game.Name,
-		}); upsertErr != nil {
+		})
+		if upsertErr != nil {
 			return upsertErr
 		}
+		seeded = append(seeded, saved)
 	}
 
 	groups, err := q.ListGroupsByUser(ctx, ids["ada"])
@@ -71,7 +74,10 @@ func (s *Server) seedDevGroups(ctx context.Context) error {
 			}
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.enrichGames(ctx, seeded, false)
 }
 
 func ensureDevUser(ctx context.Context, q *gendb.Queries, persona dev.User) (int64, error) {

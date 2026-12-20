@@ -351,6 +351,7 @@ func (s *Server) syncSteam(ctx context.Context, in *sessionInput) (*platformAcco
 	if err := tx.Commit(); err != nil {
 		return nil, huma.Error500InternalServerError("Steam sync failed")
 	}
+	s.enrichOwnedBatch(ctx, user.ID)
 	return &platformAccountOutput{Body: body}, nil
 }
 
@@ -442,6 +443,7 @@ func (s *Server) connectAndSyncSteam(ctx context.Context, userID int64, steamID,
 	if err := tx.Commit(); err != nil {
 		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
 	}
+	s.enrichOwnedBatch(ctx, userID)
 	return body, nil
 }
 

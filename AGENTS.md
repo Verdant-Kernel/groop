@@ -52,6 +52,7 @@ This repository is a single-repo full-stack web application designed for autonom
   - `frontend/src/api/gen/**` (owned by `@hey-api/openapi-ts`)
   - Whenever you change SQL queries or Go API handlers/schemas, run `make gen` immediately.
 - **Definition of Done**: No task is complete until `make check` exits with code `0`.
+- **Setup wizards**: If the ticket adds a human-only secret, dashboard, or production mount, the same PR commits a `/wizard` script. See `docs/agents/wizards.md`.
 - **Keep Domain Scope Minimal During Bootstrap**: Do not invent complex domain tables or business logic during initial scaffolding. Stick to core infrastructure tables (`users`, `user_identities`, `sync_runs`) and health/auth/example endpoints until domain requirements are specified.
 
 ---
@@ -149,4 +150,8 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 ### Pull requests
 
 UI-changing pull requests include before and after screenshots in Evidence. Follow `.agents/skills/pr/SKILL.md`.
+
+### Setup wizards
+
+Human-only credential and production-setup steps ship as committed wizards. See `docs/agents/wizards.md`.
 

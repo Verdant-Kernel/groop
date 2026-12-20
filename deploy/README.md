@@ -44,6 +44,14 @@ Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD s
 
 The Steam wizard captures the Steam Web API key, sets its Domain Name to the live Cloud Run host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
 
+Cloud Run mounts IGDB only when Tofu `enable_igdb` is true. After IGDB Tofu is on `main`, the next apply creates `groop-igdb-client-secret` with IGDB still off. Then add Twitch/IGDB credentials with:
+
+```bash
+./scripts/igdb-wizard.sh
+```
+
+The IGDB wizard captures the Twitch Client ID and Client Secret, writes a `groop-igdb-client-secret` version, and applies Tofu with the currently serving image so Cloud Run mounts IGDB. Later CD applies keep IGDB on when Cloud Run already has `IGDB_CLIENT_ID`.
+
 The bootstrap wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the bootstrap wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
 Re-running the bootstrap wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.

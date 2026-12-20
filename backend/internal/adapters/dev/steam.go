@@ -23,6 +23,7 @@ var Games = []ports.SteamOwnedGame{
 	{AppID: 427520, Name: "Factorio"},
 	{AppID: 892970, Name: "Valheim"},
 	{AppID: 264710, Name: "Subnautica"},
+	{AppID: 9000001, Name: "Starminer"},
 }
 
 // SteamAccountForEmail returns a deterministic mock SteamID64 and display name for a dev User.
@@ -88,6 +89,7 @@ func (SteamProvider) GetOwnedGames(_ context.Context, steamID string) (ports.Ste
 			{AppID: 548430, Name: "Deep Rock Galactic", PlaytimeMinutes: 390},
 			{AppID: 289070, Name: "Sid Meier's Civilization VI", PlaytimeMinutes: 1450},
 			{AppID: 427520, Name: "Factorio", PlaytimeMinutes: 2100},
+			{AppID: 9000001, Name: "Starminer", PlaytimeMinutes: 0},
 		}}, nil
 	case "76561198000000003": // Casey — private Steam "Game details" setting
 		return ports.SteamLibrary{Private: true}, nil

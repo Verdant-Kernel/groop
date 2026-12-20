@@ -54,3 +54,10 @@ else
   echo "FAIL wizard would unmount Discord by omitting enable_discord" >&2
   exit 1
 fi
+
+if grep -q -- '-var="enable_igdb=${ENABLE_IGDB}"' "$SCRIPT"; then
+  echo "ok wizard keeps IGDB Tofu vars while mounting Steam"
+else
+  echo "FAIL wizard would unmount IGDB by omitting enable_igdb" >&2
+  exit 1
+fi

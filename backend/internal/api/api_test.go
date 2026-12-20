@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
-	"github.com/Verdant-Kernel/groop/backend/internal/adapters/live"
 	"github.com/Verdant-Kernel/groop/backend/internal/api"
 	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	"github.com/Verdant-Kernel/groop/backend/internal/db"
@@ -372,21 +371,14 @@ func TestInternalSyncRequiresToken(t *testing.T) {
 	if err := json.NewDecoder(okResp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Status != "ok" || body.Count != 1 {
-		t.Fatalf("dev sync status=%q count=%d, want fixture catalog count 1", body.Status, body.Count)
+	if body.Status != "ok" {
+		t.Fatalf("dev sync status=%q count=%d, want ok", body.Status, body.Count)
 	}
 }
 
 func TestProductionInternalSyncSucceedsWithoutExternalCatalog(t *testing.T) {
 	cfg := testConfig(t, false)
-	catalogHits := 0
-	catalog := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		catalogHits++
-	}))
-	t.Cleanup(catalog.Close)
-	cfg.ExternalDataBaseURL = catalog.URL
-
-	srv := startServerWithData(t, cfg, stubGoogle("user@example.com"), live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey))
+	srv := startServer(t, cfg, stubGoogle("user@example.com"))
 
 	missing := postInternalSync(t, srv, "")
 	defer func() { _ = missing.Body.Close() }()
@@ -406,26 +398,23 @@ func TestProductionInternalSyncSucceedsWithoutExternalCatalog(t *testing.T) {
 		body, _ := io.ReadAll(okResp.Body)
 		t.Fatalf("sync status %d body %s, want 2XX", okResp.StatusCode, body)
 	}
-	if catalogHits != 0 {
-		t.Fatalf("production sync fetched external catalog %d time(s)", catalogHits)
-	}
 }
 
-func TestProductionInternalSyncSucceedsWithoutExternalDataURL(t *testing.T) {
+func TestProductionInternalSyncSucceedsWithoutIGDBCredentials(t *testing.T) {
 	cfg := testConfig(t, false)
-	srv := startServerWithData(t, cfg, stubGoogle("user@example.com"), live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey))
+	srv := startServer(t, cfg, stubGoogle("user@example.com"))
 
 	okResp := postInternalSync(t, srv, "test-internal-token")
 	defer func() { _ = okResp.Body.Close() }()
 	if okResp.StatusCode < 200 || okResp.StatusCode > 299 {
 		body, _ := io.ReadAll(okResp.Body)
-		t.Fatalf("sync status %d body %s, want 2XX without EXTERNAL_DATA_BASE_URL", okResp.StatusCode, body)
+		t.Fatalf("sync status %d body %s, want 2XX without IGDB credentials", okResp.StatusCode, body)
 	}
 }
 
 func TestOpenAPIIncludesCoreOperations(t *testing.T) {
 	cfg := testConfig(t, true)
-	_, apiInst := api.New(cfg, nil, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, dev.DataProvider{})
+	_, apiInst := api.New(cfg, nil, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")})
 	spec, err := api.OpenAPIJSON(apiInst)
 	if err != nil {
 		t.Fatal(err)
@@ -936,27 +925,17 @@ func devLogin(t *testing.T, base, subject string) *http.Cookie {
 
 func startServer(t *testing.T, cfg config.Config, google ports.AuthProvider) *httptest.Server {
 	t.Helper()
-	return startServerWithData(t, cfg, google, dev.DataProvider{})
-}
-
-func startServerWithData(t *testing.T, cfg config.Config, google ports.AuthProvider, data ports.ExternalDataProvider) *httptest.Server {
-	t.Helper()
-	return startServerWithProvidersAndData(t, cfg, map[string]ports.AuthProvider{"google": google}, data)
+	return startServerProviders(t, cfg, map[string]ports.AuthProvider{"google": google})
 }
 
 func startServerProviders(t *testing.T, cfg config.Config, login map[string]ports.AuthProvider) *httptest.Server {
-	t.Helper()
-	return startServerWithProvidersAndData(t, cfg, login, dev.DataProvider{})
-}
-
-func startServerWithProvidersAndData(t *testing.T, cfg config.Config, login map[string]ports.AuthProvider, data ports.ExternalDataProvider) *httptest.Server {
 	t.Helper()
 	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	handler, _ := api.New(cfg, sqlDB, login, data)
+	handler, _ := api.New(cfg, sqlDB, login)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	return srv

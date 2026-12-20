@@ -8,18 +8,21 @@ import {
   devConnectSteam,
   devLogin,
   getGroup,
+  getGroupGame,
   getGroupInvite,
   getMe,
   getPlatformStatus,
   joinInvite,
   leaveGroup,
   listDevUsers,
+  listGroupGames,
   listGroups,
   listLoginProviders,
   listUserOwnership,
   logout,
   previewInvite,
   removeGroupMember,
+  refreshGameMetadata,
   removeManualOwnership,
   rotateGroupInvite,
   syncSteam,
@@ -30,15 +33,48 @@ import {
 import type {
   DevUserBody,
   GroupDetailBody,
+  GroupGameDetailBody,
+  GroupGameListItem,
   GroupListItem,
   InvitePreviewBody,
   PlatformAccountBody,
   PlatformStatusBody,
+  SourceRecord,
   UserBody,
   UserGameOwnershipItem,
 } from "./api/gen/types.gen";
 
 type View = "session-finder" | "games" | "upcoming" | "discover" | "needs-info" | "settings";
+
+function formatSourceRecord(record: SourceRecord): string {
+  const parts: string[] = [];
+  if (record.onlineCoopMax) {
+    parts.push(`co-op ${record.onlineCoopMax}`);
+  }
+  if (record.onlineMax) {
+    parts.push(`online ${record.onlineMax}`);
+  }
+  if (record.lanMax) {
+    parts.push(`LAN ${record.lanMax}`);
+  }
+  if (record.localMax) {
+    parts.push(`local ${record.localMax}`);
+  }
+  if ((record.modes ?? []).length > 0) {
+    parts.push((record.modes ?? []).join(", "));
+  }
+  if (record.freeToPlay) {
+    parts.push("free-to-play");
+  }
+  const tags = [...(record.tags ?? []), ...(record.genres ?? [])];
+  if (tags.length > 0) {
+    parts.push(tags.join(", "));
+  }
+  if (record.releaseStage) {
+    parts.push(record.releaseStage.replace("_", " "));
+  }
+  return parts.length > 0 ? ` ${parts.join(" · ")}` : " no source fields";
+}
 
 function DevUserButtons({
   users,
@@ -186,6 +222,29 @@ export function App() {
   const [ownershipSearch, setOwnershipSearch] = useState("");
   const [steamBusy, setSteamBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [groupGames, setGroupGames] = useState<GroupGameListItem[]>([]);
+  const [gamesSearch, setGamesSearch] = useState("");
+  const [showSinglePlayer, setShowSinglePlayer] = useState(false);
+  const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
+  const [gamesBusy, setGamesBusy] = useState(false);
+
+  const loadGroupGames = useCallback(
+    async (groupId: number, search: string, includeSinglePlayer: boolean) => {
+      const result = await listGroupGames({
+        path: { id: groupId },
+        query: { q: search || undefined, includeSinglePlayer },
+      });
+      if (result.data) {
+        setGroupGames(result.data);
+        return;
+      }
+      setGroupGames([]);
+      if (result.error) {
+        setError(errorDetail(result.error, "Could not load Games"));
+      }
+    },
+    [],
+  );
 
   const loadPlatformAndOwnership = useCallback(async () => {
     const [platformRes, ownershipRes] = await Promise.all([
@@ -286,6 +345,8 @@ export function App() {
       setGroupDetail(null);
       setPlatformStatus(null);
       setOwnershipGames([]);
+      setGroupGames([]);
+      setSelectedGame(null);
     }
     setReady(true);
   }, [acceptInvite, loadGroupDetail, loadGroups, loadPlatformAndOwnership]);
@@ -293,6 +354,13 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!user || !activeGroup || view !== "games") {
+      return;
+    }
+    void loadGroupGames(activeGroup.id, gamesSearch, showSinglePlayer);
+  }, [user, activeGroup, view, gamesSearch, showSinglePlayer, loadGroupGames]);
 
   const steamNextSyncAt =
     (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam")?.nextSyncAt ?? null;
@@ -398,6 +466,8 @@ export function App() {
     setGroupDetail(null);
     setPlatformStatus(null);
     setOwnershipGames([]);
+    setGroupGames([]);
+    setSelectedGame(null);
     setNavOpen(false);
   }
 
@@ -653,6 +723,52 @@ export function App() {
     const updated = await listUserOwnership();
     if (updated.data) {
       setOwnershipGames(updated.data);
+    }
+    if (activeGroup && view === "games") {
+      await loadGroupGames(activeGroup.id, gamesSearch, showSinglePlayer);
+    }
+    if (selectedGame && selectedGame.id === gameId && activeGroup) {
+      const detail = await getGroupGame({ path: { id: activeGroup.id, gameId } });
+      if (detail.data) {
+        setSelectedGame(detail.data);
+      }
+    }
+  }
+
+  async function openGame(gameId: number) {
+    if (!activeGroup) {
+      return;
+    }
+    setError(null);
+    const result = await getGroupGame({ path: { id: activeGroup.id, gameId } });
+    if (!result.data) {
+      setError(errorDetail(result.error, "Could not load Game"));
+      return;
+    }
+    setSelectedGame(result.data);
+  }
+
+  async function handleRefreshMetadata() {
+    if (!selectedGame || !activeGroup) {
+      return;
+    }
+    setError(null);
+    setGamesBusy(true);
+    try {
+      const result = await refreshGameMetadata({ path: { gameId: selectedGame.id } });
+      if (!result.data) {
+        setError(errorDetail(result.error, "Could not refresh metadata"));
+        return;
+      }
+      const detail = await getGroupGame({
+        path: { id: activeGroup.id, gameId: selectedGame.id },
+      });
+      if (detail.data) {
+        setSelectedGame(detail.data);
+      }
+      await loadGroupGames(activeGroup.id, gamesSearch, showSinglePlayer);
+    } finally {
+      setGamesBusy(false);
     }
   }
 
@@ -1302,6 +1418,137 @@ export function App() {
               </div>
             </section>
           </>
+        ) : view === "games" ? (
+          <section className="card wide" data-testid="view-games">
+            <h1>Games</h1>
+            {!activeGroup ? (
+              <p>Create or join a Group to browse Games owned by Members.</p>
+            ) : (
+              <>
+                <div className="settings-row games-toolbar">
+                  <input
+                    data-testid="games-search"
+                    value={gamesSearch}
+                    placeholder="Search Games…"
+                    onChange={(event) => setGamesSearch(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    role="switch"
+                    aria-checked={showSinglePlayer}
+                    data-testid="show-single-player"
+                    onClick={() => setShowSinglePlayer((open) => !open)}
+                  >
+                    Show single-player games: {showSinglePlayer ? "on" : "off"}
+                  </button>
+                </div>
+                {selectedGame ? (
+                  <div className="game-detail" data-testid="game-detail">
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="game-detail-back"
+                      onClick={() => setSelectedGame(null)}
+                    >
+                      Back to Games
+                    </button>
+                    <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
+                    <p data-testid="game-detail-cap">
+                      {selectedGame.cap.value
+                        ? `Up to ${selectedGame.cap.value} ${selectedGame.cap.kind ?? "players"} · ${selectedGame.cap.source}`
+                        : "Player cap unknown"}
+                    </p>
+                    <ul className="source-list" data-testid="game-detail-sources">
+                      {(selectedGame.sources ?? []).map((source) => (
+                        <li key={source.source} data-testid={`game-source-${source.source}`}>
+                          <strong>{source.source}</strong>
+                          <span>{formatSourceRecord(source.record)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="settings-row">
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-pressed={selectedGame.manualOwnedByMe}
+                        data-testid="game-detail-ownership"
+                        onClick={() =>
+                          void handleToggleManualOwnership(
+                            selectedGame.id,
+                            selectedGame.manualOwnedByMe,
+                          )
+                        }
+                      >
+                        {selectedGame.manualOwnedByMe ? "Remove manual Ownership" : "Mark owned"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="refresh-metadata"
+                        disabled={gamesBusy}
+                        onClick={() => void handleRefreshMetadata()}
+                      >
+                        Refresh metadata
+                      </button>
+                    </div>
+                  </div>
+                ) : groupGames.length === 0 ? (
+                  <p className="lede" data-testid="games-empty">
+                    No Games in this Group pool yet. Connect Steam or mark Ownership.
+                  </p>
+                ) : (
+                  <ul className="games-list" data-testid="games-list">
+                    {groupGames.map((game) => (
+                      <li key={game.id}>
+                        <button
+                          type="button"
+                          className="game-row"
+                          data-testid={`game-row-${game.id}`}
+                          onClick={() => void openGame(game.id)}
+                        >
+                          {game.coverUrl ? (
+                            <img className="game-cover" src={game.coverUrl} alt="" />
+                          ) : (
+                            <span className="game-cover placeholder" />
+                          )}
+                          <span className="game-row-body">
+                            <span className="game-title">{game.name}</span>
+                            <span className="game-meta">
+                              {game.releaseStage.replace("_", " ")}
+                              {(game.tags ?? []).length > 0
+                                ? ` · ${(game.tags ?? []).join(", ")}`
+                                : ""}
+                            </span>
+                            <span className="game-meta" data-testid={`game-cap-${game.id}`}>
+                              {game.cap.value
+                                ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
+                                : "Player cap unknown"}
+                            </span>
+                            <span className="owner-row" data-testid={`game-owners-${game.id}`}>
+                              {(game.owners ?? []).map((owner) => (
+                                <span
+                                  key={owner.userId}
+                                  className="owner-avatar"
+                                  title={owner.displayName}
+                                >
+                                  {owner.displayName.slice(0, 1)}
+                                </span>
+                              ))}
+                              <span>
+                                {game.ownerCount}{" "}
+                                {game.ownerCount === 1 ? "Member owns" : "Members own"}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </section>
         ) : (
           <section className="card" data-testid={`view-${view}`}>
             <h1>{current.label}</h1>

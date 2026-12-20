@@ -1,0 +1,248 @@
+// Package metadata resolves effective Game facts from stored source records.
+package metadata
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/Verdant-Kernel/groop/backend/internal/ports"
+)
+
+const (
+	// SourcePCGamingWiki is the PCGamingWiki catalog name used in attribution.
+	SourcePCGamingWiki = "PCGamingWiki"
+	// SourceIGDB is the IGDB catalog name used in attribution.
+	SourceIGDB = "IGDB"
+	// SourceSteamStore is the Steam Store catalog name used in attribution.
+	SourceSteamStore = "Steam Store"
+)
+
+// Resolved is the effective metadata for a Game plus per-field attribution.
+type Resolved struct {
+	OnlineMax          *int
+	OnlineMaxSource    string
+	OnlineCoopMax      *int
+	OnlineCoopSource   string
+	LanMax             *int
+	LanMaxSource       string
+	LocalMax           *int
+	LocalMaxSource     string
+	Modes              []string
+	ModesSource        string
+	FreeToPlay         bool
+	FreeToPlaySource   string
+	CoverURL           string
+	CoverSource        string
+	Tags               []string
+	TagsSource         string
+	ReleaseStage       string
+	ReleaseStageSource string
+	ReleaseDate        string
+	ReleaseDateSource  string
+	SinglePlayerOnly   bool
+	DisplayCap         *int
+	DisplayCapSource   string
+	DisplayCapKind     string
+}
+
+// ParseRecord decodes a stored source JSON blob. Empty input yields a zero record.
+func ParseRecord(raw string) ports.SourceRecord {
+	if strings.TrimSpace(raw) == "" {
+		return ports.SourceRecord{}
+	}
+	var rec ports.SourceRecord
+	_ = json.Unmarshal([]byte(raw), &rec)
+	return rec
+}
+
+// EncodeRecord stores a source record as JSON.
+func EncodeRecord(rec ports.SourceRecord) string {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// Resolve applies PCGamingWiki > IGDB > Steam Store precedence.
+func Resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
+	out := Resolved{ReleaseStage: "released"}
+	out.OnlineMax, out.OnlineMaxSource = pickInt(pcgw.OnlineMax, igdb.OnlineMax, steam.OnlineMax)
+	out.OnlineCoopMax, out.OnlineCoopSource = pickInt(pcgw.OnlineCoopMax, igdb.OnlineCoopMax, steam.OnlineCoopMax)
+	out.LanMax, out.LanMaxSource = pickInt(pcgw.LanMax, igdb.LanMax, steam.LanMax)
+	out.LocalMax, out.LocalMaxSource = pickInt(pcgw.LocalMax, igdb.LocalMax, steam.LocalMax)
+	out.Modes, out.ModesSource = pickStrings(pcgw.Modes, igdb.Modes, steam.Modes)
+	if ftp, src, ok := pickBool(pcgw.FreeToPlay, igdb.FreeToPlay, steam.FreeToPlay); ok {
+		out.FreeToPlay = ftp
+		out.FreeToPlaySource = src
+	}
+	out.CoverURL, out.CoverSource = pickString(pcgw.CoverURL, igdb.CoverURL, steam.CoverURL)
+	out.Tags, out.TagsSource = pickStrings(mergeTags(pcgw), mergeTags(igdb), mergeTags(steam))
+	if stage, src := pickString(pcgw.ReleaseStage, igdb.ReleaseStage, steam.ReleaseStage); stage != "" {
+		out.ReleaseStage = stage
+		out.ReleaseStageSource = src
+	}
+	out.ReleaseDate, out.ReleaseDateSource = pickString(pcgw.ReleaseDate, igdb.ReleaseDate, steam.ReleaseDate)
+	out.SinglePlayerOnly = confirmedSinglePlayer(out, pcgw, igdb, steam)
+	out.DisplayCap, out.DisplayCapSource, out.DisplayCapKind = displayCap(out)
+	return out
+}
+
+func mergeTags(rec ports.SourceRecord) []string {
+	if len(rec.Tags) == 0 {
+		return rec.Genres
+	}
+	if len(rec.Genres) == 0 {
+		return rec.Tags
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(rec.Tags)+len(rec.Genres))
+	for _, item := range append(append([]string{}, rec.Tags...), rec.Genres...) {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		key := strings.ToLower(item)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	return out
+}
+
+func pickInt(pcgw, igdb, steam *int) (*int, string) {
+	if capPresent(pcgw) {
+		return pcgw, SourcePCGamingWiki
+	}
+	if capPresent(igdb) {
+		return igdb, SourceIGDB
+	}
+	if capPresent(steam) {
+		return steam, SourceSteamStore
+	}
+	return nil, ""
+}
+
+func capPresent(v *int) bool {
+	return v != nil && *v > 0
+}
+
+func pickBool(pcgw, igdb, steam *bool) (bool, string, bool) {
+	if pcgw != nil {
+		return *pcgw, SourcePCGamingWiki, true
+	}
+	if igdb != nil {
+		return *igdb, SourceIGDB, true
+	}
+	if steam != nil {
+		return *steam, SourceSteamStore, true
+	}
+	return false, "", false
+}
+
+func pickString(pcgw, igdb, steam string) (string, string) {
+	if strings.TrimSpace(pcgw) != "" {
+		return pcgw, SourcePCGamingWiki
+	}
+	if strings.TrimSpace(igdb) != "" {
+		return igdb, SourceIGDB
+	}
+	if strings.TrimSpace(steam) != "" {
+		return steam, SourceSteamStore
+	}
+	return "", ""
+}
+
+func pickStrings(pcgw, igdb, steam []string) ([]string, string) {
+	if len(pcgw) > 0 {
+		return pcgw, SourcePCGamingWiki
+	}
+	if len(igdb) > 0 {
+		return igdb, SourceIGDB
+	}
+	if len(steam) > 0 {
+		return steam, SourceSteamStore
+	}
+	return []string{}, ""
+}
+
+func confirmedSinglePlayer(res Resolved, pcgw, igdb, steam ports.SourceRecord) bool {
+	if capGreaterThanOne(res.OnlineMax) || capGreaterThanOne(res.OnlineCoopMax) || capGreaterThanOne(res.LanMax) || capGreaterThanOne(res.LocalMax) {
+		return false
+	}
+	if hasMultiplayerMode(res.Modes) {
+		return false
+	}
+	if flaggedSingle(pcgw) || flaggedSingle(igdb) || flaggedSingle(steam) {
+		return true
+	}
+	return false
+}
+
+func flaggedSingle(rec ports.SourceRecord) bool {
+	if rec.SinglePlayerOnly != nil && *rec.SinglePlayerOnly {
+		return true
+	}
+	if len(rec.Modes) == 1 && strings.EqualFold(rec.Modes[0], "singleplayer") {
+		return true
+	}
+	return false
+}
+
+func hasMultiplayerMode(modes []string) bool {
+	for _, mode := range modes {
+		switch strings.ToLower(strings.TrimSpace(mode)) {
+		case "coop", "co-op", "pvp", "multiplayer", "mmo":
+			return true
+		}
+	}
+	return false
+}
+
+func capGreaterThanOne(v *int) bool {
+	return v != nil && *v > 1
+}
+
+func displayCap(res Resolved) (*int, string, string) {
+	type cand struct {
+		v    *int
+		src  string
+		kind string
+	}
+	var best cand
+	for _, c := range []cand{
+		{res.OnlineCoopMax, res.OnlineCoopSource, "co-op"},
+		{res.OnlineMax, res.OnlineMaxSource, "multiplayer"},
+		{res.LanMax, res.LanMaxSource, "LAN"},
+		{res.LocalMax, res.LocalMaxSource, "local"},
+	} {
+		if c.v == nil {
+			continue
+		}
+		if best.v == nil || sourceRank(c.src) > sourceRank(best.src) {
+			best = c
+		}
+	}
+	return best.v, best.src, best.kind
+}
+
+func sourceRank(src string) int {
+	switch src {
+	case SourcePCGamingWiki:
+		return 3
+	case SourceIGDB:
+		return 2
+	case SourceSteamStore:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// Int is a helper for fixture and adapter literals.
+func Int(v int) *int { return &v }
+
+// Bool is a helper for fixture and adapter literals.
+func Bool(v bool) *bool { return &v }

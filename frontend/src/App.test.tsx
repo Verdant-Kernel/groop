@@ -529,6 +529,114 @@ function stubFetch(options?: {
       );
     }
 
+    const groupGamesMatch = path.match(/^\/api\/groups\/(\d+)\/games$/);
+    if (groupGamesMatch && method === "GET") {
+      const includeSP =
+        new URL(url, "http://localhost").searchParams.get("includeSinglePlayer") === "true";
+      const q = (new URL(url, "http://localhost").searchParams.get("q") ?? "").toLowerCase();
+      const owners = [
+        { userId: 1, displayName: "Ada" },
+        { userId: 2, displayName: "Blake" },
+      ];
+      const games = [
+        {
+          id: 1,
+          name: "HELLDIVERS 2",
+          coverUrl: "",
+          releaseStage: "released",
+          tags: ["TPS"],
+          owners,
+          ownerCount: 2,
+          singlePlayerOnly: false,
+          freeToPlay: false,
+          cap: { value: 4, source: "PCGamingWiki", kind: "co-op" },
+          modes: ["coop"],
+          enrichmentStatus: "ok",
+          ownedByMe: true,
+          manualOwnedByMe: (manualOwned[currentUser.id] ?? new Set()).has(1),
+        },
+        {
+          id: 8,
+          name: "Subnautica",
+          coverUrl: "",
+          releaseStage: "released",
+          tags: ["Survival"],
+          owners: [{ userId: 1, displayName: "Ada" }],
+          ownerCount: 1,
+          singlePlayerOnly: true,
+          freeToPlay: false,
+          cap: {},
+          modes: ["singleplayer"],
+          enrichmentStatus: "ok",
+          ownedByMe: true,
+          manualOwnedByMe: false,
+        },
+      ]
+        .filter((game) => includeSP || !game.singlePlayerOnly)
+        .filter((game) => !q || game.name.toLowerCase().includes(q));
+      return jsonResponse(games);
+    }
+
+    const groupGameMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)$/);
+    if (groupGameMatch && method === "GET") {
+      const gameId = Number(groupGameMatch[2]);
+      const manual = (manualOwned[currentUser.id] ?? new Set()).has(gameId);
+      return jsonResponse({
+        id: gameId,
+        name: gameId === 8 ? "Subnautica" : "HELLDIVERS 2",
+        coverUrl: "",
+        releaseStage: "released",
+        tags: ["TPS"],
+        owners: [{ userId: 1, displayName: "Ada" }],
+        ownerCount: 1,
+        singlePlayerOnly: gameId === 8,
+        freeToPlay: false,
+        cap: gameId === 8 ? {} : { value: 4, source: "PCGamingWiki", kind: "co-op" },
+        modes: gameId === 8 ? ["singleplayer"] : ["coop"],
+        enrichmentStatus: "ok",
+        ownedByMe: true,
+        manualOwnedByMe: manual,
+        attribution: { cap: "PCGamingWiki" },
+        sources: [
+          {
+            source: "PCGamingWiki",
+            record: {
+              onlineCoopMax: 4,
+              modes: ["coop"],
+              tags: ["TPS"],
+              releaseStage: "released",
+              freeToPlay: false,
+            },
+          },
+          { source: "IGDB", record: { onlineCoopMax: 0, releaseStage: "released" } },
+          { source: "Steam Store", record: { releaseStage: "released" } },
+        ],
+      });
+    }
+
+    const refreshMatch = path.match(/^\/api\/games\/(\d+)\/refresh-metadata$/);
+    if (refreshMatch && method === "POST") {
+      const gameId = Number(refreshMatch[1]);
+      return jsonResponse({
+        id: gameId,
+        name: "HELLDIVERS 2",
+        coverUrl: "",
+        releaseStage: "released",
+        tags: ["TPS"],
+        owners: [],
+        ownerCount: 0,
+        singlePlayerOnly: false,
+        freeToPlay: false,
+        cap: { value: 4, source: "PCGamingWiki", kind: "co-op" },
+        modes: ["coop"],
+        enrichmentStatus: "ok",
+        ownedByMe: true,
+        manualOwnedByMe: false,
+        attribution: { cap: "PCGamingWiki" },
+        sources: [{ source: "PCGamingWiki", record: { onlineCoopMax: 4 } }],
+      });
+    }
+
     const manualMatch = path.match(/^\/api\/me\/ownership\/(\d+)$/);
     if (manualMatch) {
       const gameId = Number(manualMatch[1]);
@@ -1089,6 +1197,40 @@ test("returning from successful provider link opens Profile Settings and shows n
   expect(screen.queryByTestId("link-provider-discord")).toBeNull();
   expect(screen.getByTestId("profile-link-status").textContent).toContain("Discord");
   expect(window.location.search).toBe("");
+});
+
+test("Games view hides single-player Games, reveals them on toggle, and opens provenance", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-list")).toBeDefined();
+  });
+  expect(screen.getByTestId("game-row-1").textContent).toContain("HELLDIVERS 2");
+  expect(screen.getByTestId("game-cap-1").textContent).toContain("PCGamingWiki");
+  expect(screen.queryByTestId("game-row-8")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("show-single-player"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-8")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail")).toBeDefined();
+  });
+  expect(screen.getByTestId("game-source-PCGamingWiki").textContent).toContain("PCGamingWiki");
+  expect(screen.getByTestId("game-source-PCGamingWiki").textContent).toContain("co-op 4");
+  expect(screen.getByTestId("game-source-PCGamingWiki").textContent).toContain("coop");
+  expect(screen.getByTestId("game-detail-ownership")).toBeDefined();
+  fireEvent.click(screen.getByTestId("refresh-metadata"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-cap").textContent).toContain("PCGamingWiki");
+  });
 });
 
 test("returning from cross-User link conflict opens Profile Settings with a clear error alert", async () => {

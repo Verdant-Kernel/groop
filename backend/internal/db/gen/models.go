@@ -9,12 +9,29 @@ import (
 )
 
 type Game struct {
-	ID         int64         `json:"id"`
-	SteamAppID sql.NullInt64 `json:"steam_app_id"`
-	IgdbID     sql.NullInt64 `json:"igdb_id"`
-	Name       string        `json:"name"`
-	CoverUrl   string        `json:"cover_url"`
-	CreatedAt  string        `json:"created_at"`
+	ID                 int64          `json:"id"`
+	SteamAppID         sql.NullInt64  `json:"steam_app_id"`
+	IgdbID             sql.NullInt64  `json:"igdb_id"`
+	Name               string         `json:"name"`
+	CoverUrl           string         `json:"cover_url"`
+	CreatedAt          string         `json:"created_at"`
+	ReleaseStage       string         `json:"release_stage"`
+	ReleaseDate        sql.NullString `json:"release_date"`
+	StageChangedAt     sql.NullString `json:"stage_changed_at"`
+	IsSinglePlayerOnly int64          `json:"is_single_player_only"`
+	EnrichmentStatus   string         `json:"enrichment_status"`
+	EnrichedAt         sql.NullString `json:"enriched_at"`
+	SourcePcgamingwiki sql.NullString `json:"source_pcgamingwiki"`
+	SourceIgdb         sql.NullString `json:"source_igdb"`
+	SourceSteamStore   sql.NullString `json:"source_steam_store"`
+}
+
+type GameStageTransition struct {
+	ID        int64  `json:"id"`
+	GameID    int64  `json:"game_id"`
+	FromStage string `json:"from_stage"`
+	ToStage   string `json:"to_stage"`
+	ChangedAt string `json:"changed_at"`
 }
 
 type Group struct {

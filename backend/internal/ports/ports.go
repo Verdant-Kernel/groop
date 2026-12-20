@@ -41,13 +41,32 @@ type SteamProvider interface {
 	GetOwnedGames(ctx context.Context, steamID string) (SteamLibrary, error)
 }
 
-// ExternalRecord is a deterministic unit of ingested third-party data.
-type ExternalRecord struct {
-	ID    string
-	Value string
+// GameRef identifies a local Game for metadata lookup.
+type GameRef struct {
+	ID         int64
+	SteamAppID int64
+	IGDBID     int64
+	Name       string
 }
 
-// ExternalDataProvider hides third-party data APIs from the rest of the app.
-type ExternalDataProvider interface {
-	Fetch(ctx context.Context) ([]ExternalRecord, error)
+// SourceRecord is structured metadata from one external source.
+type SourceRecord struct {
+	IGDBID           int64    `json:"igdbId,omitempty"`
+	OnlineMax        *int     `json:"onlineMax,omitempty"`
+	OnlineCoopMax    *int     `json:"onlineCoopMax,omitempty"`
+	LanMax           *int     `json:"lanMax,omitempty"`
+	LocalMax         *int     `json:"localMax,omitempty"`
+	Modes            []string `json:"modes,omitempty"`
+	FreeToPlay       *bool    `json:"freeToPlay,omitempty"`
+	CoverURL         string   `json:"coverUrl,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
+	Genres           []string `json:"genres,omitempty"`
+	ReleaseStage     string   `json:"releaseStage,omitempty"`
+	ReleaseDate      string   `json:"releaseDate,omitempty"`
+	SinglePlayerOnly *bool    `json:"singlePlayerOnly,omitempty"`
+}
+
+// MetadataSource looks up Game metadata from one external catalog.
+type MetadataSource interface {
+	Fetch(ctx context.Context, games []GameRef) (map[int64]SourceRecord, error)
 }

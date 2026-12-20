@@ -1,0 +1,29 @@
+package metadata
+
+import (
+	"testing"
+
+	"github.com/Verdant-Kernel/groop/backend/internal/ports"
+)
+
+func TestDisplayCapPrefersHigherRankedSource(t *testing.T) {
+	got := Resolve(
+		ports.SourceRecord{OnlineMax: Int(4)},
+		ports.SourceRecord{OnlineCoopMax: Int(2)},
+		ports.SourceRecord{},
+	)
+	if got.DisplayCap == nil || *got.DisplayCap != 4 || got.DisplayCapSource != SourcePCGamingWiki {
+		t.Fatalf("display cap=%v source=%s kind=%s", got.DisplayCap, got.DisplayCapSource, got.DisplayCapKind)
+	}
+}
+
+func TestConfirmedSinglePlayerFromModes(t *testing.T) {
+	got := Resolve(
+		ports.SourceRecord{Modes: []string{"singleplayer"}, SinglePlayerOnly: Bool(true)},
+		ports.SourceRecord{},
+		ports.SourceRecord{},
+	)
+	if !got.SinglePlayerOnly {
+		t.Fatal("expected confirmed single-player")
+	}
+}

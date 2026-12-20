@@ -12,4 +12,5 @@ Groop ships as one production Cloud Run service in `vk-groop` (`europe-north1`),
 
 - Preview deploys, custom domains, and Steam production credentials wait for later issues.
 - Discord production login is optional. Tofu creates `groop-discord-client-secret`. Cloud Run mounts Discord only when `enable_discord` is true, after the credentials wizard writes a secret version and applies that flag.
+- IGDB production credentials are optional. Tofu creates `groop-igdb-client-secret`. Cloud Run mounts IGDB only when `enable_igdb` is true, after the IGDB wizard writes a secret version and applies that flag.
 - Fork pull requests never receive GCP credentials; only `main` workflow runs can federate.
