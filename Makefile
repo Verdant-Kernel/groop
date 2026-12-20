@@ -14,6 +14,7 @@ check: gen
 	bash .github/scripts/production-cd.test.sh
 	bash scripts/credentials-wizard.test.sh
 	bash scripts/steam-key-wizard.test.sh
+	bash scripts/update-allowed-emails.test.sh
 
 # Mocked local defaults: .env.local, then legacy .env.
 DEV_FILE ?= $(shell if [ -f .env.local ]; then echo .env.local; elif [ -f .env ]; then echo .env; fi)

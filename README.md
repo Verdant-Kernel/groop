@@ -67,6 +67,12 @@ After Steam linking is on `main` and the first production apply has created `gro
 ./scripts/steam-key-wizard.sh
 ```
 
+Keep the production email allowlist in gitignored `.env.allowed-emails`, one address per line, then apply it with:
+
+```bash
+./scripts/update-allowed-emails.sh
+```
+
 ## Layout
 
 - `backend/` — Go API, SQLite, OpenAPI
@@ -75,5 +81,6 @@ After Steam linking is on `main` and the first production apply has created `gro
 - `scripts/bootstrap-wizard.sh` — first production apply and GitHub Environment
 - `scripts/credentials-wizard.sh` — Discord OAuth2 secret and optional Steam Web API key
 - `scripts/steam-key-wizard.sh` — post-merge Steam Web API key and Cloud Run mount
+- `scripts/update-allowed-emails.sh` — production email allowlist from `.env.allowed-emails`
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices

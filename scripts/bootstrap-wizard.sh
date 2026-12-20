@@ -259,17 +259,25 @@ load_optional_login_vars() {
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID=""
   ENABLE_STEAM="false"
-  local line
+  LIVE_EMAIL_ALLOWLIST=""
+  LIVE_EMAIL_ALLOWLIST_SET=0
+  local discovered line
   if ! cloud_run_exists; then
     return
   fi
+  discovered="$(bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" discover-tofu-vars)" \
+    || die "Could not read the live Cloud Run Tofu variables."
   while IFS= read -r line; do
     case "$line" in
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
+      TF_VAR_email_allowlist=*)
+        LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
+        LIVE_EMAIL_ALLOWLIST_SET=1
+        ;;
     esac
-  done < <(bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" discover-tofu-vars)
+  done <<< "$discovered"
 }
 
 tofu_var_args() {
@@ -283,6 +291,9 @@ tofu_var_args() {
   )
   if [[ "$ENABLE_DISCORD" == "true" ]]; then
     TOFU_VARS+=(-var="discord_client_id=${DISCORD_CLIENT_ID}")
+  fi
+  if [[ "${LIVE_EMAIL_ALLOWLIST_SET:-0}" == "1" ]]; then
+    TOFU_VARS+=(-var="email_allowlist=${LIVE_EMAIL_ALLOWLIST}")
   fi
 }
 
@@ -642,4 +653,7 @@ pause "Press Enter to finish."
 finish
 }
 
-run_wizard "$@"; exit
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  run_wizard "$@"
+  exit
+fi

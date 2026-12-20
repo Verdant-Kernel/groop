@@ -282,11 +282,15 @@ tofu_has_var() {
 }
 
 load_tofu_vars() {
-  local line
+  local discovered line
   IMAGE="$(bash "$CD_SCRIPT" serving-image)"
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID_LIVE=""
   ENABLE_STEAM=""
+  LIVE_EMAIL_ALLOWLIST=""
+  LIVE_EMAIL_ALLOWLIST_SET=0
+  discovered="$(bash "$CD_SCRIPT" discover-tofu-vars)" \
+    || die "Could not read the live Cloud Run Tofu variables."
   while IFS= read -r line; do
     case "$line" in
       TF_VAR_oidc_client_id=*) OIDC_CLIENT_ID="${line#TF_VAR_oidc_client_id=}" ;;
@@ -294,8 +298,12 @@ load_tofu_vars() {
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID_LIVE="${line#TF_VAR_discord_client_id=}" ;;
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
+      TF_VAR_email_allowlist=*)
+        LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
+        LIVE_EMAIL_ALLOWLIST_SET=1
+        ;;
     esac
-  done < <(bash "$CD_SCRIPT" discover-tofu-vars)
+  done <<< "$discovered"
   [[ -n "${IMAGE:-}" && -n "${OIDC_CLIENT_ID:-}" && -n "${PUBLIC_BASE_URL:-}" ]] \
     || die "Could not read the serving image, Google client ID, and public URL from Cloud Run."
 }
@@ -312,6 +320,9 @@ plan_and_apply() {
   )
   if tofu_has_var enable_steam && [[ -n "$ENABLE_STEAM" ]]; then
     vars+=(-var="enable_steam=${ENABLE_STEAM}")
+  fi
+  if [[ "${LIVE_EMAIL_ALLOWLIST_SET:-0}" == "1" ]]; then
+    vars+=(-var="email_allowlist=${LIVE_EMAIL_ALLOWLIST}")
   fi
   PLAN_FILE="$(mktemp)"
   tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${vars[@]}"
@@ -511,4 +522,7 @@ pause "Press Enter to finish."
 finish
 }
 
-run_wizard "$@"; exit
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  run_wizard "$@"
+  exit
+fi
