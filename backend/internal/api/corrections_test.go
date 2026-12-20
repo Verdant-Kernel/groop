@@ -143,6 +143,43 @@ func TestMultiplayerViaModPromotesSinglePlayerGame(t *testing.T) {
 	}
 }
 
+func TestPartialCorrectionSaveKeepsEarlierFields(t *testing.T) {
+	cfg := testConfig(t, true)
+	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
+		281990: {Modes: []string{"multiplayer", "pvp"}, ReleaseStage: "released"},
+	}}
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, &stubMeta{records: map[int64]ports.SourceRecord{}}, &stubMeta{records: map[int64]ports.SourceRecord{}}))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+	stellaris := ownershipGameID(t, srv.URL, ada, "Stellaris")
+	refreshGame(t, srv.URL, ada, stellaris)
+
+	putCorrection(t, srv.URL, ada, stellaris, map[string]any{
+		"freeToPlay":            true,
+		"singleCopyFriendsPass": true,
+		"singlePlayerOnly":      true,
+	})
+	saved := putCorrection(t, srv.URL, ada, stellaris, map[string]any{"onlineMax": 4})
+	if !saved.FreeToPlay || !saved.SingleCopyFriendsPass {
+		t.Fatalf("partial cap save wiped flags: f2p=%v friends=%v", saved.FreeToPlay, saved.SingleCopyFriendsPass)
+	}
+	if saved.Correction == nil || saved.Correction.UpdatedByDisplayName != "Ada" {
+		t.Fatalf("audit=%+v", saved.Correction)
+	}
+	if saved.Cap.Value == nil || *saved.Cap.Value != 4 {
+		t.Fatalf("cap after partial save=%+v", saved.Cap)
+	}
+}
+
 func TestNeedsInfoListsMissingCapsAndClearsAfterBackfill(t *testing.T) {
 	cfg := testConfig(t, true)
 	sqlDB, err := db.Open(context.Background(), cfg.DBPath)

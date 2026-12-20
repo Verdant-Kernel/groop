@@ -84,7 +84,11 @@ func (s *Server) upsertMetadataCorrection(ctx context.Context, in *upsertCorrect
 	if utf8.RuneCountInString(note) > 80 {
 		return nil, huma.Error400BadRequest("mod note must be 80 characters or fewer")
 	}
-	if err := s.q.UpsertMetadataCorrection(ctx, gendb.UpsertMetadataCorrectionParams{
+	existing, err := s.correctionForGame(ctx, in.GameID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("metadata correction save failed")
+	}
+	params := gendb.UpsertMetadataCorrectionParams{
 		GameID:                in.GameID,
 		OnlineMax:             intPtrToNull(in.Body.OnlineMax),
 		OnlineCoopMax:         intPtrToNull(in.Body.OnlineCoopMax),
@@ -97,7 +101,37 @@ func (s *Server) upsertMetadataCorrection(ctx context.Context, in *upsertCorrect
 		SinglePlayerOnly:      boolPtrToNull(in.Body.SinglePlayerOnly),
 		UpdatedByUserID:       user.ID,
 		UpdatedAt:             s.now().UTC().Format(time.RFC3339),
-	}); err != nil {
+	}
+	if existing != nil {
+		if in.Body.OnlineMax == nil {
+			params.OnlineMax = existing.OnlineMax
+		}
+		if in.Body.OnlineCoopMax == nil {
+			params.OnlineCoopMax = existing.OnlineCoopMax
+		}
+		if in.Body.LanMax == nil {
+			params.LanMax = existing.LanMax
+		}
+		if in.Body.LocalMax == nil {
+			params.LocalMax = existing.LocalMax
+		}
+		if in.Body.FreeToPlay == nil {
+			params.FreeToPlay = existing.FreeToPlay
+		}
+		if in.Body.SingleCopyFriendsPass == nil {
+			params.SingleCopyFriendsPass = existing.SingleCopyFriendsPass
+		}
+		if in.Body.MultiplayerViaMod == nil {
+			params.MultiplayerViaMod = existing.MultiplayerViaMod
+		}
+		if in.Body.ModNote == nil {
+			params.ModNote = existing.ModNote
+		}
+		if in.Body.SinglePlayerOnly == nil {
+			params.SinglePlayerOnly = existing.SinglePlayerOnly
+		}
+	}
+	if err := s.q.UpsertMetadataCorrection(ctx, params); err != nil {
 		return nil, huma.Error500InternalServerError("metadata correction save failed")
 	}
 	return s.getGroupGame(ctx, &groupGameInput{Session: in.Session, ID: in.ID, GameID: in.GameID})

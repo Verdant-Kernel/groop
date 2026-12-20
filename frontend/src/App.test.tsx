@@ -800,6 +800,7 @@ function stubFetch(options?: {
       } else {
         const body = JSON.parse(raw || "{}") as (typeof corrections)[number];
         corrections[gameId] = {
+          ...corrections[gameId],
           ...body,
           updatedByUserId: currentUser.id,
           updatedByDisplayName: currentUser.displayName,
@@ -1993,6 +1994,24 @@ test("Needs Info backfills missing player caps and shows the sidebar count", asy
 
   fireEvent.change(screen.getByTestId("needs-info-online-max-4"), { target: { value: "4" } });
   fireEvent.click(screen.getByTestId("needs-info-save-4"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+  });
+  expect(screen.getByTestId("needs-info-count").textContent).toBe("0");
+});
+
+test("Needs Info can mark a Game single-player and drop it from the queue", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-needs-info")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("needs-info-single-player-4"));
   await waitFor(() => {
     expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
   });

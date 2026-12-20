@@ -400,6 +400,8 @@ export function App() {
   const [needsInfoGames, setNeedsInfoGames] = useState<GroupGameListItem[]>([]);
   const [needsOnlineMax, setNeedsOnlineMax] = useState<Record<number, string>>({});
   const [needsCoopMax, setNeedsCoopMax] = useState<Record<number, string>>({});
+  const [needsFreeToPlay, setNeedsFreeToPlay] = useState<Record<number, boolean>>({});
+  const [needsFriendsPass, setNeedsFriendsPass] = useState<Record<number, boolean>>({});
   const [correctionOnlineMax, setCorrectionOnlineMax] = useState("");
   const [correctionCoopMax, setCorrectionCoopMax] = useState("");
   const [correctionLanMax, setCorrectionLanMax] = useState("");
@@ -665,9 +667,9 @@ export function App() {
     setCorrectionCoopMax(correction?.onlineCoopMax != null ? String(correction.onlineCoopMax) : "");
     setCorrectionLanMax(correction?.lanMax != null ? String(correction.lanMax) : "");
     setCorrectionLocalMax(correction?.localMax != null ? String(correction.localMax) : "");
-    setCorrectionFreeToPlay(Boolean(correction?.freeToPlay));
-    setCorrectionFriendsPass(Boolean(correction?.singleCopyFriendsPass));
-    setCorrectionViaMod(Boolean(correction?.multiplayerViaMod));
+    setCorrectionFreeToPlay(selectedGame.freeToPlay);
+    setCorrectionFriendsPass(selectedGame.singleCopyFriendsPass);
+    setCorrectionViaMod(selectedGame.multiplayerViaMod);
     setCorrectionModNote(correction?.modNote ?? "");
   }, [selectedGame]);
 
@@ -1251,10 +1253,11 @@ export function App() {
       onlineCoopMax: parseCap(correctionCoopMax),
       lanMax: parseCap(correctionLanMax),
       localMax: parseCap(correctionLocalMax),
-      freeToPlay: correctionFreeToPlay ? true : undefined,
-      singleCopyFriendsPass: correctionFriendsPass ? true : undefined,
-      multiplayerViaMod: correctionViaMod ? true : undefined,
+      freeToPlay: correctionFreeToPlay,
+      singleCopyFriendsPass: correctionFriendsPass,
+      multiplayerViaMod: correctionViaMod,
       modNote: correctionModNote.trim() || undefined,
+      singlePlayerOnly: selectedGame.correction?.singlePlayerOnly,
     });
   }
 
@@ -2471,6 +2474,34 @@ export function App() {
                           setNeedsCoopMax((prev) => ({ ...prev, [game.id]: event.target.value }))
                         }
                       />
+                      <label>
+                        <input
+                          type="checkbox"
+                          data-testid={`needs-info-free-to-play-${game.id}`}
+                          checked={needsFreeToPlay[game.id] ?? game.freeToPlay}
+                          onChange={(event) =>
+                            setNeedsFreeToPlay((prev) => ({
+                              ...prev,
+                              [game.id]: event.target.checked,
+                            }))
+                          }
+                        />
+                        Free to Play
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          data-testid={`needs-info-friends-pass-${game.id}`}
+                          checked={needsFriendsPass[game.id] ?? game.singleCopyFriendsPass}
+                          onChange={(event) =>
+                            setNeedsFriendsPass((prev) => ({
+                              ...prev,
+                              [game.id]: event.target.checked,
+                            }))
+                          }
+                        />
+                        Friend&apos;s Pass
+                      </label>
                       <button
                         type="button"
                         className="btn"
@@ -2479,6 +2510,12 @@ export function App() {
                           void saveCorrection(game.id, {
                             onlineMax: parseCap(needsOnlineMax[game.id] ?? ""),
                             onlineCoopMax: parseCap(needsCoopMax[game.id] ?? ""),
+                            freeToPlay:
+                              (needsFreeToPlay[game.id] ?? game.freeToPlay) ? true : undefined,
+                            singleCopyFriendsPass:
+                              (needsFriendsPass[game.id] ?? game.singleCopyFriendsPass)
+                                ? true
+                                : undefined,
                           })
                         }
                       >
