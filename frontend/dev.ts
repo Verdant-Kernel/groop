@@ -1,9 +1,11 @@
 import homepage from "./index.html";
 import { localhostRedirect } from "./local-host";
 
-const apiOrigin = "http://127.0.0.1:8080";
+const apiOrigin = process.env.GROOP_API_ORIGIN ?? "http://127.0.0.1:8080";
+const uiPort = Number(process.env.GROOP_UI_PORT ?? 3000);
 
 Bun.serve({
+  port: uiPort,
   development: true,
   routes: {
     "/": homepage,
