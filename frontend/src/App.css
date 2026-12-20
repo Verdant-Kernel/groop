@@ -457,6 +457,54 @@ h2 {
   color: #a996d0;
 }
 
+.badge.mod {
+  border: 1px solid var(--rule-16);
+  color: var(--ink-muted);
+  background: transparent;
+}
+
+.badge.f2p {
+  background: rgba(100, 135, 176, 0.18);
+  color: #8fb4de;
+}
+
+.badge.friends {
+  background: rgba(100, 135, 176, 0.18);
+  color: #8fb4de;
+}
+
+.nav-count {
+  margin-left: auto;
+  min-width: 1.4em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--violet-soft);
+  color: var(--ink-bright);
+  font-size: 11px;
+  text-align: center;
+}
+
+.correction-form {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.correction-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-muted);
+}
+
+.needs-info-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule-8);
+}
+
 .games-toolbar input,
 .games-toolbar .field-with-icon,
 .settings-row .field-with-icon {

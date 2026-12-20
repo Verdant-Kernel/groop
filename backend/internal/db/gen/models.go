@@ -26,6 +26,21 @@ type Game struct {
 	SourceSteamStore   sql.NullString `json:"source_steam_store"`
 }
 
+type GameMetadataCorrection struct {
+	GameID                int64          `json:"game_id"`
+	OnlineMax             sql.NullInt64  `json:"online_max"`
+	OnlineCoopMax         sql.NullInt64  `json:"online_coop_max"`
+	LanMax                sql.NullInt64  `json:"lan_max"`
+	LocalMax              sql.NullInt64  `json:"local_max"`
+	FreeToPlay            sql.NullInt64  `json:"free_to_play"`
+	SingleCopyFriendsPass sql.NullInt64  `json:"single_copy_friends_pass"`
+	MultiplayerViaMod     sql.NullInt64  `json:"multiplayer_via_mod"`
+	ModNote               sql.NullString `json:"mod_note"`
+	SinglePlayerOnly      sql.NullInt64  `json:"single_player_only"`
+	UpdatedByUserID       int64          `json:"updated_by_user_id"`
+	UpdatedAt             string         `json:"updated_at"`
+}
+
 type GameStageTransition struct {
 	ID        int64  `json:"id"`
 	GameID    int64  `json:"game_id"`

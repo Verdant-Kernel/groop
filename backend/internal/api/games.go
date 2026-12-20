@@ -50,6 +50,7 @@ func (s *Server) registerGames(api huma.API) {
 	}, s.refreshGameMetadata)
 
 	s.registerCuration(api)
+	s.registerCorrections(api)
 }
 
 // GameOwnerBody is a Member who owns a Game.
@@ -67,27 +68,30 @@ type GameCapBody struct {
 
 // GroupGameListItem is a Game in the active Group pool.
 type GroupGameListItem struct {
-	ID               int64                `json:"id"`
-	SteamAppID       *int64               `json:"steamAppId,omitempty"`
-	Name             string               `json:"name"`
-	CoverURL         string               `json:"coverUrl"`
-	ReleaseStage     string               `json:"releaseStage"`
-	ReleaseDate      *string              `json:"releaseDate,omitempty"`
-	Tags             []string             `json:"tags"`
-	Owners           []GameOwnerBody      `json:"owners"`
-	OwnerCount       int                  `json:"ownerCount"`
-	SinglePlayerOnly bool                 `json:"singlePlayerOnly"`
-	FreeToPlay       bool                 `json:"freeToPlay"`
-	Cap              GameCapBody          `json:"cap"`
-	Modes            []string             `json:"modes"`
-	ModesSource      string               `json:"modesSource,omitempty"`
-	EnrichmentStatus string               `json:"enrichmentStatus"`
-	OwnedByMe        bool                 `json:"ownedByMe"`
-	ManualOwnedByMe  bool                 `json:"manualOwnedByMe"`
-	GroupStatus      *string              `json:"groupStatus,omitempty"`
-	StandingInterest *string              `json:"standingInterest,omitempty"`
-	CustomTags       []string             `json:"customTags"`
-	RecentTransition *StageTransitionBody `json:"recentTransition,omitempty"`
+	ID                    int64                `json:"id"`
+	SteamAppID            *int64               `json:"steamAppId,omitempty"`
+	Name                  string               `json:"name"`
+	CoverURL              string               `json:"coverUrl"`
+	ReleaseStage          string               `json:"releaseStage"`
+	ReleaseDate           *string              `json:"releaseDate,omitempty"`
+	Tags                  []string             `json:"tags"`
+	Owners                []GameOwnerBody      `json:"owners"`
+	OwnerCount            int                  `json:"ownerCount"`
+	SinglePlayerOnly      bool                 `json:"singlePlayerOnly"`
+	FreeToPlay            bool                 `json:"freeToPlay"`
+	SingleCopyFriendsPass bool                 `json:"singleCopyFriendsPass"`
+	MultiplayerViaMod     bool                 `json:"multiplayerViaMod"`
+	ModNote               string               `json:"modNote,omitempty"`
+	Cap                   GameCapBody          `json:"cap"`
+	Modes                 []string             `json:"modes"`
+	ModesSource           string               `json:"modesSource,omitempty"`
+	EnrichmentStatus      string               `json:"enrichmentStatus"`
+	OwnedByMe             bool                 `json:"ownedByMe"`
+	ManualOwnedByMe       bool                 `json:"manualOwnedByMe"`
+	GroupStatus           *string              `json:"groupStatus,omitempty"`
+	StandingInterest      *string              `json:"standingInterest,omitempty"`
+	CustomTags            []string             `json:"customTags"`
+	RecentTransition      *StageTransitionBody `json:"recentTransition,omitempty"`
 }
 
 // StageTransitionBody is the latest automatic Release Stage change for a Game.
@@ -106,8 +110,9 @@ type SourceBreakdownBody struct {
 // GroupGameDetailBody is a Game with per-source provenance.
 type GroupGameDetailBody struct {
 	GroupGameListItem
-	Sources     []SourceBreakdownBody `json:"sources"`
-	Attribution map[string]string     `json:"attribution"`
+	Sources     []SourceBreakdownBody   `json:"sources"`
+	Attribution map[string]string       `json:"attribution"`
+	Correction  *MetadataCorrectionBody `json:"correction,omitempty"`
 }
 
 type listGroupGamesInput struct {
@@ -119,6 +124,7 @@ type listGroupGamesInput struct {
 	Interest            string      `query:"interest"`
 	Tag                 string      `query:"tag"`
 	ShowDismissed       bool        `query:"showDismissed"`
+	NeedsInfo           bool        `query:"needsInfo"`
 }
 
 type listGroupGamesOutput struct {
@@ -156,6 +162,16 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 	showDismissed := in.ShowDismissed || status == "dismissed"
 	out := make([]GroupGameListItem, 0, len(items))
 	for _, item := range items {
+		if in.NeedsInfo {
+			if item.SinglePlayerOnly || item.Cap.Value != nil {
+				continue
+			}
+			if item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
+				continue
+			}
+			out = append(out, item)
+			continue
+		}
 		if !in.IncludeSinglePlayer && item.SinglePlayerOnly {
 			continue
 		}
@@ -202,7 +218,11 @@ func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGa
 	if err != nil {
 		return nil, huma.Error500InternalServerError("game lookup failed")
 	}
-	detail := groupGameDetail(row, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID])
+	corr, err := s.correctionForGame(ctx, in.GameID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("game lookup failed")
+	}
+	detail := groupGameDetail(row, corr, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID])
 	items := []GroupGameListItem{detail.GroupGameListItem}
 	if err := s.applyCuration(ctx, user.ID, in.ID, items); err != nil {
 		return nil, err
@@ -508,10 +528,10 @@ func (s *Server) userOwnershipSets(ctx context.Context, userID int64) (map[int64
 	return manual, steamOwned, nil
 }
 
-func groupGameDetail(row gendb.Game, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameDetailBody {
-	resolved := resolveGame(row)
+func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameDetailBody {
+	resolved := resolveGame(row, corr)
 	return GroupGameDetailBody{
-		GroupGameListItem: groupGameFromRow(row, owners, ownedByMe, manual),
+		GroupGameListItem: groupGameFromRow(row, corr, owners, ownedByMe, manual),
 		Sources: []SourceBreakdownBody{
 			{Source: metadata.SourcePCGamingWiki, Record: metadata.ParseRecord(nullString(row.SourcePcgamingwiki))},
 			{Source: metadata.SourceIGDB, Record: metadata.ParseRecord(nullString(row.SourceIgdb))},
@@ -526,24 +546,28 @@ func groupGameDetail(row gendb.Game, owners []GameOwnerBody, ownedByMe, manual b
 			"releaseDate":  resolved.ReleaseDateSource,
 			"freeToPlay":   resolved.FreeToPlaySource,
 		},
+		Correction: correctionBodyFromRow(corr),
 	}
 }
 
-func groupGameFromRow(row gendb.Game, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameListItem {
+func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameListItem {
 	if owners == nil {
 		owners = []GameOwnerBody{}
 	}
-	resolved := resolveGame(row)
+	resolved := resolveGame(row, corr)
 	item := GroupGameListItem{
-		ID:               row.ID,
-		Name:             row.Name,
-		CoverURL:         resolved.CoverURL,
-		ReleaseStage:     resolved.ReleaseStage,
-		Tags:             resolved.Tags,
-		Owners:           owners,
-		OwnerCount:       len(owners),
-		SinglePlayerOnly: row.IsSinglePlayerOnly != 0 || resolved.SinglePlayerOnly,
-		FreeToPlay:       resolved.FreeToPlay,
+		ID:                    row.ID,
+		Name:                  row.Name,
+		CoverURL:              resolved.CoverURL,
+		ReleaseStage:          resolved.ReleaseStage,
+		Tags:                  resolved.Tags,
+		Owners:                owners,
+		OwnerCount:            len(owners),
+		SinglePlayerOnly:      resolved.SinglePlayerOnly,
+		FreeToPlay:            resolved.FreeToPlay,
+		SingleCopyFriendsPass: resolved.SingleCopyFriendsPass,
+		MultiplayerViaMod:     resolved.MultiplayerViaMod,
+		ModNote:               resolved.ModNote,
 		Cap: GameCapBody{
 			Value:  resolved.DisplayCap,
 			Source: resolved.DisplayCapSource,
@@ -584,12 +608,12 @@ func groupGameFromRow(row gendb.Game, owners []GameOwnerBody, ownedByMe, manual 
 	return item
 }
 
-func resolveGame(row gendb.Game) metadata.Resolved {
-	return metadata.Resolve(
+func resolveGame(row gendb.Game, corr *gendb.GetMetadataCorrectionRow) metadata.Resolved {
+	return metadata.ApplyCorrection(metadata.Resolve(
 		metadata.ParseRecord(nullString(row.SourcePcgamingwiki)),
 		metadata.ParseRecord(nullString(row.SourceIgdb)),
 		metadata.ParseRecord(nullString(row.SourceSteamStore)),
-	)
+	), correctionFromRow(corr))
 }
 
 func nullString(v sql.NullString) string {

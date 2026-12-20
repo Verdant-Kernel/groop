@@ -279,9 +279,18 @@ func (s *Server) groupGameItems(ctx context.Context, userID, groupID int64) ([]G
 	if err != nil {
 		return nil, huma.Error500InternalServerError("game lookup failed")
 	}
+	corrections, err := s.correctionByGame(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("game lookup failed")
+	}
 	items := make([]GroupGameListItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, groupGameFromRow(row, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID]))
+		var corr *gendb.GetMetadataCorrectionRow
+		if found, ok := corrections[row.ID]; ok {
+			value := found
+			corr = &value
+		}
+		items = append(items, groupGameFromRow(row, corr, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID]))
 	}
 	if err := s.applyCuration(ctx, userID, groupID, items); err != nil {
 		return nil, err

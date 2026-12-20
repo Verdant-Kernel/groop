@@ -129,6 +129,7 @@ export type GroupGameDetailBody = {
     [key: string]: string;
   };
   cap: GameCapBody;
+  correction?: MetadataCorrectionBody;
   coverUrl: string;
   customTags: Array<string> | null;
   enrichmentStatus: string;
@@ -136,8 +137,10 @@ export type GroupGameDetailBody = {
   groupStatus?: string;
   id: number;
   manualOwnedByMe: boolean;
+  modNote?: string;
   modes: Array<string> | null;
   modesSource?: string;
+  multiplayerViaMod: boolean;
   name: string;
   ownedByMe: boolean;
   ownerCount: number;
@@ -145,6 +148,7 @@ export type GroupGameDetailBody = {
   recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
+  singleCopyFriendsPass: boolean;
   singlePlayerOnly: boolean;
   sources: Array<SourceBreakdownBody> | null;
   standingInterest?: string;
@@ -161,8 +165,10 @@ export type GroupGameListItem = {
   groupStatus?: string;
   id: number;
   manualOwnedByMe: boolean;
+  modNote?: string;
   modes: Array<string> | null;
   modesSource?: string;
+  multiplayerViaMod: boolean;
   name: string;
   ownedByMe: boolean;
   ownerCount: number;
@@ -170,6 +176,7 @@ export type GroupGameListItem = {
   recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
+  singleCopyFriendsPass: boolean;
   singlePlayerOnly: boolean;
   standingInterest?: string;
   steamAppId?: number;
@@ -248,6 +255,21 @@ export type LoginProvidersOutputBody = {
    */
   readonly $schema?: string;
   providers: Array<string> | null;
+};
+
+export type MetadataCorrectionBody = {
+  freeToPlay?: boolean;
+  lanMax?: number;
+  localMax?: number;
+  modNote?: string;
+  multiplayerViaMod?: boolean;
+  onlineCoopMax?: number;
+  onlineMax?: number;
+  singleCopyFriendsPass?: boolean;
+  singlePlayerOnly?: boolean;
+  updatedAt: string;
+  updatedByDisplayName: string;
+  updatedByUserId: number;
 };
 
 export type PcgwQueueGame = {
@@ -371,6 +393,22 @@ export type UpdateStandingInterestInputBody = {
   interest: 'keen' | 'okay' | 'pass';
 };
 
+export type UpsertCorrectionInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  freeToPlay?: boolean;
+  lanMax?: number;
+  localMax?: number;
+  modNote?: string;
+  multiplayerViaMod?: boolean;
+  onlineCoopMax?: number;
+  onlineMax?: number;
+  singleCopyFriendsPass?: boolean;
+  singlePlayerOnly?: boolean;
+};
+
 export type UserBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -446,6 +484,7 @@ export type GroupGameDetailBodyWritable = {
     [key: string]: string;
   };
   cap: GameCapBody;
+  correction?: MetadataCorrectionBody;
   coverUrl: string;
   customTags: Array<string> | null;
   enrichmentStatus: string;
@@ -453,8 +492,10 @@ export type GroupGameDetailBodyWritable = {
   groupStatus?: string;
   id: number;
   manualOwnedByMe: boolean;
+  modNote?: string;
   modes: Array<string> | null;
   modesSource?: string;
+  multiplayerViaMod: boolean;
   name: string;
   ownedByMe: boolean;
   ownerCount: number;
@@ -462,6 +503,7 @@ export type GroupGameDetailBodyWritable = {
   recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
+  singleCopyFriendsPass: boolean;
   singlePlayerOnly: boolean;
   sources: Array<SourceBreakdownBody> | null;
   standingInterest?: string;
@@ -555,6 +597,18 @@ export type UpdateMemberInputBodyWritable = {
 
 export type UpdateStandingInterestInputBodyWritable = {
   interest: 'keen' | 'okay' | 'pass';
+};
+
+export type UpsertCorrectionInputBodyWritable = {
+  freeToPlay?: boolean;
+  lanMax?: number;
+  localMax?: number;
+  modNote?: string;
+  multiplayerViaMod?: boolean;
+  onlineCoopMax?: number;
+  onlineMax?: number;
+  singleCopyFriendsPass?: boolean;
+  singlePlayerOnly?: boolean;
 };
 
 export type UserBodyWritable = {
@@ -952,6 +1006,7 @@ export type ListGroupGamesData = {
     interest?: string;
     tag?: string;
     showDismissed?: boolean;
+    needsInfo?: boolean;
   };
   url: '/api/groups/{id}/games';
 };
@@ -1001,6 +1056,62 @@ export type GetGroupGameResponses = {
 };
 
 export type GetGroupGameResponse = GetGroupGameResponses[keyof GetGroupGameResponses];
+
+export type ResetMetadataCorrectionData = {
+  body?: never;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}/correction';
+};
+
+export type ResetMetadataCorrectionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ResetMetadataCorrectionError = ResetMetadataCorrectionErrors[keyof ResetMetadataCorrectionErrors];
+
+export type ResetMetadataCorrectionResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type ResetMetadataCorrectionResponse = ResetMetadataCorrectionResponses[keyof ResetMetadataCorrectionResponses];
+
+export type UpsertMetadataCorrectionData = {
+  body: UpsertCorrectionInputBodyWritable;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}/correction';
+};
+
+export type UpsertMetadataCorrectionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UpsertMetadataCorrectionError = UpsertMetadataCorrectionErrors[keyof UpsertMetadataCorrectionErrors];
+
+export type UpsertMetadataCorrectionResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type UpsertMetadataCorrectionResponse = UpsertMetadataCorrectionResponses[keyof UpsertMetadataCorrectionResponses];
 
 export type UpdateStandingInterestData = {
   body: UpdateStandingInterestInputBodyWritable;
