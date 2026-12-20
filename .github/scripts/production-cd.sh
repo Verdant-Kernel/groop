@@ -203,7 +203,6 @@ deploy_digest() {
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
     --image="$image"
-  route_latest
   verify_serving_digest "$digest"
 }
 
@@ -217,10 +216,11 @@ case "$cmd" in
   serving-digest) serving_digest ;;
   serving-image) serving_image ;;
   verify-serving-digest) verify_serving_digest "${1:-}" ;;
+  route-latest) route_latest ;;
   deploy-digest) deploy_digest "${1:-}" ;;
   assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|deploy-digest|assert-plan-redacted}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted}" >&2
     exit 1
     ;;
 esac
