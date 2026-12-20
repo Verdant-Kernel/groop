@@ -1569,6 +1569,8 @@ test("failed Copy Invite Link tells the Member to copy the link manually", async
       "Could not copy Invite Link. Copy it manually from the link above.",
     );
   });
+  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
+  expect(screen.getByTestId("copy-invite-link").textContent).not.toContain("Copied");
 });
 
 test("a changed Group name that saves shows Group renamed", async () => {
@@ -1813,26 +1815,4 @@ test("Games and Profile search fields keep placeholders and a decorative leading
   expect(ownershipSearch.getAttribute("placeholder")).toBe("Filter known Games…");
   expect(ownershipSearch.parentElement?.querySelector("svg[aria-hidden='true']")).not.toBeNull();
   expect(screen.getByTestId("sync-steam").textContent).toContain("Sync now");
-});
-
-test("failed Copy Invite Link does not switch the control to Copied", async () => {
-  stubFetch({ signedIn: ada });
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: {
-      writeText: async () => {
-        throw new Error("denied");
-      },
-    },
-  });
-  await openGroupSettings();
-
-  fireEvent.click(screen.getByTestId("copy-invite-link"));
-  await waitFor(() => {
-    expect(screen.getByTestId("invite-link-status").textContent).toBe(
-      "Could not copy Invite Link. Copy it manually from the link above.",
-    );
-  });
-  expect(screen.getByTestId("copy-invite-link").textContent).toContain("Copy Invite Link");
-  expect(screen.getByTestId("copy-invite-link").textContent).not.toContain("Copied");
 });
