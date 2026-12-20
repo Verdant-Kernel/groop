@@ -30,6 +30,9 @@ func TestLoadProductionRejectsDevSecrets(t *testing.T) {
 	if cfg.InternalSyncToken != "prod-sync-token" {
 		t.Fatalf("token=%q", cfg.InternalSyncToken)
 	}
+	if cfg.SteamReturnURL != "https://groop.example/api/platform/steam/callback" {
+		t.Fatalf("steam return url=%q", cfg.SteamReturnURL)
+	}
 }
 
 func TestLoadParsesEmailAllowlistCaseInsensitively(t *testing.T) {

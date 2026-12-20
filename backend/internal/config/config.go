@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -19,6 +20,9 @@ type Config struct {
 	OIDCClientID     string
 	OIDCClientSecret string
 	OIDCRedirectURL  string
+
+	SteamWebAPIKey string
+	SteamReturnURL string
 
 	EmailAllowlist []string
 
@@ -38,6 +42,9 @@ func Load() (Config, error) {
 	if devMode {
 		redirectFallback = "http://localhost:3000/api/auth/google/callback"
 	}
+	oidcRedirectURL := env("OIDC_REDIRECT_URL", redirectFallback)
+
+	steamReturnFallback := defaultSteamReturnURL(oidcRedirectURL, devMode)
 
 	cfg := Config{
 		DevMode:             devMode,
@@ -47,7 +54,9 @@ func Load() (Config, error) {
 		InternalSyncToken:   env("INTERNAL_SYNC_TOKEN", "dev-internal-sync-token"),
 		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
 		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
-		OIDCRedirectURL:     env("OIDC_REDIRECT_URL", redirectFallback),
+		OIDCRedirectURL:     oidcRedirectURL,
+		SteamWebAPIKey:      strings.TrimSpace(os.Getenv("STEAM_WEB_API_KEY")),
+		SteamReturnURL:      env("STEAM_RETURN_URL", steamReturnFallback),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
 		ExternalDataBaseURL: os.Getenv("EXTERNAL_DATA_BASE_URL"),
 		ExternalDataAPIKey:  os.Getenv("EXTERNAL_DATA_API_KEY"),
@@ -65,6 +74,18 @@ func Load() (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func defaultSteamReturnURL(oidcRedirectURL string, devMode bool) string {
+	if oidcRedirectURL != "" {
+		if u, err := url.Parse(oidcRedirectURL); err == nil && u.Scheme != "" && u.Host != "" {
+			return u.Scheme + "://" + u.Host + "/api/platform/steam/callback"
+		}
+	}
+	if devMode {
+		return "http://localhost:3000/api/platform/steam/callback"
+	}
+	return ""
 }
 
 // EmailAllowed reports whether email may sign in. An empty allowlist is open.

@@ -454,6 +454,24 @@ func TestOpenAPIIncludesCoreOperations(t *testing.T) {
 	if doc.Paths["/api/auth/logout"]["post"].OperationID != "logout" {
 		t.Fatalf("logout missing")
 	}
+	if doc.Paths["/api/platform"]["get"].OperationID != "getPlatformStatus" {
+		t.Fatalf("platform status missing")
+	}
+	if doc.Paths["/api/platform/steam/start"]["get"].OperationID != "steamConnectStart" {
+		t.Fatalf("steam start missing")
+	}
+	if doc.Paths["/api/platform/steam/sync"]["post"].OperationID != "syncSteam" {
+		t.Fatalf("steam sync missing")
+	}
+	if doc.Paths["/api/platform/{provider}"]["delete"].OperationID != "unlinkPlatformAccount" {
+		t.Fatalf("platform unlink missing")
+	}
+	if doc.Paths["/api/me/ownership"]["get"].OperationID != "listUserOwnership" {
+		t.Fatalf("list ownership missing")
+	}
+	if doc.Paths["/api/me/ownership/{gameId}"]["put"].OperationID != "addManualOwnership" {
+		t.Fatalf("add manual ownership missing")
+	}
 }
 
 type meBody struct {

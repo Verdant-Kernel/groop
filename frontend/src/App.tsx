@@ -2,21 +2,28 @@ import { useCallback, useEffect, useState } from "react";
 import "./api/client";
 import "./App.css";
 import {
+  addManualOwnership,
   createGroup,
   deleteGroup,
+  devConnectSteam,
   devLogin,
   getGroup,
   getGroupInvite,
   getMe,
+  getPlatformStatus,
   joinInvite,
   leaveGroup,
   listDevUsers,
   listGroups,
   listLoginProviders,
+  listUserOwnership,
   logout,
   previewInvite,
   removeGroupMember,
+  removeManualOwnership,
   rotateGroupInvite,
+  syncSteam,
+  unlinkPlatformAccount,
   updateGroup,
   updateGroupMember,
 } from "./api/gen/sdk.gen";
@@ -25,7 +32,10 @@ import type {
   GroupDetailBody,
   GroupListItem,
   InvitePreviewBody,
+  PlatformAccountBody,
+  PlatformStatusBody,
   UserBody,
+  UserGameOwnershipItem,
 } from "./api/gen/types.gen";
 
 type View = "session-finder" | "games" | "upcoming" | "discover" | "needs-info" | "settings";
@@ -90,13 +100,37 @@ function pickActiveGroup(userId: number, groups: GroupListItem[]): GroupListItem
   return groups.find((group) => group.id === stored) ?? groups[0];
 }
 
+function initialViewFromLocation(): View {
+  const requested = new URLSearchParams(window.location.search).get("view");
+  const found = NAV.find((item) => item.id === requested);
+  return found ? found.id : "session-finder";
+}
+
+function formatTimestamp(iso?: string): string {
+  if (!iso) {
+    return "Never";
+  }
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString();
+}
+
+function formatSteamStatus(acct: PlatformAccountBody): string {
+  if (acct.privacyWarning) {
+    return "Private library";
+  }
+  if (acct.lastSyncStatus === "error") {
+    return "Sync error";
+  }
+  return `Synced · ${acct.syncedGameCount} ${acct.syncedGameCount === 1 ? "Game" : "Games"}`;
+}
+
 export function App() {
   const [user, setUser] = useState<UserBody | null>(null);
   const [devUsers, setDevUsers] = useState<DevUserBody[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View>("session-finder");
+  const [view, setView] = useState<View>(initialViewFromLocation);
   const [navOpen, setNavOpen] = useState(false);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
   const [activeGroup, setActiveGroup] = useState<GroupListItem | null>(null);
@@ -109,6 +143,23 @@ export function App() {
   const [newGroupName, setNewGroupName] = useState("");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [platformStatus, setPlatformStatus] = useState<PlatformStatusBody | null>(null);
+  const [ownershipGames, setOwnershipGames] = useState<UserGameOwnershipItem[]>([]);
+  const [ownershipSearch, setOwnershipSearch] = useState("");
+  const [steamBusy, setSteamBusy] = useState(false);
+
+  const loadPlatformAndOwnership = useCallback(async () => {
+    const [platformRes, ownershipRes] = await Promise.all([
+      getPlatformStatus(),
+      listUserOwnership(),
+    ]);
+    if (platformRes.data) {
+      setPlatformStatus(platformRes.data);
+    }
+    if (ownershipRes.data) {
+      setOwnershipGames(ownershipRes.data);
+    }
+  }, []);
 
   const loadGroups = useCallback(async (signedIn: UserBody, preferredId?: number) => {
     const result = await listGroups();
@@ -182,6 +233,7 @@ export function App() {
     const pending = inviteTokenFromLocation();
     setInviteToken(pending);
     if (signedIn) {
+      await loadPlatformAndOwnership();
       const chosen = await loadGroups(signedIn);
       if (chosen && !pending) {
         await loadGroupDetail(chosen.id);
@@ -193,9 +245,11 @@ export function App() {
       setGroups([]);
       setActiveGroup(null);
       setGroupDetail(null);
+      setPlatformStatus(null);
+      setOwnershipGames([]);
     }
     setReady(true);
-  }, [acceptInvite, loadGroupDetail, loadGroups]);
+  }, [acceptInvite, loadGroupDetail, loadGroups, loadPlatformAndOwnership]);
 
   useEffect(() => {
     void refresh();
@@ -223,6 +277,7 @@ export function App() {
     setUser(result.data);
     setView("session-finder");
     setNavOpen(false);
+    await loadPlatformAndOwnership();
     const pending = inviteTokenFromLocation();
     setInviteToken(pending);
     const chosen = await loadGroups(result.data);
@@ -244,6 +299,8 @@ export function App() {
     setGroups([]);
     setActiveGroup(null);
     setGroupDetail(null);
+    setPlatformStatus(null);
+    setOwnershipGames([]);
     setNavOpen(false);
   }
 
@@ -412,6 +469,72 @@ export function App() {
     }
   }
 
+  async function handleConnectSteamDev() {
+    setError(null);
+    setSteamBusy(true);
+    try {
+      const result = await devConnectSteam();
+      if (!result.data) {
+        setError(errorDetail(result.error, "Could not connect Steam"));
+        return;
+      }
+      await loadPlatformAndOwnership();
+    } finally {
+      setSteamBusy(false);
+    }
+  }
+
+  async function handleSyncSteam() {
+    setError(null);
+    setSteamBusy(true);
+    try {
+      const result = await syncSteam();
+      if (!result.data) {
+        setError(errorDetail(result.error, "Could not sync Steam library"));
+        return;
+      }
+      await loadPlatformAndOwnership();
+    } finally {
+      setSteamBusy(false);
+    }
+  }
+
+  async function handleUnlinkSteam() {
+    setError(null);
+    setSteamBusy(true);
+    try {
+      const result = await unlinkPlatformAccount({ path: { provider: "steam" } });
+      if (result.error) {
+        setError(errorDetail(result.error, "Could not unlink Steam"));
+        return;
+      }
+      await loadPlatformAndOwnership();
+    } finally {
+      setSteamBusy(false);
+    }
+  }
+
+  async function handleToggleManualOwnership(gameId: number, currentlyManual: boolean) {
+    setError(null);
+    if (currentlyManual) {
+      const result = await removeManualOwnership({ path: { gameId } });
+      if (result.error) {
+        setError(errorDetail(result.error, "Could not remove manual Ownership"));
+        return;
+      }
+    } else {
+      const result = await addManualOwnership({ path: { gameId } });
+      if (result.error) {
+        setError(errorDetail(result.error, "Could not add manual Ownership"));
+        return;
+      }
+    }
+    const updated = await listUserOwnership();
+    if (updated.data) {
+      setOwnershipGames(updated.data);
+    }
+  }
+
   if (!ready) {
     return (
       <main className="boot" data-testid="app-loading">
@@ -466,6 +589,16 @@ export function App() {
   const isOwner = groupDetail?.role === "owner";
   const members = groupDetail?.members ?? [];
   const ownerCount = members.filter((member) => member.role === "owner").length;
+  const steamAccount =
+    (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam") ?? null;
+  const steamCooldownActive = Boolean(
+    steamAccount?.nextSyncAt && new Date(steamAccount.nextSyncAt).getTime() > Date.now(),
+  );
+  const query = ownershipSearch.trim().toLowerCase();
+  const filteredOwnership = query
+    ? ownershipGames.filter((game) => game.name.toLowerCase().includes(query))
+    : ownershipGames;
+  const visibleOwnership = query ? filteredOwnership : filteredOwnership.slice(0, 50);
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -545,6 +678,47 @@ export function App() {
             <strong>{user.displayName}</strong>
             <span>{user.email}</span>
           </div>
+          {!steamAccount ? (
+            <div className="footer-steam" data-testid="footer-steam-status">
+              <span className="status-dot muted" aria-hidden="true" />
+              <span>Steam not connected</span>
+            </div>
+          ) : steamAccount.privacyWarning ? (
+            <div className="footer-steam" data-testid="footer-steam-status">
+              <span
+                className="status-dot warn"
+                data-testid="footer-steam-warning"
+                title="Steam library is private"
+              >
+                !
+              </span>
+              <div className="footer-steam-meta">
+                <span>Steam library private</span>
+                {steamAccount.lastSyncedAt ? (
+                  <small data-testid="footer-steam-synced-at">
+                    {formatTimestamp(steamAccount.lastSyncedAt)}
+                  </small>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div className="footer-steam" data-testid="footer-steam-status">
+              <span
+                className={`status-dot ${steamAccount.lastSyncStatus === "error" ? "warn" : "ok"}`}
+                aria-hidden="true"
+              />
+              <div className="footer-steam-meta">
+                <span>
+                  {steamAccount.lastSyncStatus === "error" ? "Steam sync error" : "Steam synced"}
+                </span>
+                {steamAccount.lastSyncedAt ? (
+                  <small data-testid="footer-steam-synced-at">
+                    {formatTimestamp(steamAccount.lastSyncedAt)}
+                  </small>
+                ) : null}
+              </div>
+            </div>
+          )}
           {devUsers.length > 0 ? (
             <div className="dev-switcher compact" data-testid="sidebar-dev-switcher">
               <DevUserButtons
@@ -754,6 +928,144 @@ export function App() {
                 Linked login providers:{" "}
                 <span data-testid="profile-providers">{(user.providers ?? []).join(", ")}</span>
               </p>
+
+              <div className="profile-section" data-testid="steam-account-section">
+                <h2>Steam Platform Account</h2>
+                {!steamAccount ? (
+                  <>
+                    <p>
+                      Status: <span data-testid="steam-sync-status">Not connected</span>
+                    </p>
+                    {devUsers.length > 0 ? (
+                      <button
+                        type="button"
+                        className="btn primary"
+                        data-testid="connect-steam"
+                        disabled={steamBusy}
+                        onClick={() => void handleConnectSteamDev()}
+                      >
+                        Connect Steam
+                      </button>
+                    ) : platformStatus?.steamConfigured ? (
+                      <a
+                        className="btn primary"
+                        href="/api/platform/steam/start"
+                        data-testid="connect-steam"
+                      >
+                        Connect Steam
+                      </a>
+                    ) : (
+                      <p className="lede" data-testid="steam-unconfigured">
+                        Steam integration is not configured on this server.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      SteamID64:{" "}
+                      <span data-testid="steam-external-id">{steamAccount.externalId}</span>
+                    </p>
+                    <p>
+                      Status:{" "}
+                      <span data-testid="steam-sync-status">{formatSteamStatus(steamAccount)}</span>
+                    </p>
+                    <p>
+                      Last synced:{" "}
+                      <span data-testid="steam-last-synced">
+                        {formatTimestamp(steamAccount.lastSyncedAt)}
+                      </span>
+                    </p>
+                    {steamAccount.privacyWarning ? (
+                      <div
+                        role="status"
+                        className="privacy-warning"
+                        data-testid="steam-privacy-warning"
+                      >
+                        <strong>Your Steam library is private.</strong> Open Steam → Edit Profile →
+                        Privacy Settings, set <strong>My profile</strong> and{" "}
+                        <strong>Game details</strong> to <strong>Public</strong>, then click{" "}
+                        <strong>Sync now</strong> (or mark owned Games manually below).
+                      </div>
+                    ) : null}
+                    <div className="settings-row">
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="sync-steam"
+                        disabled={steamBusy || steamCooldownActive}
+                        onClick={() => void handleSyncSteam()}
+                      >
+                        Sync now
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="unlink-steam"
+                        disabled={steamBusy}
+                        onClick={() => void handleUnlinkSteam()}
+                      >
+                        Unlink Steam
+                      </button>
+                    </div>
+                    {steamCooldownActive && steamAccount.nextSyncAt ? (
+                      <p className="lede" data-testid="steam-cooldown">
+                        Sync cooldown active until {formatTimestamp(steamAccount.nextSyncAt)}.
+                      </p>
+                    ) : null}
+                  </>
+                )}
+              </div>
+
+              <div className="profile-section" data-testid="manual-ownership-section">
+                <h2>Game Ownership</h2>
+                <p className="lede">
+                  Mark non-Steam copies (Game Pass, Epic Games, GOG) or override while keeping Steam
+                  private. Unlinking Steam preserves manual Ownership.
+                </p>
+                <div className="settings-row">
+                  <input
+                    data-testid="ownership-search"
+                    value={ownershipSearch}
+                    placeholder="Filter known Games…"
+                    onChange={(event) => setOwnershipSearch(event.target.value)}
+                  />
+                </div>
+                {ownershipGames.length === 0 ? (
+                  <p className="lede" data-testid="ownership-empty">
+                    No Games known yet. Connect Steam to import your library.
+                  </p>
+                ) : (
+                  <ul className="ownership-list" data-testid="ownership-game-list">
+                    {visibleOwnership.map((game) => {
+                      const sources = game.sources ?? [];
+                      const hasSteam = sources.includes("steam");
+                      const hasManual = sources.includes("manual");
+                      return (
+                        <li key={game.gameId} data-testid={`ownership-game-${game.gameId}`}>
+                          <span className="game-title">{game.name}</span>
+                          <span
+                            className="badge-row"
+                            data-testid={`ownership-sources-${game.gameId}`}
+                          >
+                            {hasSteam ? <span className="badge steam">Steam</span> : null}
+                            {hasManual ? <span className="badge manual">Manual</span> : null}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn"
+                            aria-pressed={hasManual}
+                            data-testid={`manual-ownership-toggle-${game.gameId}`}
+                            onClick={() => void handleToggleManualOwnership(game.gameId, hasManual)}
+                          >
+                            {hasManual ? "Remove manual" : "Mark owned"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </section>
           </>
         ) : (

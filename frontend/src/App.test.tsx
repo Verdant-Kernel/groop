@@ -45,6 +45,12 @@ const blake = {
   displayName: "Blake",
   providers: ["dev"],
 };
+const casey = {
+  id: 3,
+  email: "casey@localhost",
+  displayName: "Casey",
+  providers: ["dev"],
+};
 const drew = {
   id: 4,
   email: "drew@localhost",
@@ -68,15 +74,52 @@ type StubGroup = {
   members: StubMember[];
 };
 
+type StubSteamAccount = {
+  externalId: string;
+  displayName: string;
+  lastSyncedAt?: string;
+  lastSyncStatus: string;
+  privacyWarning: boolean;
+  nextSyncAt?: string;
+};
+
+type StubKnownGame = {
+  gameId: number;
+  steamAppId?: number;
+  name: string;
+};
+
 function stubFetch(options?: {
-  signedIn?: typeof ada | typeof blake | typeof drew | null;
+  signedIn?: typeof ada | typeof blake | typeof casey | typeof drew | null;
   devUsers?: boolean;
   google?: boolean;
+  steamConfigured?: boolean;
+  initialSteam?: Record<number, StubSteamAccount>;
+  initialSteamOwnership?: Record<number, number[]>;
+  initialManualOwnership?: Record<number, number[]>;
+  onSyncGames?: number[];
   groups?: StubGroup[];
 }) {
   let user = options?.signedIn ?? null;
   const devUsers = options?.devUsers ?? true;
   const google = options?.google ?? true;
+  const steamConfigured = options?.steamConfigured ?? true;
+  const knownGames: StubKnownGame[] = [
+    { gameId: 1, steamAppId: 553850, name: "HELLDIVERS 2" },
+    { gameId: 2, steamAppId: 548430, name: "Deep Rock Galactic" },
+    { gameId: 3, steamAppId: 427520, name: "Factorio" },
+  ];
+  const steamAccounts: Record<number, StubSteamAccount | undefined> = {
+    ...(options?.initialSteam ?? {}),
+  };
+  const steamOwned: Record<number, Set<number>> = {};
+  for (const [uid, ids] of Object.entries(options?.initialSteamOwnership ?? {})) {
+    steamOwned[Number(uid)] = new Set(ids);
+  }
+  const manualOwned: Record<number, Set<number>> = {};
+  for (const [uid, ids] of Object.entries(options?.initialManualOwnership ?? {})) {
+    manualOwned[Number(uid)] = new Set(ids);
+  }
   let nextGroupId = 10;
   const groups: StubGroup[] = options?.groups
     ? options.groups.map((group) => ({ ...group, members: [...group.members] }))
@@ -154,7 +197,14 @@ function stubFetch(options?: {
     }
     if (path === "/api/dev/login" && method === "POST") {
       const body = JSON.parse(raw || "{}") as { subject?: string };
-      user = body.subject === "blake" ? blake : body.subject === "drew" ? drew : ada;
+      user =
+        body.subject === "blake"
+          ? blake
+          : body.subject === "casey"
+            ? casey
+            : body.subject === "drew"
+              ? drew
+              : ada;
       return jsonResponse(user);
     }
     if (path === "/api/auth/logout" && method === "POST") {
@@ -375,6 +425,124 @@ function stubFetch(options?: {
         role: member?.role ?? "member",
         membersCanInvite: group.membersCanInvite,
       });
+    }
+
+    if (path === "/api/platform" && method === "GET") {
+      const acct = steamAccounts[currentUser.id];
+      const count = steamOwned[currentUser.id]?.size ?? 0;
+      return jsonResponse({
+        steamConfigured,
+        accounts: acct ? [{ provider: "steam", ...acct, syncedGameCount: count }] : [],
+      });
+    }
+
+    if (path === "/api/dev/steam/connect" && method === "POST") {
+      const isPrivate = currentUser.id === casey.id;
+      const nowIso = new Date().toISOString();
+      const nextIso = new Date(Date.now() + 10 * 60_000).toISOString();
+      steamAccounts[currentUser.id] = {
+        externalId: isPrivate ? "76561198000000003" : "76561198000000001",
+        displayName: currentUser.displayName,
+        lastSyncedAt: nowIso,
+        lastSyncStatus: isPrivate ? "private" : "ok",
+        privacyWarning: isPrivate,
+        nextSyncAt: nextIso,
+      };
+      steamOwned[currentUser.id] = isPrivate ? new Set() : new Set([1, 2]);
+      return jsonResponse({
+        provider: "steam",
+        ...steamAccounts[currentUser.id],
+        syncedGameCount: steamOwned[currentUser.id].size,
+      });
+    }
+
+    if (path === "/api/platform/steam/sync" && method === "POST") {
+      const acct = steamAccounts[currentUser.id];
+      if (!acct) {
+        return jsonResponse(
+          { title: "Not Found", status: 404, detail: "Steam not connected" },
+          404,
+        );
+      }
+      if (acct.nextSyncAt && new Date(acct.nextSyncAt).getTime() > Date.now()) {
+        return jsonResponse(
+          {
+            title: "Too Many Requests",
+            status: 429,
+            detail: "Steam sync is on a 10-minute cooldown",
+          },
+          429,
+        );
+      }
+      const nowIso = new Date().toISOString();
+      const nextIso = new Date(Date.now() + 10 * 60_000).toISOString();
+      acct.lastSyncedAt = nowIso;
+      acct.nextSyncAt = nextIso;
+      acct.lastSyncStatus = acct.privacyWarning ? "private" : "ok";
+      if (!acct.privacyWarning) {
+        steamOwned[currentUser.id] = new Set(options?.onSyncGames ?? [1, 2, 3]);
+      }
+      return jsonResponse({
+        provider: "steam",
+        ...acct,
+        syncedGameCount: steamOwned[currentUser.id]?.size ?? 0,
+      });
+    }
+
+    if (path === "/api/platform/steam" && method === "DELETE") {
+      delete steamAccounts[currentUser.id];
+      delete steamOwned[currentUser.id];
+      return new Response(null, { status: 204 });
+    }
+
+    if (path === "/api/me/ownership" && method === "GET") {
+      const sSet = steamOwned[currentUser.id] ?? new Set<number>();
+      const mSet = manualOwned[currentUser.id] ?? new Set<number>();
+      return jsonResponse(
+        knownGames.map((game) => {
+          const sources: string[] = [];
+          if (sSet.has(game.gameId)) {
+            sources.push("steam");
+          }
+          if (mSet.has(game.gameId)) {
+            sources.push("manual");
+          }
+          return {
+            gameId: game.gameId,
+            steamAppId: game.steamAppId,
+            name: game.name,
+            sources,
+            playtimeMinutes: sSet.has(game.gameId) ? 120 : 0,
+          };
+        }),
+      );
+    }
+
+    const manualMatch = path.match(/^\/api\/me\/ownership\/(\d+)$/);
+    if (manualMatch) {
+      const gameId = Number(manualMatch[1]);
+      const game = knownGames.find((item) => item.gameId === gameId);
+      if (!game) {
+        return jsonResponse({ title: "Not Found", status: 404, detail: "game not found" }, 404);
+      }
+      const mSet = manualOwned[currentUser.id] ?? new Set<number>();
+      manualOwned[currentUser.id] = mSet;
+      if (method === "PUT") {
+        mSet.add(gameId);
+        const sSet = steamOwned[currentUser.id] ?? new Set<number>();
+        const sources = [...(sSet.has(gameId) ? ["steam"] : []), "manual"];
+        return jsonResponse({
+          gameId: game.gameId,
+          steamAppId: game.steamAppId,
+          name: game.name,
+          sources,
+          playtimeMinutes: sSet.has(gameId) ? 120 : 0,
+        });
+      }
+      if (method === "DELETE") {
+        mSet.delete(gameId);
+        return new Response(null, { status: 204 });
+      }
     }
 
     return jsonResponse({ error: "unexpected", url, path }, 500);
@@ -644,4 +812,143 @@ test("sole Owner cannot leave the Group", async () => {
   await waitFor(() => {
     expect(screen.getByRole("alert").textContent).toContain("last Owner");
   });
+});
+
+test("Profile Settings connects Steam, updates sidebar footer, enforces cooldown, and refreshes via Sync now", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("footer-steam-status").textContent).toContain("Steam not connected");
+  });
+
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("steam-sync-status").textContent).toContain("Not connected");
+  });
+
+  fireEvent.click(screen.getByTestId("connect-steam"));
+  await waitFor(() => {
+    expect(screen.getByTestId("steam-external-id").textContent).toBe("76561198000000001");
+  });
+  expect(screen.getByTestId("steam-sync-status").textContent).toContain("2 Games");
+  expect(screen.getByTestId("steam-last-synced").textContent?.length).toBeGreaterThan(0);
+  expect(screen.getByTestId("footer-steam-status").textContent).toContain("Steam synced");
+  expect(screen.getByTestId("footer-steam-synced-at")).toBeDefined();
+  expect(screen.getByTestId("steam-cooldown")).toBeDefined();
+  expect(screen.getByTestId("sync-steam").hasAttribute("disabled")).toBe(true);
+});
+
+test("Sync now refreshes Steam Ownership once cooldown expires", async () => {
+  const pastSync = new Date(Date.now() - 20 * 60_000).toISOString();
+  const pastNext = new Date(Date.now() - 10 * 60_000).toISOString();
+  stubFetch({
+    signedIn: ada,
+    initialSteam: {
+      1: {
+        externalId: "76561198000000001",
+        displayName: "Ada",
+        lastSyncedAt: pastSync,
+        lastSyncStatus: "ok",
+        privacyWarning: false,
+        nextSyncAt: pastNext,
+      },
+    },
+    initialSteamOwnership: { 1: [1] },
+    onSyncGames: [1, 2, 3],
+  });
+  window.history.replaceState({}, "", "/?view=settings");
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("steam-sync-status").textContent).toContain("1 Game");
+  });
+  expect(screen.getByTestId("sync-steam").hasAttribute("disabled")).toBe(false);
+
+  fireEvent.click(screen.getByTestId("sync-steam"));
+  await waitFor(() => {
+    expect(screen.getByTestId("steam-sync-status").textContent).toContain("3 Games");
+  });
+  expect(screen.getByTestId("steam-cooldown")).toBeDefined();
+});
+
+test("Private Steam library shows actionable warning in Profile Settings and sidebar footer", async () => {
+  stubFetch({ signedIn: casey });
+  window.history.replaceState({}, "", "/?view=settings");
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("connect-steam")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("connect-steam"));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("steam-privacy-warning")).toBeDefined();
+  });
+  expect(screen.getByTestId("steam-privacy-warning").textContent).toContain("Game details");
+  expect(screen.getByTestId("steam-privacy-warning").textContent).toContain("Public");
+  expect(screen.getByTestId("footer-steam-warning")).toBeDefined();
+
+  // Manual Ownership fallback works while library is private.
+  fireEvent.click(screen.getByTestId("manual-ownership-toggle-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Manual");
+  });
+});
+
+test("Manual Ownership can be added/removed and survives Steam unlinking", async () => {
+  stubFetch({ signedIn: ada });
+  window.history.replaceState({}, "", "/?view=settings");
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("connect-steam")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("connect-steam"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Steam");
+  });
+
+  // Mark manual Ownership on Game 1 (also owned on Steam) and Game 3 (non-Steam copy).
+  fireEvent.click(screen.getByTestId("manual-ownership-toggle-1"));
+  fireEvent.click(screen.getByTestId("manual-ownership-toggle-3"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Manual");
+    expect(screen.getByTestId("ownership-sources-3").textContent).toContain("Manual");
+  });
+
+  // Add and remove manual Ownership on Game 2 while keeping its Steam Ownership.
+  fireEvent.click(screen.getByTestId("manual-ownership-toggle-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-sources-2").textContent).toContain("Manual");
+  });
+  fireEvent.click(screen.getByTestId("manual-ownership-toggle-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-sources-2").textContent).not.toContain("Manual");
+    expect(screen.getByTestId("ownership-sources-2").textContent).toContain("Steam");
+  });
+
+  // Unlink Steam: removes Steam Ownership on Games 1 and 2, preserves Manual Ownership on Games 1 and 3.
+  fireEvent.click(screen.getByTestId("unlink-steam"));
+  await waitFor(() => {
+    expect(screen.getByTestId("connect-steam")).toBeDefined();
+  });
+  expect(screen.getByTestId("footer-steam-status").textContent).toContain("Steam not connected");
+  expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Manual");
+  expect(screen.getByTestId("ownership-sources-1").textContent).not.toContain("Steam");
+  expect(screen.getByTestId("ownership-sources-2").textContent).not.toContain("Steam");
+  expect(screen.getByTestId("ownership-sources-3").textContent).toContain("Manual");
+});
+
+test("Production Profile Settings links Connect Steam to the OpenID start endpoint", async () => {
+  stubFetch({ signedIn: ada, devUsers: false, steamConfigured: true });
+  window.history.replaceState({}, "", "/?view=settings");
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("connect-steam")).toBeDefined();
+  });
+  expect(screen.getByTestId("connect-steam").getAttribute("href")).toBe(
+    "/api/platform/steam/start",
+  );
 });
