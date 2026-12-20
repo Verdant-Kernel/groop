@@ -210,8 +210,22 @@ func TestSteamOpenIDConnectSyncsLibraryAndEnforcesCSRFAndUniqueness(t *testing.T
 		t.Fatalf("tampered state status=%d, want 400", badResp.StatusCode)
 	}
 
+	// Signed return_to state must match the CSRF cookie, not only the unsigned query.
+	mismatchReturnTo := url.QueryEscape(cfg.SteamReturnURL + "?state=attacker-state")
+	mismatchReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/platform/steam/callback?state="+url.QueryEscape(state)+"&openid.mode=id_res&openid.return_to="+mismatchReturnTo, nil)
+	mismatchReq.AddCookie(user1)
+	mismatchReq.AddCookie(steamStateCookie)
+	mismatchResp, err := client.Do(mismatchReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = mismatchResp.Body.Close()
+	if mismatchResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("mismatched return_to state status=%d, want 400", mismatchResp.StatusCode)
+	}
+
 	// Valid callback links account and immediately syncs library.
-	cbReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/platform/steam/callback?state="+url.QueryEscape(state)+"&openid.mode=id_res", nil)
+	cbReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/platform/steam/callback?state="+url.QueryEscape(state)+"&openid.mode=id_res&openid.return_to="+url.QueryEscape(returnTo.String()), nil)
 	cbReq.AddCookie(user1)
 	cbReq.AddCookie(steamStateCookie)
 	cbResp, err := client.Do(cbReq)
@@ -247,7 +261,7 @@ func TestSteamOpenIDConnectSyncsLibraryAndEnforcesCSRFAndUniqueness(t *testing.T
 	}
 	_ = start2Resp.Body.Close()
 	cookie2 := cookieNamed(start2Resp.Cookies(), "groop_steam_state")
-	cb2Req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/platform/steam/callback?state="+url.QueryEscape(cookie2.Value)+"&openid.mode=id_res", nil)
+	cb2Req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/platform/steam/callback?state="+url.QueryEscape(cookie2.Value)+"&openid.mode=id_res&openid.return_to="+url.QueryEscape(cfg.SteamReturnURL+"?state="+cookie2.Value), nil)
 	cb2Req.AddCookie(user2)
 	cb2Req.AddCookie(cookie2)
 	cb2Resp, err := client.Do(cb2Req)

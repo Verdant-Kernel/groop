@@ -97,6 +97,7 @@ function stubFetch(options?: {
   initialSteam?: Record<number, StubSteamAccount>;
   initialSteamOwnership?: Record<number, number[]>;
   initialManualOwnership?: Record<number, number[]>;
+  extraKnownGames?: StubKnownGame[];
   onSyncGames?: number[];
   groups?: StubGroup[];
 }) {
@@ -108,6 +109,7 @@ function stubFetch(options?: {
     { gameId: 1, steamAppId: 553850, name: "HELLDIVERS 2" },
     { gameId: 2, steamAppId: 548430, name: "Deep Rock Galactic" },
     { gameId: 3, steamAppId: 427520, name: "Factorio" },
+    ...(options?.extraKnownGames ?? []),
   ];
   const steamAccounts: Record<number, StubSteamAccount | undefined> = {
     ...(options?.initialSteam ?? {}),
@@ -938,6 +940,51 @@ test("Manual Ownership can be added/removed and survives Steam unlinking", async
   expect(screen.getByTestId("ownership-sources-1").textContent).not.toContain("Steam");
   expect(screen.getByTestId("ownership-sources-2").textContent).not.toContain("Steam");
   expect(screen.getByTestId("ownership-sources-3").textContent).toContain("Manual");
+});
+
+test("Profile Settings lists every known Game for manual Ownership", async () => {
+  stubFetch({
+    signedIn: ada,
+    extraKnownGames: Array.from({ length: 50 }, (_, index) => ({
+      gameId: index + 4,
+      steamAppId: 1000 + index,
+      name: `Catalog Game ${index + 4}`,
+    })),
+  });
+  window.history.replaceState({}, "", "/?view=settings");
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("ownership-game-53")).toBeDefined();
+  });
+  expect(screen.getByTestId("manual-ownership-toggle-53")).toBeDefined();
+});
+
+test("Sync now re-enables when the Steam cooldown ends", async () => {
+  const nextSyncAt = new Date(Date.now() + 250).toISOString();
+  stubFetch({
+    signedIn: ada,
+    initialSteam: {
+      1: {
+        externalId: "76561198000000001",
+        displayName: "Ada",
+        lastSyncedAt: new Date().toISOString(),
+        lastSyncStatus: "ok",
+        privacyWarning: false,
+        nextSyncAt,
+      },
+    },
+    initialSteamOwnership: { 1: [1] },
+  });
+  window.history.replaceState({}, "", "/?view=settings");
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("sync-steam").hasAttribute("disabled")).toBe(true);
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId("sync-steam").hasAttribute("disabled")).toBe(false);
+  });
 });
 
 test("Production Profile Settings links Connect Steam to the OpenID start endpoint", async () => {

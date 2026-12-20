@@ -219,6 +219,7 @@ REGION="europe-north1"
 SERVICE_NAME="groop"
 TFSTATE_BUCKET="vk-groop-tfstate"
 OIDC_SECRET_ID="groop-oidc-client-secret"
+STEAM_SECRET_ID="groop-steam-web-api-key"
 GITHUB_REPO="Verdant-Kernel/groop"
 GITHUB_ENVIRONMENT="production"
 EMAIL_ALLOWLIST="dr.horv@gmail.com"
@@ -259,6 +260,7 @@ tofu_var_args() {
     -var="image=${IMAGE}"
     -var="oidc_client_id=${OIDC_CLIENT_ID}"
     -var="public_base_url=${PUBLIC_BASE_URL}"
+    -var="enable_steam=true"
   )
 }
 
@@ -357,7 +359,7 @@ record_check() {
 
 run_wizard() {
 
-TOTAL_STAGES=15
+TOTAL_STAGES=18
 
 cd "$WIZARD_ROOT"
 banner "Groop production bootstrap"
@@ -459,18 +461,30 @@ write_env OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
 note "The client secret stays in ${ENV_FILE} and Secret Manager. It is never written to GitHub or Tofu variables."
 confirm "The OAuth app is External and still in Testing?" || die "Leave the OAuth app in Testing with External user type."
 
-# ── 7. Targeted apply for image push and secret write ─────────────────────
-stage "Create Artifact Registry and OIDC secret container"
-say "Cloud Run cannot start until the image exists and Secret Manager has a client-secret version."
-say "Tofu owns the Artifact Registry repository ${SERVICE_NAME} and secret ${OIDC_SECRET_ID}."
-say "This targeted apply creates those two resources plus the project APIs Tofu manages."
-confirm "Apply Tofu targets for Artifact Registry and ${OIDC_SECRET_ID}?" || die "Those resources are required before the image push and secret write."
+# ── 7. Steam Web API key ──────────────────────────────────────────────────
+stage "Steam Web API key"
+say "Live Steam linking needs a Steam Web API key. The key stays in ${ENV_FILE} and Secret Manager."
+open_url "https://steamcommunity.com/dev/apikey"
+step "Sign in with the Steam account that will own the key."
+step "Register a key. Domain can be a temporary host; a later stage updates it to the canonical Cloud Run host."
+ask_secret STEAM_WEB_API_KEY "Paste the Steam Web API key:"
+[[ -n "$STEAM_WEB_API_KEY" ]] || die "Steam Web API key is required."
+write_env STEAM_WEB_API_KEY "$STEAM_WEB_API_KEY"
+note "The Steam Web API key stays in ${ENV_FILE} and Secret Manager. It is never written to GitHub or Tofu variables."
+
+# ── 8. Targeted apply for image push and secret write ─────────────────────
+stage "Create Artifact Registry and secret containers"
+say "Cloud Run cannot start until the image exists and Secret Manager has client-secret and Steam key versions."
+say "Tofu owns the Artifact Registry repository ${SERVICE_NAME} and secrets ${OIDC_SECRET_ID} and ${STEAM_SECRET_ID}."
+say "This targeted apply creates those resources plus the project APIs Tofu manages."
+confirm "Apply Tofu targets for Artifact Registry, ${OIDC_SECRET_ID}, and ${STEAM_SECRET_ID}?" || die "Those resources are required before the image push and secret write."
 # Placeholders only: these Tofu variables are required even for a targeted apply.
-# The Google client secret is never passed as a Tofu variable.
+# The Google client secret and Steam Web API key are never passed as Tofu variables.
 tofu -chdir="$TOFU_DIR" apply -input=false -auto-approve \
   -target=google_project_service.services \
   -target=google_artifact_registry_repository.images \
   -target=google_secret_manager_secret.oidc_client_secret \
+  -target=google_secret_manager_secret.steam_web_api_key \
   -var="image=${PLACEHOLDER_IMAGE}" \
   -var="oidc_client_id=${OIDC_CLIENT_ID}" \
   -var="public_base_url=https://unused.invalid"
@@ -486,7 +500,18 @@ printf '%s' "$OIDC_CLIENT_SECRET" | gcloud secrets versions add "$OIDC_SECRET_ID
   --data-file=-
 note "Secret Manager now has a new latest version of ${OIDC_SECRET_ID}."
 
-# ── 9. First image ────────────────────────────────────────────────────────
+# ── 10. Write Steam Web API key ───────────────────────────────────────────
+stage "Write Steam Web API key to Secret Manager"
+say "Tofu created secret ${STEAM_SECRET_ID}. Cloud Run reads version latest."
+say "This wizard never stores that secret in GitHub or in Tofu variables."
+confirm "Add the current Steam Web API key as a new ${STEAM_SECRET_ID} version?" \
+  || die "Cloud Run cannot start without the Steam Web API key version."
+printf '%s' "$STEAM_WEB_API_KEY" | gcloud secrets versions add "$STEAM_SECRET_ID" \
+  --project="$PROJECT_ID" \
+  --data-file=-
+note "Secret Manager now has a new latest version of ${STEAM_SECRET_ID}."
+
+# ── 11. First image ───────────────────────────────────────────────────────
 stage "Build and push the first image"
 if cloud_run_exists; then
   say "Cloud Run ${SERVICE_NAME} already exists. Re-running this wizard keeps the serving digest."
@@ -509,7 +534,7 @@ else
 fi
 write_env IMAGE "$IMAGE"
 
-# ── 10. First apply ───────────────────────────────────────────────────────
+# ── 12. First apply ───────────────────────────────────────────────────────
 stage "First Tofu apply"
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
 write_env PROJECT_NUMBER "$PROJECT_NUMBER"
@@ -528,7 +553,7 @@ say "Tofu apply will use the digest-pinned image, oidc_client_id, and public_bas
 say "Cloud Run stays in ${REGION}. The daily Scheduler job is created in europe-central2."
 plan_and_apply "Apply this first production Tofu plan?" "First apply cancelled."
 
-# ── 11. GitHub production Environment ─────────────────────────────────────
+# ── 13. GitHub production Environment ─────────────────────────────────────
 stage "Capture WIF identifiers into GitHub production"
 say "The wizard configures the ${GITHUB_ENVIRONMENT} Environment approval gate:"
 say "required reviewer is you, self-approval is allowed, and deployments are limited to main."
@@ -551,7 +576,7 @@ write_env WORKLOAD_IDENTITY_PROVIDER "$WORKLOAD_IDENTITY_PROVIDER"
 write_env DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
 pause "Press Enter after the Environment approval gate and variables look right."
 
-# ── 12. Canonical URL ─────────────────────────────────────────────────────
+# ── 14. Canonical URL ─────────────────────────────────────────────────────
 stage "Set public_base_url from the canonical Cloud Run URL"
 CLOUD_RUN_URI="$(strip_slash "$(tofu_output cloud_run_uri)")"
 [[ -n "$CLOUD_RUN_URI" ]] || die "Tofu output cloud_run_uri is empty."
@@ -569,7 +594,7 @@ PUBLIC_BASE_URL="$CLOUD_RUN_URI"
 write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
 pause "Press Enter after you have recorded the canonical URL."
 
-# ── 13. Google redirect ───────────────────────────────────────────────────
+# ── 15. Google redirect ───────────────────────────────────────────────────
 stage "Register the Google redirect and origin"
 say "Edit the Web client so Google sign-in matches the live HTTPS origin exactly."
 open_url "https://console.cloud.google.com/auth/clients?project=${PROJECT_ID}"
@@ -583,7 +608,16 @@ confirm "Google origin is ${CLOUD_RUN_URI} and redirect is ${CLOUD_RUN_URI}${CAL
 write_env GOOGLE_AUTHORIZED_ORIGIN "$CLOUD_RUN_URI"
 write_env GOOGLE_REDIRECT_URI "${CLOUD_RUN_URI}${CALLBACK_PATH}"
 
-# ── 14. Re-apply if the first URL guess was wrong ─────────────────────────
+# ── 16. Steam API key domain ──────────────────────────────────────────────
+stage "Register the Steam Web API key domain"
+say "Steam checks the key domain against the live HTTPS host."
+open_url "https://steamcommunity.com/dev/apikey"
+step "Open the existing key and set Domain Name to the host of ${CLOUD_RUN_URI}."
+step "Save the key. The secret value itself does not change."
+confirm "Steam Web API key domain matches ${CLOUD_RUN_URI}?" \
+  || die "Steam OpenID and GetOwnedGames need the canonical Cloud Run host on the key."
+
+# ── 17. Re-apply if the first URL guess was wrong ─────────────────────────
 stage "Re-apply if the first URL guess was wrong"
 if [[ "$FIRST_APPLY_PUBLIC_BASE_URL" == "$CLOUD_RUN_URI" ]]; then
   say "The first apply already used the canonical URL ${CLOUD_RUN_URI}."
@@ -597,7 +631,7 @@ else
   write_env CLOUD_RUN_URI "$CLOUD_RUN_URI"
 fi
 
-# ── 15. Acceptance checks ─────────────────────────────────────────────────
+# ── 18. Acceptance checks ─────────────────────────────────────────────────
 stage "Record production acceptance checks"
 say "These checks are manual. Cloud Run, Litestream restore, and live Google login cannot be proven offline."
 say "Allowlisted email for the first deploy: ${EMAIL_ALLOWLIST}"

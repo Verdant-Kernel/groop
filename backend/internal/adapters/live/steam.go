@@ -68,6 +68,12 @@ func (p *SteamProvider) VerifyOpenID(ctx context.Context, query url.Values) (str
 	if !returnToMatches(query.Get("openid.return_to"), p.ReturnURL) {
 		return "", fmt.Errorf("steam openid return_to mismatch")
 	}
+	if state := query.Get("state"); state != "" {
+		returnTo, parseErr := url.Parse(query.Get("openid.return_to"))
+		if parseErr != nil || returnTo.Query().Get("state") != state {
+			return "", fmt.Errorf("steam openid return_to state mismatch")
+		}
+	}
 	if !hasSignedFields(query.Get("openid.signed"), "op_endpoint", "claimed_id", "identity", "return_to", "response_nonce", "assoc_handle") {
 		return "", fmt.Errorf("steam openid missing required signed fields")
 	}

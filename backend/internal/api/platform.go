@@ -241,6 +241,9 @@ func (s *Server) steamConnectCallback(ctx context.Context, in *SteamCallbackInpu
 	if !stateOK(in.State, in.StateCookie.Value) {
 		return nil, huma.Error400BadRequest("invalid steam state")
 	}
+	if !steamReturnToStateOK(in.rawQuery.Get("openid.return_to"), in.State, s.cfg.DevMode) {
+		return nil, huma.Error400BadRequest("invalid steam state")
+	}
 	if in.rawQuery.Get("openid.mode") != "id_res" {
 		return nil, huma.Error400BadRequest("Steam linking cancelled")
 	}
@@ -672,6 +675,17 @@ func ownershipItemFrom(id int64, steamAppID sql.NullInt64, name string, steamOwn
 		Sources:         sources,
 		PlaytimeMinutes: playtime,
 	}
+}
+
+func steamReturnToStateOK(rawReturnTo, wantState string, devMode bool) bool {
+	if rawReturnTo == "" {
+		return devMode
+	}
+	parsed, err := url.Parse(rawReturnTo)
+	if err != nil {
+		return false
+	}
+	return stateOK(parsed.Query().Get("state"), wantState)
 }
 
 func steamStateCookie(value string, secure bool) http.Cookie {

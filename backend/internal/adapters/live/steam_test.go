@@ -189,6 +189,12 @@ func TestSteamVerifyOpenIDRejectsTamperedOrInvalidPayloads(t *testing.T) {
 				q.Set("openid.signed", "signed,op_endpoint,return_to,response_nonce,assoc_handle")
 			},
 		},
+		{
+			name: "return_to state does not match callback state",
+			mutate: func(q url.Values) {
+				q.Set("openid.return_to", returnURL+"?state=other-state")
+			},
+		},
 	}
 
 	for _, tc := range cases {

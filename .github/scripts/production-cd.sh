@@ -71,6 +71,13 @@ if "\n" in client_id or "\n" in redirect:
 print(f"TF_VAR_oidc_client_id={client_id}")
 print(f"TF_VAR_public_base_url={redirect[: -len(suffix)]}")
 '
+  if gcloud secrets versions access latest \
+    --secret="${CLOUD_RUN_SERVICE}-steam-web-api-key" \
+    --project="$GCP_PROJECT_ID" >/dev/null 2>&1; then
+    echo "TF_VAR_enable_steam=true"
+  else
+    echo "TF_VAR_enable_steam=false"
+  fi
 }
 
 serving_revision() {
@@ -181,6 +188,17 @@ assert_plan_redacted() {
       exit 1
     fi
   done
+  local steam_secret="${CLOUD_RUN_SERVICE}-steam-web-api-key"
+  if value="$(gcloud secrets versions access latest --secret="$steam_secret" --project="$GCP_PROJECT_ID" 2>/dev/null)"; then
+    if [ -z "$value" ]; then
+      echo "Secret $steam_secret has an empty latest version." >&2
+      exit 1
+    fi
+    if grep -F -q -- "$value" "$plan"; then
+      echo "Published plan contains the value of $steam_secret." >&2
+      exit 1
+    fi
+  fi
 }
 
 route_latest() {

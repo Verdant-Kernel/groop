@@ -147,6 +147,7 @@ export function App() {
   const [ownershipGames, setOwnershipGames] = useState<UserGameOwnershipItem[]>([]);
   const [ownershipSearch, setOwnershipSearch] = useState("");
   const [steamBusy, setSteamBusy] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadPlatformAndOwnership = useCallback(async () => {
     const [platformRes, ownershipRes] = await Promise.all([
@@ -254,6 +255,22 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const steamNextSyncAt =
+    (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam")?.nextSyncAt ?? null;
+
+  useEffect(() => {
+    if (!steamNextSyncAt) {
+      return;
+    }
+    const wait = new Date(steamNextSyncAt).getTime() - Date.now();
+    if (wait <= 0) {
+      setNowMs(Date.now());
+      return;
+    }
+    const id = window.setTimeout(() => setNowMs(Date.now()), wait + 25);
+    return () => window.clearTimeout(id);
+  }, [steamNextSyncAt]);
 
   useEffect(() => {
     if (!user || !inviteToken) {
@@ -592,13 +609,12 @@ export function App() {
   const steamAccount =
     (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam") ?? null;
   const steamCooldownActive = Boolean(
-    steamAccount?.nextSyncAt && new Date(steamAccount.nextSyncAt).getTime() > Date.now(),
+    steamAccount?.nextSyncAt && new Date(steamAccount.nextSyncAt).getTime() > nowMs,
   );
   const query = ownershipSearch.trim().toLowerCase();
-  const filteredOwnership = query
+  const visibleOwnership = query
     ? ownershipGames.filter((game) => game.name.toLowerCase().includes(query))
     : ownershipGames;
-  const visibleOwnership = query ? filteredOwnership : filteredOwnership.slice(0, 50);
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -984,8 +1000,9 @@ export function App() {
                       >
                         <strong>Your Steam library is private.</strong> Open Steam → Edit Profile →
                         Privacy Settings, set <strong>My profile</strong> and{" "}
-                        <strong>Game details</strong> to <strong>Public</strong>, then click{" "}
-                        <strong>Sync now</strong> (or mark owned Games manually below).
+                        <strong>Game details</strong> to <strong>Public</strong>. Then use{" "}
+                        <strong>Sync now</strong> when the cooldown ends, or mark owned Games
+                        manually below.
                       </div>
                     ) : null}
                     <div className="settings-row">

@@ -18,7 +18,7 @@ Until that apply has happened, `public_base_url` is a first-apply guess (`https:
 
 ## Bootstrap wizard
 
-A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` to Secret Manager, builds and pushes the first image, pins Cloud Run to that image digest, applies Tofu, configures the GitHub `production` Environment approval gate, stores non-secret Workload Identity identifiers on that Environment, records the live URL, and walks the acceptance checks.
+A human administrator runs the committed wizard. It confirms billing, enables APIs, creates state bucket `vk-groop-tfstate`, walks through the External Testing Google OAuth client, writes `groop-oidc-client-secret` and `groop-steam-web-api-key` to Secret Manager, builds and pushes the first image, pins Cloud Run to that image digest, applies Tofu, configures the GitHub `production` Environment approval gate, stores non-secret Workload Identity identifiers on that Environment, records the live URL, and walks the acceptance checks.
 
 Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud auth login`, `gcloud auth application-default login`, and `gh auth login` first.
 
@@ -26,7 +26,17 @@ Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud aut
 ./scripts/bootstrap-wizard.sh
 ```
 
-The wizard does not enable billing, create the OAuth client, or approve production deploys. The Google client secret stays in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
+The wizard does not enable billing, create the OAuth client, create the Steam Web API key, or approve production deploys. The Google client secret and Steam Web API key stay in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
+
+Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD sets that flag when Secret Manager already has a latest version of `groop-steam-web-api-key`. After this lands on `main`, the first apply creates the secret container with Steam still off. Then add the key without re-running the full bootstrap wizard:
+
+```bash
+printf '%s' "$STEAM_WEB_API_KEY" | gcloud secrets versions add groop-steam-web-api-key \
+  --project=vk-groop \
+  --data-file=-
+```
+
+The next CD apply mounts the key. Set the Steam key domain to the live Cloud Run host.
 
 The wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
