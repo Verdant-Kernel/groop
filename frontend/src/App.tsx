@@ -1253,9 +1253,21 @@ export function App() {
       onlineCoopMax: parseCap(correctionCoopMax),
       lanMax: parseCap(correctionLanMax),
       localMax: parseCap(correctionLocalMax),
-      freeToPlay: correctionFreeToPlay,
-      singleCopyFriendsPass: correctionFriendsPass,
-      multiplayerViaMod: correctionViaMod,
+      freeToPlay:
+        selectedGame.correction?.freeToPlay == null &&
+        correctionFreeToPlay === selectedGame.freeToPlay
+          ? undefined
+          : correctionFreeToPlay,
+      singleCopyFriendsPass:
+        selectedGame.correction?.singleCopyFriendsPass == null &&
+        correctionFriendsPass === selectedGame.singleCopyFriendsPass
+          ? undefined
+          : correctionFriendsPass,
+      multiplayerViaMod:
+        selectedGame.correction?.multiplayerViaMod == null &&
+        correctionViaMod === selectedGame.multiplayerViaMod
+          ? undefined
+          : correctionViaMod,
       modNote: correctionModNote.trim() || undefined,
       singlePlayerOnly: selectedGame.correction?.singlePlayerOnly,
     });
