@@ -52,6 +52,14 @@ Cloud Run mounts IGDB only when Tofu `enable_igdb` is true. After IGDB Tofu is o
 
 The IGDB wizard captures the Twitch Client ID and Client Secret, writes a `groop-igdb-client-secret` version, and applies Tofu with the currently serving image so Cloud Run mounts IGDB. Later CD applies keep IGDB on when Cloud Run already has `IGDB_CLIENT_ID`.
 
+Cloud Run mounts PCGamingWiki bot credentials only when Tofu `enable_pcgw` is true. After PCGamingWiki Tofu is on `main`, the next apply creates `groop-pcgw-bot-password` with PCGamingWiki still using anonymous CargoExport. Then add the bot password with:
+
+```bash
+./scripts/pcgw-wizard.sh
+```
+
+The PCGamingWiki wizard captures the bot username and password, writes a `groop-pcgw-bot-password` version, and applies Tofu with the currently serving image so Cloud Run mounts `PCGW_BOT_USER` and `PCGW_BOT_PASSWORD`. Later CD applies keep those credentials on when Cloud Run already has `PCGW_BOT_USER`. After the mount, refresh a Game such as Among Us and confirm PCGamingWiki source fields populate, then drain remaining `error` Games with repeated `POST /api/internal/sync` calls.
+
 The bootstrap wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the bootstrap wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
 Re-running the bootstrap wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.

@@ -97,7 +97,7 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 		s.igdb = dev.IGDBProvider{}
 		s.steamStore = dev.SteamStoreProvider{}
 	} else {
-		s.pcgw = live.NewPCGamingWiki()
+		s.pcgw = live.NewPCGamingWiki(cfg.PCGWBotUser, cfg.PCGWBotPassword)
 		s.steamStore = live.NewSteamStore()
 		if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
 			s.igdb = live.NewIGDB(cfg.IGDBClientID, cfg.IGDBClientSecret)

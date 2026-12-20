@@ -303,6 +303,8 @@ load_tofu_vars() {
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID=""
   ENABLE_STEAM=""
+  ENABLE_PCGW=""
+  PCGW_BOT_USER=""
   LIVE_EMAIL_ALLOWLIST=""
   LIVE_EMAIL_ALLOWLIST_SET=0
   discovered="$(bash "$CD_SCRIPT" discover-tofu-vars)" \
@@ -314,6 +316,8 @@ load_tofu_vars() {
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
+      TF_VAR_enable_pcgw=*) ENABLE_PCGW="${line#TF_VAR_enable_pcgw=}" ;;
+      TF_VAR_pcgw_bot_user=*) PCGW_BOT_USER="${line#TF_VAR_pcgw_bot_user=}" ;;
       TF_VAR_email_allowlist=*)
         LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
         LIVE_EMAIL_ALLOWLIST_SET=1
@@ -343,6 +347,12 @@ plan_and_apply() {
   fi
   if [[ -n "${ENABLE_STEAM:-}" ]]; then
     vars+=(-var="enable_steam=${ENABLE_STEAM}")
+  fi
+  if [[ -n "${ENABLE_PCGW:-}" ]]; then
+    vars+=(-var="enable_pcgw=${ENABLE_PCGW}")
+    if [[ "$ENABLE_PCGW" == "true" ]]; then
+      vars+=(-var="pcgw_bot_user=${PCGW_BOT_USER}")
+    fi
   fi
   if [[ "${LIVE_EMAIL_ALLOWLIST_SET:-0}" == "1" ]]; then
     vars+=(-var="email_allowlist=${LIVE_EMAIL_ALLOWLIST}")
