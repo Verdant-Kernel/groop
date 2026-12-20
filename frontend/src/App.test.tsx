@@ -779,6 +779,7 @@ test("Owner Group Settings can rotate the Invite Link, toggle Member invites, an
   });
 
   fireEvent.click(screen.getByTestId("delete-group"));
+  fireEvent.click(screen.getByTestId("confirm-delete-group"));
   await waitFor(() => {
     expect(screen.getByTestId("group-settings-empty")).toBeDefined();
   });
@@ -1109,4 +1110,149 @@ test("returning from cross-User link conflict opens Profile Settings with a clea
   expect(alert.textContent).toContain("Discord");
   expect(alert.textContent).toContain("already linked to another User");
   expect(window.location.search).toBe("");
+});
+
+async function openGroupSettings() {
+  render(<App />);
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings")).toBeDefined();
+  });
+}
+
+test("Group Settings shows the Invite Link as a new-tab link with a copy control", async () => {
+  stubFetch({ signedIn: ada });
+  await openGroupSettings();
+
+  const link = screen.getByTestId("invite-link");
+  expect(link.tagName).toBe("A");
+  expect(link.getAttribute("href")).toContain("/invite/dev-invite");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel") ?? "").toContain("noopener");
+  expect(screen.getByTestId("copy-invite-link").textContent).toBe("Copy Invite Link");
+});
+
+test("Copy Invite Link writes the full URL and shows Invite Link copied", async () => {
+  stubFetch({ signedIn: ada });
+  const written: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (value: string) => {
+        written.push(value);
+      },
+    },
+  });
+  await openGroupSettings();
+
+  const href = screen.getByTestId("invite-link").getAttribute("href") ?? "";
+  fireEvent.click(screen.getByTestId("copy-invite-link"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link-status").textContent).toBe("Invite Link copied");
+  });
+  expect(written).toEqual([href]);
+  expect(href).toContain("/invite/dev-invite");
+});
+
+test("failed Copy Invite Link tells the Member to copy the link manually", async () => {
+  stubFetch({ signedIn: ada });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async () => {
+        throw new Error("denied");
+      },
+    },
+  });
+  await openGroupSettings();
+
+  fireEvent.click(screen.getByTestId("copy-invite-link"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link-status").textContent).toBe(
+      "Could not copy Invite Link. Copy it manually from the link above.",
+    );
+  });
+});
+
+test("a changed Group name that saves shows Group renamed", async () => {
+  stubFetch({ signedIn: ada });
+  await openGroupSettings();
+
+  fireEvent.change(screen.getByTestId("group-name"), { target: { value: "Renamed Group" } });
+  fireEvent.click(screen.getByTestId("rename-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Renamed Group");
+  });
+  expect(screen.getByTestId("rename-status").textContent).toBe("Group renamed");
+});
+
+test("Rename with an unchanged Group name does nothing", async () => {
+  stubFetch({ signedIn: ada });
+  await openGroupSettings();
+
+  fireEvent.click(screen.getByTestId("rename-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-name")).toBeDefined();
+  });
+  expect(screen.queryByTestId("rename-status")).toBeNull();
+  expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+});
+
+test("Delete Group asks for confirmation and does not delete until confirmed", async () => {
+  stubFetch({ signedIn: ada });
+  await openGroupSettings();
+
+  expect(screen.getByTestId("delete-group").className).toContain("danger");
+  fireEvent.click(screen.getByTestId("delete-group"));
+  expect(screen.getByTestId("delete-group-confirm").textContent).toContain(
+    "Delete this Group? This cannot be undone.",
+  );
+  expect(screen.getByTestId("cancel-delete-group")).toBeDefined();
+  expect(document.activeElement).toBe(screen.getByTestId("cancel-delete-group"));
+  expect(screen.getByTestId("group-settings")).toBeDefined();
+  expect(screen.queryByTestId("group-settings-empty")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("cancel-delete-group"));
+  expect(screen.queryByTestId("delete-group-confirm")).toBeNull();
+  expect(screen.getByTestId("delete-group")).toBeDefined();
+  expect(screen.getByTestId("group-settings")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("delete-group"));
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => {
+    expect(screen.queryByTestId("delete-group-confirm")).toBeNull();
+  });
+  expect(screen.getByTestId("group-settings")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("delete-group"));
+  fireEvent.click(screen.getByTestId("confirm-delete-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings-empty")).toBeDefined();
+  });
+});
+
+test("a Member who can retrieve the Invite Link can copy it", async () => {
+  stubFetch({
+    signedIn: blake,
+    groups: [
+      {
+        id: 1,
+        name: "Dev Group",
+        membersCanInvite: true,
+        inviteToken: "dev-invite",
+        members: [
+          { id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" },
+          { id: 2, email: "blake@localhost", displayName: "Blake", role: "member" },
+        ],
+      },
+    ],
+  });
+  await openGroupSettings();
+
+  expect(screen.getByTestId("invite-link").getAttribute("href")).toContain("/invite/dev-invite");
+  expect(screen.getByTestId("copy-invite-link")).toBeDefined();
+  expect(screen.queryByTestId("delete-group")).toBeNull();
 });
