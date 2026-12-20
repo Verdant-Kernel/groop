@@ -56,6 +56,15 @@ Production Cloud Run uses `min_instance_count = 0`. Litestream restores SQLite f
 
 Email matching lowercases addresses. Gmail and Googlemail also ignore dots and `+tags`, so `Dr.Horv@gmail.com` and `drhorv+invite@googlemail.com` are the same allowlisted **User**. Other domains keep dots.
 
+Update the production allowlist from a laptop, not from git:
+
+```bash
+# .env.allowed-emails is gitignored. One address per line. # comments allowed.
+./scripts/update-allowed-emails.sh
+```
+
+The script reads Cloud Run, prints added and removed addresses, and applies Tofu with the currently serving image digest. Later CD plans keep the live `EMAIL_ALLOWLIST`. If a saved CD plan still has the previous list, the apply job stops and asks for a new CD run. An empty list is rejected so production sign-in does not open.
+
 After an allowlisted **User** (`dr.horv@gmail.com` on the first deploy) has signed in over HTTPS:
 
 1. Wait until Cloud Run has scaled to zero, or deploy a new revision.

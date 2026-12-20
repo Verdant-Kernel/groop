@@ -179,6 +179,13 @@ jobs:
           set -euo pipefail
           gcloud storage cp "$TFPLAN_URI" tfplan
 
+      - name: Refuse a stale allowlist plan
+        working-directory: ${{ env.TOFU_DIR }}
+        run: |
+          set -euo pipefail
+          tofu init -input=false
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-allowlist tfplan
+
       # A named-revision pin would retire the Tofu revision at 0% traffic.
       - name: Route Cloud Run traffic to latest
         run: bash .github/scripts/production-cd.sh route-latest

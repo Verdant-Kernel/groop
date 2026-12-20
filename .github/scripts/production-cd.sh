@@ -79,6 +79,12 @@ if discord_id:
     print(f"TF_VAR_discord_client_id={discord_id}")
 else:
     print("TF_VAR_enable_discord=false")
+
+if "EMAIL_ALLOWLIST" in env:
+    allowlist = env.get("EMAIL_ALLOWLIST") or ""
+    if "\n" in allowlist:
+        raise SystemExit("Cloud Run EMAIL_ALLOWLIST must be a single-line value")
+    print(f"TF_VAR_email_allowlist={allowlist}")
 '
 }
 
@@ -168,6 +174,76 @@ verify_serving_digest() {
   exit 1
 }
 
+planned_email_allowlist() {
+  local plan="${1:-}"
+  if [ ! -f "$plan" ]; then
+    echo "Plan $plan is missing." >&2
+    exit 1
+  fi
+  tofu show -json "$plan" | python3 -c '
+import json, sys
+
+data = json.load(sys.stdin)
+
+def resources(module):
+    for resource in module.get("resources") or []:
+        yield resource
+    for child in module.get("child_modules") or []:
+        yield from resources(child)
+
+root = (data.get("planned_values") or {}).get("root_module") or {}
+for resource in resources(root):
+    if resource.get("type") != "google_cloud_run_v2_service":
+        continue
+    templates = (resource.get("values") or {}).get("template") or []
+    if not templates:
+        continue
+    containers = templates[0].get("containers") or []
+    if not containers:
+        continue
+    for item in containers[0].get("env") or []:
+        if item.get("name") == "EMAIL_ALLOWLIST":
+            value = item.get("value")
+            if value is None:
+                raise SystemExit("Saved plan EMAIL_ALLOWLIST is not a plain value")
+            if "\n" in value:
+                raise SystemExit("Saved plan EMAIL_ALLOWLIST must be a single-line value")
+            print(value)
+            raise SystemExit(0)
+raise SystemExit("Saved plan is missing Cloud Run EMAIL_ALLOWLIST")
+'
+}
+
+live_email_allowlist() {
+  local discovered line found=0 value=""
+  discovered="$(discover_tofu_vars)" || exit 1
+  while IFS= read -r line; do
+    case "$line" in
+      TF_VAR_email_allowlist=*)
+        value="${line#TF_VAR_email_allowlist=}"
+        found=1
+        ;;
+    esac
+  done <<< "$discovered"
+  if [ "$found" -eq 1 ]; then
+    printf '%s\n' "$value"
+    return
+  fi
+  # Keep the Tofu default in variables.tf.
+  printf '%s\n' "dr.horv@gmail.com"
+}
+
+assert_plan_allowlist() {
+  local plan="${1:-}" planned live
+  planned="$(planned_email_allowlist "$plan")"
+  live="$(live_email_allowlist)"
+  if [ "$planned" != "$live" ]; then
+    echo "Saved Tofu plan EMAIL_ALLOWLIST does not match live Cloud Run." >&2
+    echo "Re-run CD so a new plan picks up the current allowlist." >&2
+    exit 1
+  fi
+}
+
 assert_plan_redacted() {
   local plan="${1:-}"
   local secret value
@@ -239,8 +315,9 @@ case "$cmd" in
   route-latest) route_latest ;;
   deploy-digest) deploy_digest "${1:-}" ;;
   assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
+  assert-plan-allowlist) assert_plan_allowlist "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted|assert-plan-allowlist}" >&2
     exit 1
     ;;
 esac

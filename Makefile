@@ -13,6 +13,7 @@ check: gen
 	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./src/main.tsx --outdir ./dist
 	bash .github/scripts/production-cd.test.sh
 	bash scripts/credentials-wizard.test.sh
+	bash scripts/update-allowed-emails.test.sh
 
 dev:
 	@set -e; \

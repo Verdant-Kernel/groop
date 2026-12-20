@@ -45,13 +45,21 @@ if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
   exit 0
 fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; then
+  if [[ "${GCLOUD_DESCRIBE_FAIL:-}" == "1" ]]; then
+    echo "describe failed" >&2
+    exit 1
+  fi
   if [[ "$*" == *"--format=json"* ]]; then
     discord_env=""
     if [[ "${DISCORD_CLIENT_ID_PRESENT:-}" == "1" ]]; then
       discord_env=',{"name":"DISCORD_CLIENT_ID","value":"discord-prod-client"}'
     fi
+    allowlist_env=""
+    if [[ -n "${EMAIL_ALLOWLIST_VALUE+x}" ]]; then
+      allowlist_env=',{"name":"EMAIL_ALLOWLIST","value":"'"${EMAIL_ALLOWLIST_VALUE}"'"}'
+    fi
     cat <<JSON
-{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
+{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}${allowlist_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
 JSON
     exit 0
   fi
@@ -94,7 +102,17 @@ if [[ ! -f "$file" ]]; then
 fi
 cat "$file"
 EOF
-chmod +x "$WORKDIR/bin/gcloud" "$WORKDIR/bin/curl"
+cat > "$WORKDIR/bin/tofu" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "show" && "${2:-}" == "-json" ]]; then
+  cat "${PLANNED_TOFU_JSON:?}"
+  exit 0
+fi
+echo "unexpected tofu invocation: $*" >&2
+exit 1
+EOF
+chmod +x "$WORKDIR/bin/gcloud" "$WORKDIR/bin/curl" "$WORKDIR/bin/tofu"
 
 run_verify() {
   SERVING_DIGEST="$1" MANIFEST_DIR="$WORKDIR/manifests" PATH="$WORKDIR/bin:$PATH" \
@@ -160,4 +178,32 @@ expect_ok "present Discord client ID enables Discord" bash -c '
   out="$(DISCORD_CLIENT_ID_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
   printf "%s\n" "$out" | grep -qx "TF_VAR_enable_discord=true"
   printf "%s\n" "$out" | grep -qx "TF_VAR_discord_client_id=discord-prod-client"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "missing allowlist leaves Tofu default" bash -c '
+  out="$(DISCORD_CLIENT_ID_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  ! printf "%s\n" "$out" | grep -q "^TF_VAR_email_allowlist="
+' "$WORKDIR" "$SCRIPT"
+expect_ok "present allowlist is preserved" bash -c '
+  out="$(EMAIL_ALLOWLIST_VALUE="ada@example.com,bob@example.com" DISCORD_CLIENT_ID_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_email_allowlist=ada@example.com,bob@example.com"
+' "$WORKDIR" "$SCRIPT"
+
+write_planned_allowlist() {
+  local value="$1"
+  cat > "$WORKDIR/planned.json" <<EOF
+{"planned_values":{"root_module":{"resources":[{"type":"google_cloud_run_v2_service","name":"app","values":{"template":[{"containers":[{"env":[{"name":"EMAIL_ALLOWLIST","value":"$value"}]}]}]}}]}}}
+EOF
+}
+
+write_planned_allowlist "ada@example.com,bob@example.com"
+: > "$WORKDIR/tfplan"
+expect_ok "matching planned allowlist is accepted" bash -c '
+  EMAIL_ALLOWLIST_VALUE="ada@example.com,bob@example.com" PLANNED_TOFU_JSON="$0/planned.json" PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" assert-plan-allowlist "$0/tfplan"
+' "$WORKDIR" "$SCRIPT"
+expect_fail "stale planned allowlist is rejected" bash -c '
+  EMAIL_ALLOWLIST_VALUE="ada@example.com,friend@example.com" PLANNED_TOFU_JSON="$0/planned.json" PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" assert-plan-allowlist "$0/tfplan"
+' "$WORKDIR" "$SCRIPT"
+write_planned_allowlist "dr.horv@gmail.com"
+expect_fail "failed Cloud Run read does not assume the default allowlist" bash -c '
+  GCLOUD_DESCRIBE_FAIL=1 PLANNED_TOFU_JSON="$0/planned.json" PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" assert-plan-allowlist "$0/tfplan"
 ' "$WORKDIR" "$SCRIPT"
