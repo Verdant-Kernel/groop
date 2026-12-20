@@ -80,9 +80,56 @@ h1 {
 }
 
 .lede,
-.group-placeholder,
 .user-footer span {
   color: var(--ink-muted);
+}
+
+.group-switcher-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-switcher,
+.group-switcher-menu input,
+.settings-row input {
+  width: 100%;
+  border: 1px solid var(--rule-12);
+  background: var(--bg-elevated);
+  color: var(--ink-bright);
+  border-radius: var(--radius-btn);
+  padding: 8px 12px;
+}
+
+.group-switcher {
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-switcher-menu,
+.member-list,
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.member-list {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+
+.member-list li,
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stage .card + .card {
+  margin-top: 16px;
 }
 
 .error {

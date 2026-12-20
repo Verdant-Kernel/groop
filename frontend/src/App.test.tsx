@@ -7,6 +7,9 @@ import "./api/client";
 afterEach(() => {
   cleanup();
   mock.restore();
+  window.history.replaceState({}, "", "/");
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -26,6 +29,10 @@ function requestUrl(input: RequestInfo | URL): string {
   return input.url;
 }
 
+function apiPath(input: RequestInfo | URL): string {
+  return new URL(requestUrl(input), "http://localhost").pathname;
+}
+
 const ada = {
   id: 1,
   email: "ada@localhost",
@@ -38,6 +45,12 @@ const blake = {
   displayName: "Blake",
   providers: ["dev"],
 };
+const drew = {
+  id: 4,
+  email: "drew@localhost",
+  displayName: "Drew",
+  providers: ["dev"],
+};
 
 const personas = [
   { subject: "ada", email: "ada@localhost", displayName: "Ada" },
@@ -46,50 +59,325 @@ const personas = [
   { subject: "drew", email: "drew@localhost", displayName: "Drew" },
 ];
 
+type StubMember = { id: number; email: string; displayName: string; role: string };
+type StubGroup = {
+  id: number;
+  name: string;
+  membersCanInvite: boolean;
+  inviteToken: string;
+  members: StubMember[];
+};
+
 function stubFetch(options?: {
-  signedIn?: typeof ada | null;
+  signedIn?: typeof ada | typeof blake | typeof drew | null;
   devUsers?: boolean;
   google?: boolean;
+  groups?: StubGroup[];
 }) {
   let user = options?.signedIn ?? null;
   const devUsers = options?.devUsers ?? true;
   const google = options?.google ?? true;
+  let nextGroupId = 10;
+  const groups: StubGroup[] = options?.groups
+    ? options.groups.map((group) => ({ ...group, members: [...group.members] }))
+    : [
+        {
+          id: 1,
+          name: "Dev Group",
+          membersCanInvite: false,
+          inviteToken: "dev-invite",
+          members: [
+            { id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" },
+            { id: 2, email: "blake@localhost", displayName: "Blake", role: "member" },
+            { id: 3, email: "casey@localhost", displayName: "Casey", role: "member" },
+          ],
+        },
+      ];
+
+  function membership(group: StubGroup, userId: number) {
+    return group.members.find((member) => member.id === userId);
+  }
+
+  function listFor(userId: number) {
+    return groups
+      .map((group) => {
+        const member = membership(group, userId);
+        if (!member) {
+          return null;
+        }
+        return {
+          id: group.id,
+          name: group.name,
+          role: member.role,
+          membersCanInvite: group.membersCanInvite,
+        };
+      })
+      .filter((group) => group !== null);
+  }
+
+  function findGroup(id: number) {
+    return groups.find((group) => group.id === id);
+  }
+
+  function findByToken(token: string) {
+    return groups.find((group) => group.inviteToken === token);
+  }
 
   globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input);
+    const path = apiPath(input);
     const method = (
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
+    let raw = typeof init?.body === "string" ? init.body : "";
+    if (!raw && input instanceof Request) {
+      raw = await input.clone().text();
+    }
 
     if (url.includes("/api/health")) {
       return jsonResponse({ status: "ok", db: "ok" });
     }
-    if (url.includes("/api/me")) {
+    if (path === "/api/me") {
       if (!user) {
         return jsonResponse({ title: "Unauthorized", status: 401 }, 401);
       }
       return jsonResponse(user);
     }
-    if (url.includes("/api/auth/providers")) {
+    if (path === "/api/auth/providers") {
       return jsonResponse({ providers: google ? ["google"] : [] });
     }
-    if (url.includes("/api/dev/users")) {
+    if (path === "/api/dev/users") {
       if (!devUsers) {
         return jsonResponse({ title: "Not Found", status: 404 }, 404);
       }
       return jsonResponse(personas);
     }
-    if (url.includes("/api/dev/login") && method === "POST") {
-      const raw = typeof init?.body === "string" ? init.body : "";
+    if (path === "/api/dev/login" && method === "POST") {
       const body = JSON.parse(raw || "{}") as { subject?: string };
-      user = body.subject === "blake" ? blake : ada;
+      user = body.subject === "blake" ? blake : body.subject === "drew" ? drew : ada;
       return jsonResponse(user);
     }
-    if (url.includes("/api/auth/logout") && method === "POST") {
+    if (path === "/api/auth/logout" && method === "POST") {
       user = null;
       return new Response(null, { status: 204 });
     }
-    return jsonResponse({ error: "unexpected", url }, 500);
+    if (!user) {
+      return jsonResponse({ title: "Unauthorized", status: 401, detail: "unauthenticated" }, 401);
+    }
+    const currentUser = user;
+
+    if (path === "/api/groups" && method === "GET") {
+      return jsonResponse(listFor(currentUser.id));
+    }
+    if (path === "/api/groups" && method === "POST") {
+      const body = JSON.parse(raw || "{}") as { name?: string };
+      const created: StubGroup = {
+        id: nextGroupId,
+        name: body.name ?? "Untitled",
+        membersCanInvite: false,
+        inviteToken: `token-${nextGroupId}`,
+        members: [
+          {
+            id: currentUser.id,
+            email: currentUser.email,
+            displayName: currentUser.displayName,
+            role: "owner",
+          },
+        ],
+      };
+      nextGroupId += 1;
+      groups.push(created);
+      return jsonResponse(
+        {
+          id: created.id,
+          name: created.name,
+          role: "owner",
+          membersCanInvite: false,
+        },
+        201,
+      );
+    }
+
+    const groupMatch = path.match(/^\/api\/groups\/(\d+)$/);
+    if (groupMatch) {
+      const group = findGroup(Number(groupMatch[1]));
+      const member = group ? membership(group, currentUser.id) : undefined;
+      if (!group || !member) {
+        return jsonResponse({ title: "Not Found", status: 404, detail: "group not found" }, 404);
+      }
+      if (method === "GET") {
+        return jsonResponse({
+          id: group.id,
+          name: group.name,
+          role: member.role,
+          membersCanInvite: group.membersCanInvite,
+          members: group.members,
+        });
+      }
+      if (method === "PATCH") {
+        if (member.role !== "owner") {
+          return jsonResponse({ title: "Forbidden", status: 403, detail: "owner required" }, 403);
+        }
+        const body = JSON.parse(raw || "{}") as { name?: string; membersCanInvite?: boolean };
+        if (body.name) {
+          group.name = body.name;
+        }
+        if (typeof body.membersCanInvite === "boolean") {
+          group.membersCanInvite = body.membersCanInvite;
+        }
+        return jsonResponse({
+          id: group.id,
+          name: group.name,
+          role: member.role,
+          membersCanInvite: group.membersCanInvite,
+          members: group.members,
+        });
+      }
+      if (method === "DELETE") {
+        if (member.role !== "owner") {
+          return jsonResponse({ title: "Forbidden", status: 403, detail: "owner required" }, 403);
+        }
+        const index = groups.findIndex((item) => item.id === group.id);
+        groups.splice(index, 1);
+        return new Response(null, { status: 204 });
+      }
+    }
+
+    const inviteMatch = path.match(/^\/api\/groups\/(\d+)\/invite$/);
+    if (inviteMatch && method === "GET") {
+      const group = findGroup(Number(inviteMatch[1]));
+      const member = group ? membership(group, currentUser.id) : undefined;
+      if (!group || !member) {
+        return jsonResponse({ title: "Not Found", status: 404, detail: "group not found" }, 404);
+      }
+      if (member.role !== "owner" && !group.membersCanInvite) {
+        return jsonResponse(
+          { title: "Forbidden", status: 403, detail: "invite link is limited to Owners" },
+          403,
+        );
+      }
+      return jsonResponse({ token: group.inviteToken, url: `/invite/${group.inviteToken}` });
+    }
+
+    const rotateMatch = path.match(/^\/api\/groups\/(\d+)\/invite\/rotate$/);
+    if (rotateMatch && method === "POST") {
+      const group = findGroup(Number(rotateMatch[1]));
+      const member = group ? membership(group, currentUser.id) : undefined;
+      if (!group || !member || member.role !== "owner") {
+        return jsonResponse({ title: "Forbidden", status: 403, detail: "owner required" }, 403);
+      }
+      group.inviteToken = `${group.inviteToken}-rotated`;
+      return jsonResponse({ token: group.inviteToken, url: `/invite/${group.inviteToken}` });
+    }
+
+    const memberMatch = path.match(/^\/api\/groups\/(\d+)\/members\/(\d+)$/);
+    if (memberMatch) {
+      const group = findGroup(Number(memberMatch[1]));
+      const actor = group ? membership(group, currentUser.id) : undefined;
+      const target = group ? membership(group, Number(memberMatch[2])) : undefined;
+      if (!group || !actor) {
+        return jsonResponse({ title: "Not Found", status: 404, detail: "group not found" }, 404);
+      }
+      if (actor.role !== "owner") {
+        return jsonResponse({ title: "Forbidden", status: 403, detail: "owner required" }, 403);
+      }
+      if (!target) {
+        return jsonResponse({ title: "Not Found", status: 404, detail: "member not found" }, 404);
+      }
+      if (method === "PATCH") {
+        const body = JSON.parse(raw || "{}") as { role?: string };
+        const owners = group.members.filter((item) => item.role === "owner").length;
+        if (target.role === "owner" && body.role === "member" && owners <= 1) {
+          return jsonResponse(
+            { title: "Conflict", status: 409, detail: "last Owner cannot be demoted" },
+            409,
+          );
+        }
+        target.role = body.role ?? target.role;
+        return new Response(null, { status: 204 });
+      }
+      if (method === "DELETE") {
+        const owners = group.members.filter((item) => item.role === "owner").length;
+        if (target.role === "owner" && owners <= 1) {
+          return jsonResponse(
+            { title: "Conflict", status: 409, detail: "last Owner cannot leave the Group" },
+            409,
+          );
+        }
+        group.members = group.members.filter((item) => item.id !== target.id);
+        return new Response(null, { status: 204 });
+      }
+    }
+
+    const leaveMatch = path.match(/^\/api\/groups\/(\d+)\/leave$/);
+    if (leaveMatch && method === "POST") {
+      const group = findGroup(Number(leaveMatch[1]));
+      const member = group ? membership(group, currentUser.id) : undefined;
+      if (!group || !member) {
+        return jsonResponse({ title: "Not Found", status: 404, detail: "group not found" }, 404);
+      }
+      const owners = group.members.filter((item) => item.role === "owner").length;
+      if (member.role === "owner" && owners <= 1) {
+        return jsonResponse(
+          { title: "Conflict", status: 409, detail: "last Owner cannot leave the Group" },
+          409,
+        );
+      }
+      group.members = group.members.filter((item) => item.id !== currentUser.id);
+      return new Response(null, { status: 204 });
+    }
+
+    const previewMatch = path.match(/^\/api\/invites\/([^/]+)$/);
+    if (previewMatch && method === "GET") {
+      const group = findByToken(decodeURIComponent(previewMatch[1]));
+      if (!group) {
+        return jsonResponse(
+          {
+            title: "Not Found",
+            status: 404,
+            detail: "invite link is invalid or has been rotated",
+          },
+          404,
+        );
+      }
+      return jsonResponse({
+        groupId: group.id,
+        name: group.name,
+        member: Boolean(membership(group, currentUser.id)),
+      });
+    }
+
+    const joinMatch = path.match(/^\/api\/invites\/([^/]+)\/join$/);
+    if (joinMatch && method === "POST") {
+      const group = findByToken(decodeURIComponent(joinMatch[1]));
+      if (!group) {
+        return jsonResponse(
+          {
+            title: "Not Found",
+            status: 404,
+            detail: "invite link is invalid or has been rotated",
+          },
+          404,
+        );
+      }
+      if (!membership(group, currentUser.id)) {
+        group.members.push({
+          id: currentUser.id,
+          email: currentUser.email,
+          displayName: currentUser.displayName,
+          role: "member",
+        });
+      }
+      const member = membership(group, currentUser.id);
+      return jsonResponse({
+        id: group.id,
+        name: group.name,
+        role: member?.role ?? "member",
+        membersCanInvite: group.membersCanInvite,
+      });
+    }
+
+    return jsonResponse({ error: "unexpected", url, path }, 500);
   }) as unknown as typeof fetch;
 }
 
@@ -193,5 +481,167 @@ test("sign out returns to the sign-in screen", async () => {
 
   await waitFor(() => {
     expect(screen.getByTestId("sign-in-screen")).toBeDefined();
+  });
+});
+
+test("Group Switcher shows the active Group, switches Groups, and creates a Group", async () => {
+  stubFetch({
+    signedIn: ada,
+    groups: [
+      {
+        id: 1,
+        name: "Dev Group",
+        membersCanInvite: false,
+        inviteToken: "dev-invite",
+        members: [{ id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" }],
+      },
+      {
+        id: 2,
+        name: "Weekend",
+        membersCanInvite: false,
+        inviteToken: "weekend",
+        members: [{ id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" }],
+      },
+    ],
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("group-switcher"));
+  fireEvent.click(screen.getByTestId("group-option-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Weekend");
+  });
+
+  fireEvent.click(screen.getByTestId("group-switcher"));
+  fireEvent.change(screen.getByTestId("create-group-name"), { target: { value: "Friday Night" } });
+  fireEvent.click(screen.getByTestId("create-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Friday Night");
+  });
+});
+
+test("opening a valid Invite Link previews and joins the Group", async () => {
+  window.history.replaceState({}, "", "/invite/dev-invite");
+  stubFetch({ signedIn: drew });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-group-name").textContent).toContain("Dev Group");
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-joined").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("invite-open-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+  });
+});
+
+test("rotated Invite Link is rejected clearly", async () => {
+  window.history.replaceState({}, "", "/invite/old-token");
+  stubFetch({ signedIn: drew });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-error")).toBeDefined();
+  });
+  expect(screen.getByTestId("invite-error").textContent).toContain("invalid or has been rotated");
+  fireEvent.click(screen.getByTestId("invite-dismiss"));
+  await waitFor(() => {
+    expect(screen.getByTestId("app-shell")).toBeDefined();
+  });
+});
+
+test("Owner Group Settings can rotate the Invite Link, toggle Member invites, and promote a Member", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings")).toBeDefined();
+  });
+  expect(screen.getByTestId("invite-link").textContent).toContain("/invite/dev-invite");
+
+  fireEvent.click(screen.getByTestId("rotate-invite"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link").textContent).toContain("/invite/dev-invite-rotated");
+  });
+
+  fireEvent.click(screen.getByTestId("members-can-invite"));
+  fireEvent.click(screen.getByTestId("promote-member-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("member-role-2").textContent).toContain("Owner");
+  });
+
+  fireEvent.change(screen.getByTestId("group-name"), { target: { value: "Renamed Group" } });
+  fireEvent.click(screen.getByTestId("rename-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Renamed Group");
+  });
+
+  fireEvent.click(screen.getByTestId("demote-member-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("member-role-2").textContent).toContain("Member");
+  });
+
+  fireEvent.click(screen.getByTestId("remove-member-3"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("member-3")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("delete-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings-empty")).toBeDefined();
+  });
+});
+
+test("Member can leave a Group from Group Settings", async () => {
+  stubFetch({ signedIn: blake });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("leave-group")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("leave-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings-empty")).toBeDefined();
+  });
+});
+
+test("sole Owner cannot leave the Group", async () => {
+  stubFetch({
+    signedIn: ada,
+    groups: [
+      {
+        id: 1,
+        name: "Solo",
+        membersCanInvite: false,
+        inviteToken: "solo",
+        members: [{ id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" }],
+      },
+    ],
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Solo");
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("leave-group")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("leave-group"));
+  await waitFor(() => {
+    expect(screen.getByRole("alert").textContent).toContain("last Owner");
   });
 });

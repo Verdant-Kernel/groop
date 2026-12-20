@@ -64,6 +64,12 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 	api := humachi.New(router, humaCfg)
 
 	s.register(api)
+	s.registerGroups(api)
+	if cfg.DevMode && sqlDB != nil {
+		if err := s.seedDevGroups(context.Background()); err != nil {
+			panic(err)
+		}
+	}
 	web.Mount(router)
 	return router, api
 }

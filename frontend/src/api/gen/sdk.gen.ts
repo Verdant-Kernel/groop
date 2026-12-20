@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthStartData, AuthStartErrors, AuthStartResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen';
+import type { AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthStartData, AuthStartErrors, AuthStartResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetGroupData, GetGroupErrors, GetGroupInviteData, GetGroupInviteErrors, GetGroupInviteResponses, GetGroupResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LeaveGroupData, LeaveGroupErrors, LeaveGroupResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewInviteData, PreviewInviteErrors, PreviewInviteResponses, RemoveGroupMemberData, RemoveGroupMemberErrors, RemoveGroupMemberResponses, RotateGroupInviteData, RotateGroupInviteErrors, RotateGroupInviteResponses, UpdateGroupData, UpdateGroupErrors, UpdateGroupMemberData, UpdateGroupMemberErrors, UpdateGroupMemberResponses, UpdateGroupResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
   /**
@@ -56,6 +56,77 @@ export const devLogin = <ThrowOnError extends boolean = false>(options: Options<
 export const listDevUsers = <ThrowOnError extends boolean = false>(options?: Options<ListDevUsersData, ThrowOnError>): RequestResult<ListDevUsersResponses, ListDevUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListDevUsersResponses, ListDevUsersErrors, ThrowOnError>({ url: '/api/dev/users', ...options });
 
 /**
+ * List Groups for the current User
+ */
+export const listGroups = <ThrowOnError extends boolean = false>(options?: Options<ListGroupsData, ThrowOnError>): RequestResult<ListGroupsResponses, ListGroupsErrors, ThrowOnError> => (options?.client ?? client).get<ListGroupsResponses, ListGroupsErrors, ThrowOnError>({ url: '/api/groups', ...options });
+
+/**
+ * Create a Group
+ */
+export const createGroup = <ThrowOnError extends boolean = false>(options: Options<CreateGroupData, ThrowOnError>): RequestResult<CreateGroupResponses, CreateGroupErrors, ThrowOnError> => (options.client ?? client).post<CreateGroupResponses, CreateGroupErrors, ThrowOnError>({
+  url: '/api/groups',
+  ...options,
+  headers: {
+    'Content-Type': 'application/json',
+    ...options.headers
+  }
+});
+
+/**
+ * Delete a Group
+ */
+export const deleteGroup = <ThrowOnError extends boolean = false>(options: Options<DeleteGroupData, ThrowOnError>): RequestResult<DeleteGroupResponses, DeleteGroupErrors, ThrowOnError> => (options.client ?? client).delete<DeleteGroupResponses, DeleteGroupErrors, ThrowOnError>({ url: '/api/groups/{id}', ...options });
+
+/**
+ * Get a Group
+ */
+export const getGroup = <ThrowOnError extends boolean = false>(options: Options<GetGroupData, ThrowOnError>): RequestResult<GetGroupResponses, GetGroupErrors, ThrowOnError> => (options.client ?? client).get<GetGroupResponses, GetGroupErrors, ThrowOnError>({ url: '/api/groups/{id}', ...options });
+
+/**
+ * Rename a Group or change invite settings
+ */
+export const updateGroup = <ThrowOnError extends boolean = false>(options: Options<UpdateGroupData, ThrowOnError>): RequestResult<UpdateGroupResponses, UpdateGroupErrors, ThrowOnError> => (options.client ?? client).patch<UpdateGroupResponses, UpdateGroupErrors, ThrowOnError>({
+  url: '/api/groups/{id}',
+  ...options,
+  headers: {
+    'Content-Type': 'application/json',
+    ...options.headers
+  }
+});
+
+/**
+ * Retrieve a Group Invite Link
+ */
+export const getGroupInvite = <ThrowOnError extends boolean = false>(options: Options<GetGroupInviteData, ThrowOnError>): RequestResult<GetGroupInviteResponses, GetGroupInviteErrors, ThrowOnError> => (options.client ?? client).get<GetGroupInviteResponses, GetGroupInviteErrors, ThrowOnError>({ url: '/api/groups/{id}/invite', ...options });
+
+/**
+ * Rotate a Group Invite Link
+ */
+export const rotateGroupInvite = <ThrowOnError extends boolean = false>(options: Options<RotateGroupInviteData, ThrowOnError>): RequestResult<RotateGroupInviteResponses, RotateGroupInviteErrors, ThrowOnError> => (options.client ?? client).post<RotateGroupInviteResponses, RotateGroupInviteErrors, ThrowOnError>({ url: '/api/groups/{id}/invite/rotate', ...options });
+
+/**
+ * Leave a Group
+ */
+export const leaveGroup = <ThrowOnError extends boolean = false>(options: Options<LeaveGroupData, ThrowOnError>): RequestResult<LeaveGroupResponses, LeaveGroupErrors, ThrowOnError> => (options.client ?? client).post<LeaveGroupResponses, LeaveGroupErrors, ThrowOnError>({ url: '/api/groups/{id}/leave', ...options });
+
+/**
+ * Remove a Member from a Group
+ */
+export const removeGroupMember = <ThrowOnError extends boolean = false>(options: Options<RemoveGroupMemberData, ThrowOnError>): RequestResult<RemoveGroupMemberResponses, RemoveGroupMemberErrors, ThrowOnError> => (options.client ?? client).delete<RemoveGroupMemberResponses, RemoveGroupMemberErrors, ThrowOnError>({ url: '/api/groups/{id}/members/{userId}', ...options });
+
+/**
+ * Promote or demote a Member
+ */
+export const updateGroupMember = <ThrowOnError extends boolean = false>(options: Options<UpdateGroupMemberData, ThrowOnError>): RequestResult<UpdateGroupMemberResponses, UpdateGroupMemberErrors, ThrowOnError> => (options.client ?? client).patch<UpdateGroupMemberResponses, UpdateGroupMemberErrors, ThrowOnError>({
+  url: '/api/groups/{id}/members/{userId}',
+  ...options,
+  headers: {
+    'Content-Type': 'application/json',
+    ...options.headers
+  }
+});
+
+/**
  * Health check
  */
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, GetHealthErrors, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, GetHealthErrors, ThrowOnError>({ url: '/api/health', ...options });
@@ -64,6 +135,16 @@ export const getHealth = <ThrowOnError extends boolean = false>(options?: Option
  * Run a bounded data sync
  */
 export const internalSync = <ThrowOnError extends boolean = false>(options?: Options<InternalSyncData, ThrowOnError>): RequestResult<InternalSyncResponses, InternalSyncErrors, ThrowOnError> => (options?.client ?? client).post<InternalSyncResponses, InternalSyncErrors, ThrowOnError>({ url: '/api/internal/sync', ...options });
+
+/**
+ * Preview an Invite Link
+ */
+export const previewInvite = <ThrowOnError extends boolean = false>(options: Options<PreviewInviteData, ThrowOnError>): RequestResult<PreviewInviteResponses, PreviewInviteErrors, ThrowOnError> => (options.client ?? client).get<PreviewInviteResponses, PreviewInviteErrors, ThrowOnError>({ url: '/api/invites/{token}', ...options });
+
+/**
+ * Join a Group via Invite Link
+ */
+export const joinInvite = <ThrowOnError extends boolean = false>(options: Options<JoinInviteData, ThrowOnError>): RequestResult<JoinInviteResponses, JoinInviteErrors, ThrowOnError> => (options.client ?? client).post<JoinInviteResponses, JoinInviteErrors, ThrowOnError>({ url: '/api/invites/{token}/join', ...options });
 
 /**
  * Current user
