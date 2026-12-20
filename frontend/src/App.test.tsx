@@ -63,6 +63,31 @@ function settingsOnlyPaths(requests: InstalledTestApiAdapter["requests"]) {
   );
 }
 
+function needsInfoRequests(requests: InstalledTestApiAdapter["requests"]) {
+  return requests.filter(
+    (request) =>
+      /\/api\/groups\/\d+\/games$/.test(request.path) && request.search.includes("needsInfo=true"),
+  );
+}
+
+function popTo(path: string) {
+  act(() => {
+    window.history.pushState({}, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
+function popHistory(direction: "back" | "forward") {
+  act(() => {
+    if (direction === "back") {
+      window.history.back();
+    } else {
+      window.history.forward();
+    }
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
 test("signed-out User sees Google and Discord sign-in and the development persona switcher", async () => {
   install();
   render(<App />);
@@ -180,6 +205,25 @@ test("Session Finder boot and Group switch skip Invite Link and Ownership until 
   });
   expect(api.requests.some((request) => request.path === "/api/groups/2/invite")).toBe(true);
   expect(api.requests.some((request) => request.path === "/api/me/ownership")).toBe(true);
+});
+
+test("boot requests Needs Info once on Session Finder, Games, and Settings", async () => {
+  for (const [path, readyId] of [
+    ["/", "view-session-finder"],
+    ["/games", "view-games"],
+    ["/settings", "profile-settings"],
+  ] as const) {
+    cleanup();
+    adapter?.restore();
+    window.history.replaceState({}, "", path);
+    const api = install({ signedIn: ada });
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByTestId(readyId)).toBeDefined();
+      expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+    });
+    expect(needsInfoRequests(api.requests)).toHaveLength(1);
+  }
 });
 
 test("Group Switcher shows the active Group, switches Groups, and creates a Group", async () => {
@@ -380,24 +424,58 @@ test("browser Back and Forward sync views and Game detail", async () => {
   });
   expect(window.location.pathname).toBe("/groups/1/games/1");
 
-  act(() => {
-    window.history.back();
-    window.dispatchEvent(new PopStateEvent("popstate"));
-  });
+  popHistory("back");
   await waitFor(() => {
     expect(screen.getByTestId("games-list")).toBeDefined();
   });
   expect(screen.queryByTestId("game-detail")).toBeNull();
   expect(window.location.pathname).toBe("/games");
 
-  act(() => {
-    window.history.forward();
-    window.dispatchEvent(new PopStateEvent("popstate"));
-  });
+  popHistory("forward");
   await waitFor(() => {
     expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
   });
   expect(window.location.pathname).toBe("/groups/1/games/1");
+});
+
+test("browser history pops Game URLs across Groups", async () => {
+  window.history.replaceState({}, "", "/groups/1/games/1");
+  install({ signedIn: ada, groups: twoGroups });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+
+  popTo("/groups/2/games/1");
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Weekend");
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(window.location.pathname).toBe("/groups/2/games/1");
+
+  popHistory("back");
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(window.location.pathname).toBe("/groups/1/games/1");
+});
+
+test("popping onto an Invite Link while signed in previews and joins the Group", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+  });
+  popTo("/invite/dev-invite");
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-group-name").textContent).toContain("Dev Group");
+    expect(screen.getByTestId("invite-joined").textContent).toContain("Dev Group");
+  });
+  expect(window.location.pathname).toBe("/invite/dev-invite");
 });
 
 test("Settings Steam connect updates the sidebar Steam status", async () => {
@@ -419,7 +497,7 @@ test("Settings Steam connect updates the sidebar Steam status", async () => {
 });
 
 test("manual Ownership in Settings refreshes the sidebar Needs Info count", async () => {
-  install({ signedIn: ada });
+  const api = install({ signedIn: ada });
   render(<App />);
 
   await waitFor(() => {
@@ -429,9 +507,13 @@ test("manual Ownership in Settings refreshes the sidebar Needs Info count", asyn
   await waitFor(() => {
     expect(screen.getByTestId("manual-ownership-toggle-3")).toBeDefined();
   });
+  const before = needsInfoRequests(api.requests).length;
   fireEvent.click(screen.getByTestId("manual-ownership-toggle-3"));
   await waitFor(() => {
     expect(screen.getByTestId("ownership-sources-3").textContent).toContain("Manual");
+  });
+  await waitFor(() => {
+    expect(needsInfoRequests(api.requests).length).toBeGreaterThan(before);
   });
   expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
 });

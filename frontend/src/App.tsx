@@ -119,6 +119,8 @@ export function App() {
   const userRef = useRef(user);
   const activeGroupIdRef = useRef<number | null>(null);
   const navRef = useRef(nav);
+  const acceptedInviteKeyRef = useRef<string | null>(null);
+  const inviteGenRef = useRef(0);
   userRef.current = user;
   activeGroupIdRef.current = activeGroup?.id ?? null;
   navRef.current = nav;
@@ -271,10 +273,20 @@ export function App() {
     [discoverGenre, discoverMode, discoverPlayerCount, discoverQ, discoverStage],
   );
 
+  const clearInviteState = useCallback(() => {
+    acceptedInviteKeyRef.current = null;
+    inviteGenRef.current += 1;
+    setInvitePreview(null);
+    setInviteError(null);
+    setInviteJoinedId(null);
+  }, []);
+
   const acceptInvite = useCallback(
-    async (token: string, signedIn: UserBody) => {
+    async (token: string, signedIn: UserBody, gen: number) => {
+      const stale = () =>
+        !mountedRef.current || inviteGenRef.current !== gen || userRef.current?.id !== signedIn.id;
       const preview = await previewInvite({ path: { token } });
-      if (!mountedRef.current || userRef.current?.id !== signedIn.id) {
+      if (stale()) {
         return;
       }
       if (!preview.data) {
@@ -285,7 +297,7 @@ export function App() {
       setInvitePreview(preview.data);
       setInviteError(null);
       const joined = await joinInvite({ path: { token } });
-      if (!mountedRef.current || userRef.current?.id !== signedIn.id) {
+      if (stale()) {
         return;
       }
       if (!joined.data) {
@@ -294,6 +306,9 @@ export function App() {
       }
       setInviteJoinedId(joined.data.id);
       const chosen = await loadGroups(signedIn, joined.data.id);
+      if (stale()) {
+        return;
+      }
       if (chosen) {
         await loadGroupDetail(chosen.id);
       }
@@ -338,15 +353,15 @@ export function App() {
         if (cancelled || !mountedRef.current) {
           return;
         }
-        if (currentNav.inviteToken) {
-          await acceptInvite(currentNav.inviteToken, signedIn);
-        } else if (chosen) {
-          await loadGroupDetail(chosen.id);
-          if (currentNav.routedGroupId && chosen.id !== currentNav.routedGroupId) {
+        if (!currentNav.inviteToken) {
+          if (chosen) {
+            await loadGroupDetail(chosen.id);
+            if (currentNav.routedGroupId && chosen.id !== currentNav.routedGroupId) {
+              setError("You are not a Member of that Group.");
+            }
+          } else if (currentNav.routedGroupId) {
             setError("You are not a Member of that Group.");
           }
-        } else if (currentNav.routedGroupId) {
-          setError("You are not a Member of that Group.");
         }
       } else {
         setGroups([]);
@@ -363,7 +378,25 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [acceptInvite, applyActiveGroup, loadGroupDetail, loadGroups, loadPlatformStatus]);
+  }, [applyActiveGroup, loadGroupDetail, loadGroups, loadPlatformStatus]);
+
+  useEffect(() => {
+    if (!user || !nav.inviteToken) {
+      clearInviteState();
+      return;
+    }
+    const inviteKey = `${user.id}:${nav.inviteToken}`;
+    if (acceptedInviteKeyRef.current === inviteKey) {
+      return;
+    }
+    acceptedInviteKeyRef.current = inviteKey;
+    const gen = ++inviteGenRef.current;
+    void acceptInvite(nav.inviteToken, user, gen);
+    return () => {
+      inviteGenRef.current += 1;
+      acceptedInviteKeyRef.current = null;
+    };
+  }, [acceptInvite, clearInviteState, nav.inviteToken, user]);
 
   useEffect(() => {
     if (!visibleGroupDetail) {
@@ -467,15 +500,15 @@ export function App() {
     const nextLoc = nav.syncFromLocation();
     await loadPlatformStatus();
     const chosen = await loadGroups(result.data, nextLoc.routedGroupId ?? undefined);
-    if (nextLoc.inviteToken) {
-      await acceptInvite(nextLoc.inviteToken, result.data);
-    } else if (chosen) {
-      await loadGroupDetail(chosen.id);
-      if (nextLoc.routedGroupId && chosen.id !== nextLoc.routedGroupId) {
+    if (!nextLoc.inviteToken) {
+      if (chosen) {
+        await loadGroupDetail(chosen.id);
+        if (nextLoc.routedGroupId && chosen.id !== nextLoc.routedGroupId) {
+          setError("You are not a Member of that Group.");
+        }
+      } else if (nextLoc.routedGroupId) {
         setError("You are not a Member of that Group.");
       }
-    } else if (nextLoc.routedGroupId) {
-      setError("You are not a Member of that Group.");
     }
   }
 
@@ -543,9 +576,7 @@ export function App() {
     }
     const joinedId = inviteJoinedId;
     nav.finishInvite();
-    setInvitePreview(null);
-    setInviteError(null);
-    setInviteJoinedId(null);
+    clearInviteState();
     setGroupDetail(null);
     const chosen = await loadGroups(user, joinedId);
     if (chosen) {
@@ -555,9 +586,7 @@ export function App() {
 
   function dismissInvite() {
     nav.finishInvite();
-    setInvitePreview(null);
-    setInviteError(null);
-    setInviteJoinedId(null);
+    clearInviteState();
   }
 
   const handleGroupUpdated = useCallback(async () => {
