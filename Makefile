@@ -11,6 +11,7 @@ gen:
 check: gen
 	cd backend && sqlc vet && golangci-lint run && go test -race ./...
 	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./src/main.tsx --outdir ./dist
+	bash .github/scripts/production-cd.test.sh
 
 dev:
 	@set -e; \
