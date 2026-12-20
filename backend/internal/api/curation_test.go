@@ -180,11 +180,19 @@ func TestReleaseStageRefreshLeavesGroupStatusUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	patchGameStatus(t, srv.URL, ada, 1, gameID, "watching")
-	refreshGame(t, srv.URL, ada, gameID)
+	syncResp := postInternalSync(t, srv, "test-internal-token")
+	defer func() { _ = syncResp.Body.Close() }()
+	if syncResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(syncResp.Body)
+		t.Fatalf("internal sync status %d body %s", syncResp.StatusCode, body)
+	}
 
 	listed := findCuratedGame(t, listCuratedGames(t, srv.URL, ada, 1, ""), gameID)
 	if listed.ReleaseStage != "released" {
 		t.Fatalf("release stage=%s, want released", listed.ReleaseStage)
+	}
+	if listed.ReleaseDate == nil || *listed.ReleaseDate != "2026-12-01" {
+		t.Fatalf("release date=%v, want 2026-12-01", listed.ReleaseDate)
 	}
 	if listed.GroupStatus == nil || *listed.GroupStatus != "watching" {
 		t.Fatalf("group status=%v, want watching after stage refresh", listed.GroupStatus)

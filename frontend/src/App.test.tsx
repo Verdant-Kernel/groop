@@ -1384,7 +1384,23 @@ test("Games view curates Group Status, Standing Interest, and Custom Tags with f
   fireEvent.click(screen.getByTestId("filter-tag-all"));
   fireEvent.click(screen.getByTestId("game-row-1"));
   await waitFor(() => {
-    expect(screen.getByTestId("group-status-dismissed")).toBeDefined();
+    expect(screen.getByTestId("group-status-unset")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Unset");
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Unset");
+  });
+  fireEvent.click(screen.getByTestId("custom-tag-optional-pvp"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("custom-tag-optional-pvp")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("group-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Backlog");
   });
   fireEvent.click(screen.getByTestId("group-status-dismissed"));
   await waitFor(() => {

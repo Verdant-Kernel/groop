@@ -126,15 +126,15 @@ func (s *Server) listGroupUpcoming(ctx context.Context, in *listGroupUpcomingInp
 		if stageRank(out[i].ReleaseStage) != stageRank(out[j].ReleaseStage) {
 			return stageRank(out[i].ReleaseStage) < stageRank(out[j].ReleaseStage)
 		}
-		di, dj := "", ""
+		leftDate, rightDate := "", ""
 		if out[i].ReleaseDate != nil {
-			di = *out[i].ReleaseDate
+			leftDate = *out[i].ReleaseDate
 		}
 		if out[j].ReleaseDate != nil {
-			dj = *out[j].ReleaseDate
+			rightDate = *out[j].ReleaseDate
 		}
-		if di != dj {
-			return di < dj
+		if leftDate != rightDate {
+			return leftDate < rightDate
 		}
 		return out[i].Name < out[j].Name
 	})
@@ -222,7 +222,7 @@ func (s *Server) addGroupGameTag(ctx context.Context, in *addGroupGameTagInput) 
 	}
 	tag := normalizeCustomTag(in.Body.Tag)
 	if tag == "" {
-		return nil, huma.Error400BadRequest("custom tag is required")
+		return nil, huma.Error400BadRequest("custom tag must be 1-40 letters, digits, or hyphens")
 	}
 	if err := s.q.AddGroupGameTag(ctx, gendb.AddGroupGameTagParams{GroupID: in.ID, GameID: in.GameID, Tag: tag}); err != nil {
 		return nil, huma.Error500InternalServerError("custom tag update failed")
@@ -240,7 +240,7 @@ func (s *Server) removeGroupGameTag(ctx context.Context, in *removeGroupGameTagI
 	}
 	tag := normalizeCustomTag(in.Tag)
 	if tag == "" {
-		return nil, huma.Error400BadRequest("custom tag is required")
+		return nil, huma.Error400BadRequest("custom tag must be 1-40 letters, digits, or hyphens")
 	}
 	if err := s.q.RemoveGroupGameTag(ctx, gendb.RemoveGroupGameTagParams{GroupID: in.ID, GameID: in.GameID, Tag: tag}); err != nil {
 		return nil, huma.Error500InternalServerError("custom tag update failed")
@@ -319,7 +319,12 @@ func (s *Server) applyCuration(ctx context.Context, userID, groupID int64, items
 		return huma.Error500InternalServerError("game lookup failed")
 	}
 	transitionByGame := map[int64]StageTransitionBody{}
+	recentAfter := s.now().UTC().Add(-30 * 24 * time.Hour)
 	for _, row := range transitions {
+		changedAt, parseErr := time.Parse(time.RFC3339, row.ChangedAt)
+		if parseErr != nil || changedAt.Before(recentAfter) {
+			continue
+		}
 		transitionByGame[row.GameID] = StageTransitionBody{FromStage: row.FromStage, ToStage: row.ToStage, ChangedAt: row.ChangedAt}
 	}
 	for i := range items {
@@ -338,7 +343,7 @@ func (s *Server) applyCuration(ctx context.Context, userID, groupID int64, items
 		}
 		if transition, ok := transitionByGame[items[i].ID]; ok {
 			value := transition
-			items[i].RecentTransition = &value
+			items[i].RecentTransition = &value // shortcut: recent means the last 30 days, tighten if Groups want a shorter highlight window
 		}
 	}
 	return nil

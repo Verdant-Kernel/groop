@@ -244,6 +244,7 @@ export function App() {
   const [statusFilter, setStatusFilter] = useState("");
   const [interestFilter, setInterestFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
+  const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
   const [showDismissed, setShowDismissed] = useState(false);
   const [customTagDraft, setCustomTagDraft] = useState("");
   const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
@@ -272,6 +273,12 @@ export function App() {
       });
       if (result.data) {
         setGroupGames(result.data);
+        const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
+        if (!status && !interest && !tag) {
+          setKnownCustomTags(tags);
+        } else {
+          setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
+        }
         return;
       }
       setGroupGames([]);
@@ -395,6 +402,7 @@ export function App() {
       setOwnershipGames([]);
       setGroupGames([]);
       setUpcomingGames([]);
+      setKnownCustomTags([]);
       setSelectedGame(null);
     }
     setReady(true);
@@ -543,6 +551,7 @@ export function App() {
     setOwnershipGames([]);
     setGroupGames([]);
     setUpcomingGames([]);
+    setKnownCustomTags([]);
     setSelectedGame(null);
     setNavOpen(false);
   }
@@ -555,6 +564,11 @@ export function App() {
     localStorage.setItem(activeGroupKey(user.id), String(group.id));
     setSwitcherOpen(false);
     setNavOpen(false);
+    setStatusFilter("");
+    setInterestFilter("");
+    setTagFilter("");
+    setKnownCustomTags([]);
+    setSelectedGame(null);
     await loadGroupDetail(group.id);
   }
 
@@ -1035,9 +1049,7 @@ export function App() {
     (provider) => providers.includes(provider) && !linkedProviders.includes(provider),
   );
   const customTagChoices = [
-    ...new Set(
-      groupGames.flatMap((game) => game.customTags ?? []).concat(tagFilter ? [tagFilter] : []),
-    ),
+    ...new Set(knownCustomTags.concat(tagFilter ? [tagFilter] : [])),
   ].sort();
 
   return (
@@ -1647,6 +1659,7 @@ export function App() {
                   <button
                     type="button"
                     className={statusFilter === "" ? "chip active" : "chip"}
+                    aria-pressed={statusFilter === ""}
                     data-testid="filter-status-all"
                     onClick={() => setStatusFilter("")}
                   >
@@ -1657,6 +1670,7 @@ export function App() {
                       key={status}
                       type="button"
                       className={statusFilter === status ? "chip active" : "chip"}
+                      aria-pressed={statusFilter === status}
                       data-testid={`filter-status-${status}`}
                       onClick={() => setStatusFilter(status)}
                     >
@@ -1665,17 +1679,28 @@ export function App() {
                   ))}
                   <button
                     type="button"
+                    className={statusFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={statusFilter === "unset"}
+                    data-testid="filter-status-unset"
+                    onClick={() => setStatusFilter("unset")}
+                  >
+                    Untracked
+                  </button>
+                  <button
+                    type="button"
                     className={interestFilter === "" ? "chip active" : "chip"}
+                    aria-pressed={interestFilter === ""}
                     data-testid="filter-interest-all"
                     onClick={() => setInterestFilter("")}
                   >
-                    All interest
+                    All Standing Interest
                   </button>
                   {STANDING_INTERESTS.map((interest) => (
                     <button
                       key={interest}
                       type="button"
                       className={interestFilter === interest ? "chip active" : "chip"}
+                      aria-pressed={interestFilter === interest}
                       data-testid={`filter-interest-${interest}`}
                       onClick={() => setInterestFilter(interest)}
                     >
@@ -1684,7 +1709,17 @@ export function App() {
                   ))}
                   <button
                     type="button"
+                    className={interestFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={interestFilter === "unset"}
+                    data-testid="filter-interest-unset"
+                    onClick={() => setInterestFilter("unset")}
+                  >
+                    Unset
+                  </button>
+                  <button
+                    type="button"
                     className={tagFilter === "" ? "chip active" : "chip"}
+                    aria-pressed={tagFilter === ""}
                     data-testid="filter-tag-all"
                     onClick={() => setTagFilter("")}
                   >
@@ -1695,6 +1730,7 @@ export function App() {
                       key={tag}
                       type="button"
                       className={tagFilter === tag ? "chip active" : "chip"}
+                      aria-pressed={tagFilter === tag}
                       data-testid={`filter-tag-${tag}`}
                       onClick={() => setTagFilter(tag)}
                     >
@@ -1766,7 +1802,7 @@ export function App() {
                         data-testid="standing-interest-unset"
                         onClick={() => void handleStandingInterest(null)}
                       >
-                        Clear interest
+                        Clear Standing Interest
                       </button>
                     </div>
                     <div className="settings-row">
