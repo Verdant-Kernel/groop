@@ -18,8 +18,8 @@ Use this template for writing the PR body:
 
 ## Evidence
 
-- **Before:** <screenshot/output/failing test run>
-  **After:** <screenshot/output/passing test run>
+- **Before:** <screenshot of the old UI, or failing test / command output>
+- **After:** <screenshot of the new UI, or passing test / command output>
 
 ## Merge Danger
 
@@ -159,9 +159,14 @@ You may use one of these, you may use several, it is unlikely you will use all o
 
 Concrete evidence that the change works. Show a before and after.
 
-Screenshots are S-tier - when the environment is set up for it and the change is visual.
+Screenshots are required when the change is user-visible UI. Capture them from the running app (`make dev`, sign in as a seeded persona such as Ada):
 
-Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
+1. Screenshot each changed screen and each new interaction state (hover only if the change is hover).
+2. Use the issue screenshot or `main` as Before when it already shows the old UI.
+3. Put the PNGs in `.github/pr-screenshots/<branch-or-issue>/`, commit them, and embed `https://raw.githubusercontent.com/<owner>/<repo>/<sha>/<path>` URLs in Evidence. `gh` cannot upload PNG files to a PR body.
+4. Keep tests in Evidence as well.
+
+Execution-based evidence is enough for non-UI changes. Show the exact test that now fails and passes, using pseudocode.
 
 ### Merge Danger
 
