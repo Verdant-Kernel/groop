@@ -63,6 +63,26 @@ WHERE release_stage IN ('upcoming', 'early_access')
 ORDER BY enriched_at, id
 LIMIT ?;
 
+-- name: ListGamesWithSteamAppID :many
+SELECT
+    id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+FROM games
+WHERE steam_app_id IS NOT NULL
+ORDER BY id;
+
+-- name: SaveGamePCGWUpload :exec
+UPDATE games
+SET
+    cover_url = ?,
+    release_stage = ?,
+    release_date = ?,
+    stage_changed_at = ?,
+    is_single_player_only = ?,
+    source_pcgamingwiki = ?
+WHERE id = ?;
+
 -- name: InsertStageTransition :exec
 INSERT INTO game_stage_transitions (game_id, from_stage, to_stage, changed_at)
 VALUES (?, ?, ?, ?);

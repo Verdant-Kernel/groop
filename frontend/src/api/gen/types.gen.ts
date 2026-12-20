@@ -250,6 +250,41 @@ export type LoginProvidersOutputBody = {
   providers: Array<string> | null;
 };
 
+export type PcgwQueueGame = {
+  id: number;
+  name: string;
+  steamAppId: number;
+};
+
+export type PcgwQueueOutputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  games: Array<PcgwQueueGame> | null;
+};
+
+export type PcgwUploadInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  items: Array<PcgwUploadItem> | null;
+};
+
+export type PcgwUploadItem = {
+  gameId: number;
+  record: SourceRecord;
+};
+
+export type PcgwUploadOutputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  updated: number;
+};
+
 export type PlatformAccountBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -280,6 +315,7 @@ export type SourceBreakdownBody = {
 };
 
 export type SourceRecord = {
+  checked?: boolean;
   coverUrl?: string;
   freeToPlay?: boolean;
   genres?: Array<string> | null;
@@ -287,6 +323,7 @@ export type SourceRecord = {
   lanMax?: number;
   localMax?: number;
   modes?: Array<string> | null;
+  notFound?: boolean;
   onlineCoopMax?: number;
   onlineMax?: number;
   releaseDate?: string;
@@ -473,6 +510,18 @@ export type InvitePreviewBodyWritable = {
 
 export type LoginProvidersOutputBodyWritable = {
   providers: Array<string> | null;
+};
+
+export type PcgwQueueOutputBodyWritable = {
+  games: Array<PcgwQueueGame> | null;
+};
+
+export type PcgwUploadInputBodyWritable = {
+  items: Array<PcgwUploadItem> | null;
+};
+
+export type PcgwUploadOutputBodyWritable = {
+  updated: number;
 };
 
 export type PlatformAccountBodyWritable = {
@@ -1254,6 +1303,65 @@ export type GetHealthResponses = {
 };
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
+
+export type ListPcgwQueueData = {
+  body?: never;
+  headers?: {
+    'X-Internal-Token'?: string;
+  };
+  path?: never;
+  query?: {
+    limit?: number;
+    gameId?: number;
+  };
+  url: '/api/internal/pcgw/queue';
+};
+
+export type ListPcgwQueueErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListPcgwQueueError = ListPcgwQueueErrors[keyof ListPcgwQueueErrors];
+
+export type ListPcgwQueueResponses = {
+  /**
+   * OK
+   */
+  200: PcgwQueueOutputBody;
+};
+
+export type ListPcgwQueueResponse = ListPcgwQueueResponses[keyof ListPcgwQueueResponses];
+
+export type UploadPcgwData = {
+  body: PcgwUploadInputBodyWritable;
+  headers?: {
+    'X-Internal-Token'?: string;
+  };
+  path?: never;
+  query?: never;
+  url: '/api/internal/pcgw/upload';
+};
+
+export type UploadPcgwErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UploadPcgwError = UploadPcgwErrors[keyof UploadPcgwErrors];
+
+export type UploadPcgwResponses = {
+  /**
+   * OK
+   */
+  200: PcgwUploadOutputBody;
+};
+
+export type UploadPcgwResponse = UploadPcgwResponses[keyof UploadPcgwResponses];
 
 export type InternalSyncData = {
   body?: never;

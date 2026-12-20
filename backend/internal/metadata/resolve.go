@@ -55,6 +55,11 @@ func ParseRecord(raw string) ports.SourceRecord {
 	return rec
 }
 
+// PCGWTerminal reports whether a stored PCGamingWiki record is a finished laptop lookup.
+func PCGWTerminal(rec ports.SourceRecord) bool {
+	return rec.Checked || rec.NotFound
+}
+
 // EncodeRecord stores a source record as JSON.
 func EncodeRecord(rec ports.SourceRecord) string {
 	b, err := json.Marshal(rec)
