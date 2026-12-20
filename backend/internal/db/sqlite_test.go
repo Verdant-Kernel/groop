@@ -46,10 +46,22 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		t.Fatalf("select 1: %v", err)
 	}
 
-	// Second open reuses applied migrations.
+	if _, err := sqlDB.ExecContext(ctx, "INSERT INTO users (email, display_name) VALUES ('Dr.Horv@gmail.com', 'Horv')"); err != nil {
+		t.Fatalf("seed dotted gmail: %v", err)
+	}
+	_ = sqlDB.Close()
+
 	sqlDB2, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	_ = sqlDB2.Close()
+	t.Cleanup(func() { _ = sqlDB2.Close() })
+
+	var email string
+	if err := sqlDB2.QueryRowContext(ctx, "SELECT email FROM users WHERE display_name = 'Horv'").Scan(&email); err != nil {
+		t.Fatalf("canonical email: %v", err)
+	}
+	if email != "drhorv@gmail.com" {
+		t.Fatalf("stored email=%q, want drhorv@gmail.com", email)
+	}
 }

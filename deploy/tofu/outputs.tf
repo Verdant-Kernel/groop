@@ -23,6 +23,11 @@ output "oidc_client_secret_id" {
   value       = google_secret_manager_secret.oidc_client_secret.secret_id
 }
 
+output "discord_client_secret_id" {
+  description = "Secret Manager secret ID for the Discord OAuth2 client secret. The credentials wizard writes the version."
+  value       = google_secret_manager_secret.discord_client_secret.secret_id
+}
+
 output "project_id" {
   description = "GCP project ID."
   value       = var.project_id

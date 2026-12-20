@@ -48,6 +48,38 @@ func TestLoadParsesEmailAllowlistCaseInsensitively(t *testing.T) {
 	}
 }
 
+func TestCanonicalEmailAppliesGmailMailboxRules(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"  Dr.Horv@Gmail.COM ", "drhorv@gmail.com"},
+		{"drhorv+games@googlemail.com", "drhorv@gmail.com"},
+		{"first.last@example.com", "first.last@example.com"},
+		{"ada@localhost", "ada@localhost"},
+	}
+	for _, tc := range cases {
+		if got := config.CanonicalEmail(tc.in); got != tc.want {
+			t.Fatalf("CanonicalEmail(%q)=%q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestAllowlistMatchesGmailAliases(t *testing.T) {
+	t.Setenv("DEV_MODE", "true")
+	t.Setenv("EMAIL_ALLOWLIST", "Dr.Horv@gmail.com")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.EmailAllowed("drhorv+invite@gmail.com") {
+		t.Fatalf("allowlist=%v", cfg.EmailAllowlist)
+	}
+	if cfg.EmailAllowed("other@gmail.com") {
+		t.Fatal("unexpected allow")
+	}
+}
+
 func TestEmptyAllowlistAllowsAnyEmail(t *testing.T) {
 	t.Setenv("DEV_MODE", "true")
 	t.Setenv("EMAIL_ALLOWLIST", "")

@@ -509,6 +509,75 @@ func TestDiscordToGoogleVerifiedEmailAutoLinking(t *testing.T) {
 	}
 }
 
+func TestGmailDotAndPlusAliasesAutoLinkToSameUser(t *testing.T) {
+	srv := startServerProviders(t, testConfig(t, false), map[string]ports.AuthProvider{
+		"google":  stubProvider("google", "g-horv", "Dr.Horv@gmail.com", true),
+		"discord": stubProvider("discord", "d-horv", "drhorv+games@googlemail.com", true),
+	})
+
+	googleSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || googleSession == nil {
+		t.Fatalf("google login status=%d", status)
+	}
+	first := getMe(t, srv.URL, googleSession)
+	if first.Email != "drhorv@gmail.com" {
+		t.Fatalf("canonical email=%q, want drhorv@gmail.com", first.Email)
+	}
+
+	discordSession, status := completeProviderLogin(t, srv.URL, "discord")
+	if status != http.StatusFound || discordSession == nil {
+		t.Fatalf("discord login status=%d", status)
+	}
+	second := getMe(t, srv.URL, discordSession)
+	if second.ID != first.ID {
+		t.Fatalf("gmail alias created duplicate user %d, want %d", second.ID, first.ID)
+	}
+}
+
+func TestNonGmailDotsStayDistinctUsers(t *testing.T) {
+	google := &mutableStubProvider{ident: ports.Identity{
+		Provider:      "google",
+		Subject:       "g-dotted",
+		Email:         "first.last@example.com",
+		EmailVerified: true,
+		DisplayName:   "Dotted",
+	}}
+	srv := startServerProviders(t, testConfig(t, false), map[string]ports.AuthProvider{
+		"google": google,
+	})
+
+	firstSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || firstSession == nil {
+		t.Fatalf("dotted login status=%d", status)
+	}
+	first := getMe(t, srv.URL, firstSession)
+
+	google.ident = ports.Identity{
+		Provider:      "google",
+		Subject:       "g-undotted",
+		Email:         "firstlast@example.com",
+		EmailVerified: true,
+		DisplayName:   "Undotted",
+	}
+	secondSession, status := completeProviderLogin(t, srv.URL, "google")
+	if status != http.StatusFound || secondSession == nil {
+		t.Fatalf("undotted login status=%d", status)
+	}
+	second := getMe(t, srv.URL, secondSession)
+	if second.ID == first.ID {
+		t.Fatal("non-Gmail dotted and undotted emails must stay distinct Users")
+	}
+}
+
+func TestAllowlistMatchesGmailAliases(t *testing.T) {
+	cfg := testConfig(t, false)
+	cfg.EmailAllowlist = []string{"Dr.Horv@gmail.com"}
+	srv := startServer(t, cfg, stubGoogle("drhorv+invite@gmail.com"))
+	if status := completeGoogleLogin(t, srv.URL); status != http.StatusFound {
+		t.Fatalf("gmail alias allowlist status %d, want 302", status)
+	}
+}
+
 func TestUnverifiedEmailRejectedAndNeverAutoLinksExistingUser(t *testing.T) {
 	srv := startServerProviders(t, testConfig(t, false), map[string]ports.AuthProvider{
 		"google":  stubProvider("google", "g-victim", "victim@example.com", true),

@@ -82,9 +82,9 @@ func (c Config) EmailAllowed(email string) bool {
 	if len(c.EmailAllowlist) == 0 {
 		return true
 	}
-	got := strings.ToLower(strings.TrimSpace(email))
+	got := CanonicalEmail(email)
 	for _, allowed := range c.EmailAllowlist {
-		if allowed == got {
+		if CanonicalEmail(allowed) == got {
 			return true
 		}
 	}
@@ -99,7 +99,7 @@ func parseAllowlist(raw string) []string {
 	out := make([]string, 0, len(parts))
 	seen := map[string]struct{}{}
 	for _, part := range parts {
-		email := strings.ToLower(strings.TrimSpace(part))
+		email := CanonicalEmail(part)
 		if email == "" {
 			continue
 		}

@@ -28,6 +28,14 @@ Need `gcloud`, `tofu`, Docker, `gh`, `git`, and `make`. Sign in with `gcloud aut
 
 The wizard does not enable billing, create the OAuth client, or approve production deploys. The Google client secret stays in `.env.bootstrap` and Secret Manager. GitHub receives only non-secret WIF identifiers.
 
+Cloud Run mounts Discord only when Tofu `enable_discord` is true. After Discord Tofu is on `main`, the next apply creates `groop-discord-client-secret` with Discord still off. Then add Discord credentials with:
+
+```bash
+./scripts/credentials-wizard.sh
+```
+
+The credentials wizard captures the Discord client ID and secret, registers `/api/auth/discord/callback` on the live origin, writes a `groop-discord-client-secret` version, and applies Tofu with the currently serving image so Cloud Run mounts Discord. If `groop-steam-web-api-key` already exists, the same wizard also stores a Steam Web API key. Steam mount stays with the Steam production Tofu. Re-running bootstrap keeps Discord on when Cloud Run already has `DISCORD_CLIENT_ID`.
+
 The wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
 
 Re-running the wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.
@@ -45,6 +53,8 @@ Fork pull requests never receive GCP credentials.
 ## Scale-to-zero User-survival check
 
 Production Cloud Run uses `min_instance_count = 0`. Litestream restores SQLite from bucket `vk-groop-litestream` on cold start and flushes on shutdown (`deploy/litestream.yml`, `shutdown-sync-timeout: 8s`).
+
+Email matching lowercases addresses. Gmail and Googlemail also ignore dots and `+tags`, so `Dr.Horv@gmail.com` and `drhorv+invite@googlemail.com` are the same allowlisted **User**. Other domains keep dots.
 
 After an allowlisted **User** (`dr.horv@gmail.com` on the first deploy) has signed in over HTTPS:
 

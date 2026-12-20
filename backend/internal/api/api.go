@@ -567,7 +567,7 @@ var (
 )
 
 func (s *Server) ensureIdentity(ctx context.Context, ident ports.Identity) (UserBody, error) {
-	ident.Email = strings.ToLower(strings.TrimSpace(ident.Email))
+	ident.Email = config.CanonicalEmail(ident.Email)
 	if ident.Subject == "" || ident.Provider == "" {
 		return UserBody{}, fmt.Errorf("incomplete identity")
 	}
