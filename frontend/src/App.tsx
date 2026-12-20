@@ -32,6 +32,7 @@ import {
   joinInvite,
   leaveGroup,
   listDevUsers,
+  listGroupDiscover,
   listGroupGames,
   listGroupUpcoming,
   listGroups,
@@ -46,6 +47,7 @@ import {
   resetMetadataCorrection,
   rotateGroupInvite,
   syncSteam,
+  trackDiscoverGame,
   unlinkPlatformAccount,
   updateGroup,
   updateGroupGameStatus,
@@ -55,6 +57,7 @@ import {
 } from "./api/gen/sdk.gen";
 import type {
   DevUserBody,
+  DiscoverHitBody,
   GroupDetailBody,
   GroupGameDetailBody,
   GroupGameListItem,
@@ -387,6 +390,16 @@ export function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [groupGames, setGroupGames] = useState<GroupGameListItem[]>([]);
   const [upcomingGames, setUpcomingGames] = useState<GroupGameListItem[]>([]);
+  const [discoverHits, setDiscoverHits] = useState<DiscoverHitBody[]>([]);
+  const [discoverSearched, setDiscoverSearched] = useState(false);
+  const [discoverQ, setDiscoverQ] = useState("");
+  const [discoverPlayerCount, setDiscoverPlayerCount] = useState("");
+  const [discoverMode, setDiscoverMode] = useState<"" | "multiplayer" | "coop">("");
+  const [discoverGenre, setDiscoverGenre] = useState("");
+  const [discoverStage, setDiscoverStage] = useState<"" | "upcoming" | "early_access" | "released">(
+    "",
+  );
+  const [discoverBusy, setDiscoverBusy] = useState(false);
   const [gamesSearch, setGamesSearch] = useState("");
   const [showSinglePlayer, setShowSinglePlayer] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
@@ -461,6 +474,33 @@ export function App() {
       setError(errorDetail(result.error, "Could not load Needs Info"));
     }
   }, []);
+
+  const loadDiscover = useCallback(
+    async (groupId: number) => {
+      const playerCount = Number(discoverPlayerCount);
+      const result = await listGroupDiscover({
+        path: { id: groupId },
+        query: {
+          q: discoverQ || undefined,
+          playerCount: playerCount > 0 ? playerCount : undefined,
+          mode: discoverMode || undefined,
+          genre: discoverGenre || undefined,
+          releaseStage: discoverStage || undefined,
+        },
+      });
+      if (result.data) {
+        setDiscoverHits(result.data);
+        setDiscoverSearched(true);
+        return;
+      }
+      setDiscoverHits([]);
+      setDiscoverSearched(true);
+      if (result.error) {
+        setError(errorDetail(result.error, "Could not search Discover"));
+      }
+    },
+    [discoverGenre, discoverMode, discoverPlayerCount, discoverQ, discoverStage],
+  );
 
   const loadUpcoming = useCallback(async (groupId: number) => {
     const result = await listGroupUpcoming({ path: { id: groupId } });
@@ -2391,6 +2431,190 @@ export function App() {
                             </span>
                           </span>
                         </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </section>
+        ) : view === "discover" ? (
+          <section className="card wide" data-testid="view-discover">
+            <h1>Discover</h1>
+            {!activeGroup ? (
+              <p>Create or join a Group to search IGDB.</p>
+            ) : (
+              <>
+                <div className="settings-row games-toolbar">
+                  <SearchField
+                    testId="discover-q"
+                    value={discoverQ}
+                    placeholder="Search IGDB…"
+                    onChange={setDiscoverQ}
+                  />
+                  <input
+                    data-testid="discover-player-count"
+                    type="number"
+                    min={1}
+                    placeholder="Players"
+                    value={discoverPlayerCount}
+                    onChange={(event) => setDiscoverPlayerCount(event.target.value)}
+                  />
+                  <input
+                    data-testid="discover-genre"
+                    placeholder="Genre or theme"
+                    value={discoverGenre}
+                    onChange={(event) => setDiscoverGenre(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="discover-search"
+                    disabled={discoverBusy}
+                    onClick={() => {
+                      setError(null);
+                      setDiscoverBusy(true);
+                      void loadDiscover(activeGroup.id).finally(() => setDiscoverBusy(false));
+                    }}
+                  >
+                    Search
+                  </button>
+                </div>
+                <div className="filter-row" data-testid="discover-filters">
+                  <button
+                    type="button"
+                    className={discoverMode === "" ? "chip active" : "chip"}
+                    aria-pressed={discoverMode === ""}
+                    data-testid="discover-mode-any"
+                    onClick={() => setDiscoverMode("")}
+                  >
+                    Any mode
+                  </button>
+                  <button
+                    type="button"
+                    className={discoverMode === "multiplayer" ? "chip active" : "chip"}
+                    aria-pressed={discoverMode === "multiplayer"}
+                    data-testid="discover-mode-multiplayer"
+                    onClick={() => setDiscoverMode("multiplayer")}
+                  >
+                    Multiplayer
+                  </button>
+                  <button
+                    type="button"
+                    className={discoverMode === "coop" ? "chip active" : "chip"}
+                    aria-pressed={discoverMode === "coop"}
+                    data-testid="discover-mode-coop"
+                    onClick={() => setDiscoverMode("coop")}
+                  >
+                    Co-op
+                  </button>
+                  {(
+                    [
+                      ["", "Any Release Stage"],
+                      ["upcoming", "Upcoming"],
+                      ["early_access", "Early Access"],
+                      ["released", "Released"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value || "any-stage"}
+                      type="button"
+                      className={discoverStage === value ? "chip active" : "chip"}
+                      aria-pressed={discoverStage === value}
+                      data-testid={value ? `discover-stage-${value}` : "discover-stage-any"}
+                      onClick={() => setDiscoverStage(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {!discoverSearched ? (
+                  <p className="lede" data-testid="discover-empty">
+                    Search IGDB to discover Games for this Group.
+                  </p>
+                ) : discoverHits.length === 0 ? (
+                  <p className="lede" data-testid="discover-no-results">
+                    No Discover results matched those filters.
+                  </p>
+                ) : (
+                  <ul className="games-list" data-testid="discover-list">
+                    {discoverHits.map((hit) => (
+                      <li key={hit.igdbId}>
+                        <div
+                          className="game-row discover-row"
+                          data-testid={`discover-row-${hit.igdbId}`}
+                        >
+                          {hit.coverUrl ? (
+                            <img className="game-cover" src={hit.coverUrl} alt="" />
+                          ) : (
+                            <span className="game-cover placeholder" />
+                          )}
+                          <span className="game-row-body">
+                            <span className="game-title">{hit.name}</span>
+                            <span className="game-meta">
+                              {formatDomainLabel(hit.releaseStage)}
+                              {hit.modes?.length ? ` · ${hit.modes.join(", ")}` : ""}
+                            </span>
+                            <span className="badge-row">
+                              {hit.inGroup ? (
+                                <span
+                                  className="badge"
+                                  data-testid={`discover-in-group-${hit.igdbId}`}
+                                >
+                                  In Group
+                                  {hit.groupStatus
+                                    ? ` · ${formatDomainLabel(hit.groupStatus)}`
+                                    : ""}
+                                </span>
+                              ) : null}
+                              <span data-testid={`discover-owned-${hit.igdbId}`}>
+                                Owned by {hit.ownerCount}
+                              </span>
+                            </span>
+                          </span>
+                          <span className="discover-actions">
+                            {(
+                              [
+                                [
+                                  "watching",
+                                  "Track Watching",
+                                  `discover-track-watching-${hit.igdbId}`,
+                                ],
+                                [
+                                  "backlog",
+                                  "Track Backlog",
+                                  `discover-track-backlog-${hit.igdbId}`,
+                                ],
+                              ] as const
+                            ).map(([status, label, testId]) => (
+                              <button
+                                key={status}
+                                type="button"
+                                className="btn"
+                                data-testid={testId}
+                                disabled={discoverBusy}
+                                onClick={() => {
+                                  setError(null);
+                                  setDiscoverBusy(true);
+                                  void trackDiscoverGame({
+                                    path: { id: activeGroup.id },
+                                    body: { igdbId: hit.igdbId, status },
+                                  })
+                                    .then((result) => {
+                                      if (!result.data) {
+                                        setError(errorDetail(result.error, "Could not Track Game"));
+                                        return;
+                                      }
+                                      return loadDiscover(activeGroup.id);
+                                    })
+                                    .finally(() => setDiscoverBusy(false));
+                                }}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </span>
+                        </div>
                       </li>
                     ))}
                   </ul>

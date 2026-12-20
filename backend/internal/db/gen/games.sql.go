@@ -10,6 +10,35 @@ import (
 	"database/sql"
 )
 
+const attachDiscoveredGameIDs = `-- name: AttachDiscoveredGameIDs :exec
+UPDATE games
+SET
+    igdb_id = COALESCE(igdb_id, ?),
+    steam_app_id = COALESCE(steam_app_id, ?),
+    name = CASE WHEN name = '' THEN ? ELSE name END,
+    cover_url = CASE WHEN cover_url = '' THEN ? ELSE cover_url END
+WHERE id = ?
+`
+
+type AttachDiscoveredGameIDsParams struct {
+	IgdbID     sql.NullInt64 `json:"igdb_id"`
+	SteamAppID sql.NullInt64 `json:"steam_app_id"`
+	Name       string        `json:"name"`
+	CoverUrl   string        `json:"cover_url"`
+	ID         int64         `json:"id"`
+}
+
+func (q *Queries) AttachDiscoveredGameIDs(ctx context.Context, arg AttachDiscoveredGameIDsParams) error {
+	_, err := q.db.ExecContext(ctx, attachDiscoveredGameIDs,
+		arg.IgdbID,
+		arg.SteamAppID,
+		arg.Name,
+		arg.CoverUrl,
+		arg.ID,
+	)
+	return err
+}
+
 const firstGroupSharingGame = `-- name: FirstGroupSharingGame :one
 SELECT viewer.group_id
 FROM group_members viewer
@@ -74,6 +103,70 @@ func (q *Queries) GameInGroupPool(ctx context.Context, arg GameInGroupPoolParams
 	return count, err
 }
 
+const getGameByIGDBID = `-- name: GetGameByIGDBID :one
+SELECT
+    id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+FROM games
+WHERE igdb_id = ?
+`
+
+func (q *Queries) GetGameByIGDBID(ctx context.Context, igdbID sql.NullInt64) (Game, error) {
+	row := q.db.QueryRowContext(ctx, getGameByIGDBID, igdbID)
+	var i Game
+	err := row.Scan(
+		&i.ID,
+		&i.SteamAppID,
+		&i.IgdbID,
+		&i.Name,
+		&i.CoverUrl,
+		&i.CreatedAt,
+		&i.ReleaseStage,
+		&i.ReleaseDate,
+		&i.StageChangedAt,
+		&i.IsSinglePlayerOnly,
+		&i.EnrichmentStatus,
+		&i.EnrichedAt,
+		&i.SourcePcgamingwiki,
+		&i.SourceIgdb,
+		&i.SourceSteamStore,
+	)
+	return i, err
+}
+
+const getGameBySteamAppID = `-- name: GetGameBySteamAppID :one
+SELECT
+    id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+FROM games
+WHERE steam_app_id = ?
+`
+
+func (q *Queries) GetGameBySteamAppID(ctx context.Context, steamAppID sql.NullInt64) (Game, error) {
+	row := q.db.QueryRowContext(ctx, getGameBySteamAppID, steamAppID)
+	var i Game
+	err := row.Scan(
+		&i.ID,
+		&i.SteamAppID,
+		&i.IgdbID,
+		&i.Name,
+		&i.CoverUrl,
+		&i.CreatedAt,
+		&i.ReleaseStage,
+		&i.ReleaseDate,
+		&i.StageChangedAt,
+		&i.IsSinglePlayerOnly,
+		&i.EnrichmentStatus,
+		&i.EnrichedAt,
+		&i.SourcePcgamingwiki,
+		&i.SourceIgdb,
+		&i.SourceSteamStore,
+	)
+	return i, err
+}
+
 const getGameMetadata = `-- name: GetGameMetadata :one
 SELECT
     id, steam_app_id, igdb_id, name, cover_url, created_at,
@@ -85,6 +178,49 @@ WHERE id = ?
 
 func (q *Queries) GetGameMetadata(ctx context.Context, id int64) (Game, error) {
 	row := q.db.QueryRowContext(ctx, getGameMetadata, id)
+	var i Game
+	err := row.Scan(
+		&i.ID,
+		&i.SteamAppID,
+		&i.IgdbID,
+		&i.Name,
+		&i.CoverUrl,
+		&i.CreatedAt,
+		&i.ReleaseStage,
+		&i.ReleaseDate,
+		&i.StageChangedAt,
+		&i.IsSinglePlayerOnly,
+		&i.EnrichmentStatus,
+		&i.EnrichedAt,
+		&i.SourcePcgamingwiki,
+		&i.SourceIgdb,
+		&i.SourceSteamStore,
+	)
+	return i, err
+}
+
+const insertDiscoveredGame = `-- name: InsertDiscoveredGame :one
+INSERT INTO games (igdb_id, steam_app_id, name, cover_url)
+VALUES (?, ?, ?, ?)
+RETURNING id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+`
+
+type InsertDiscoveredGameParams struct {
+	IgdbID     sql.NullInt64 `json:"igdb_id"`
+	SteamAppID sql.NullInt64 `json:"steam_app_id"`
+	Name       string        `json:"name"`
+	CoverUrl   string        `json:"cover_url"`
+}
+
+func (q *Queries) InsertDiscoveredGame(ctx context.Context, arg InsertDiscoveredGameParams) (Game, error) {
+	row := q.db.QueryRowContext(ctx, insertDiscoveredGame,
+		arg.IgdbID,
+		arg.SteamAppID,
+		arg.Name,
+		arg.CoverUrl,
+	)
 	var i Game
 	err := row.Scan(
 		&i.ID,

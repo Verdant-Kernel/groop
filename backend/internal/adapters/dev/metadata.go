@@ -2,6 +2,7 @@ package dev
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/metadata"
 	"github.com/Verdant-Kernel/groop/backend/internal/ports"
@@ -97,6 +98,17 @@ func fixtures() map[int64]fixtureSet {
 			IGDB:  ports.SourceRecord{IGDBID: 9001, Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "2027-06-01"},
 			Steam: ports.SourceRecord{Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "1 Jun, 2027"},
 		},
+		945360: { // Among Us — Discover Track import fixture
+			PCGW: ports.SourceRecord{
+				OnlineMax: metadata.Int(15), Modes: []string{"multiplayer"},
+				Genres: []string{"Party"}, ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/among-us",
+			},
+			IGDB: ports.SourceRecord{
+				IGDBID: 1942, OnlineMax: metadata.Int(15), Modes: []string{"multiplayer"},
+				Genres: []string{"Indie"}, Tags: []string{"Party"}, ReleaseStage: "released",
+			},
+			Steam: ports.SourceRecord{Modes: []string{"multiplayer"}, Genres: []string{"Casual"}, ReleaseStage: "released"},
+		},
 	}
 }
 
@@ -105,6 +117,14 @@ func lookupFixture(games []ports.GameRef, pick func(fixtureSet) ports.SourceReco
 	all := fixtures()
 	for _, g := range games {
 		fix, ok := all[g.SteamAppID]
+		if !ok && g.IGDBID > 0 {
+			for _, candidate := range all {
+				if candidate.IGDB.IGDBID == g.IGDBID {
+					fix, ok = candidate, true
+					break
+				}
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -127,6 +147,82 @@ type IGDBProvider struct{}
 // Fetch returns fixture IGDB records.
 func (IGDBProvider) Fetch(_ context.Context, games []ports.GameRef) (map[int64]ports.SourceRecord, error) {
 	return lookupFixture(games, func(f fixtureSet) ports.SourceRecord { return f.IGDB }), nil
+}
+
+func discoverFixtures() []ports.DiscoverHit {
+	return []ports.DiscoverHit{
+		{IGDBID: 119133, SteamAppID: 553850, Name: "HELLDIVERS 2", ReleaseStage: "released", Genres: []string{"Shooter"}, Modes: []string{"coop"}, PlayerMax: 4},
+		{IGDBID: 11137, SteamAppID: 548430, Name: "Deep Rock Galactic", ReleaseStage: "released", Genres: []string{"FPS"}, Modes: []string{"coop"}, PlayerMax: 4},
+		{IGDBID: 119171, SteamAppID: 1086940, Name: "Baldur's Gate 3", ReleaseStage: "released", Genres: []string{"RPG"}, Modes: []string{"coop"}, PlayerMax: 4},
+		{IGDBID: 7334, SteamAppID: 281990, Name: "Stellaris", ReleaseStage: "released", Genres: []string{"Strategy"}, Themes: []string{"Science fiction"}, Modes: []string{"multiplayer"}, PlayerMax: 0},
+		{IGDBID: 11770, SteamAppID: 289070, Name: "Sid Meier's Civilization VI", ReleaseStage: "released", Genres: []string{"Strategy"}, Modes: []string{"multiplayer"}, PlayerMax: 12},
+		{IGDBID: 427, SteamAppID: 427520, Name: "Factorio", ReleaseStage: "released", Genres: []string{"Automation"}, Modes: []string{"coop"}, PlayerMax: 8},
+		{IGDBID: 136625, SteamAppID: 892970, Name: "Valheim", ReleaseStage: "early_access", Genres: []string{"Survival"}, Modes: []string{"coop"}, PlayerMax: 10},
+		{IGDBID: 7346, SteamAppID: 264710, Name: "Subnautica", ReleaseStage: "released", Genres: []string{"Survival"}, Modes: []string{"singleplayer"}, PlayerMax: 1},
+		{IGDBID: 9001, SteamAppID: 9000001, Name: "Starminer", ReleaseStage: "upcoming", Genres: []string{"Adventure"}, Modes: []string{"coop"}, PlayerMax: 4},
+		{IGDBID: 1942, SteamAppID: 945360, Name: "Among Us", ReleaseStage: "released", Genres: []string{"Indie"}, Themes: []string{"Party"}, Modes: []string{"multiplayer"}, PlayerMax: 15},
+	}
+}
+
+// Search filters deterministic Discover fixtures.
+func (IGDBProvider) Search(_ context.Context, q ports.DiscoverQuery) ([]ports.DiscoverHit, error) {
+	text := strings.ToLower(strings.TrimSpace(q.Text))
+	genre := strings.ToLower(strings.TrimSpace(q.Genre))
+	out := make([]ports.DiscoverHit, 0)
+	for _, hit := range discoverFixtures() {
+		if text != "" && !strings.Contains(strings.ToLower(hit.Name), text) {
+			continue
+		}
+		if q.PlayerCount > 0 && hit.PlayerMax < q.PlayerCount {
+			continue
+		}
+		if q.Mode == "coop" && !hasMode(hit.Modes, "coop") {
+			continue
+		}
+		if q.Mode == "multiplayer" && !hasMode(hit.Modes, "multiplayer") && !hasMode(hit.Modes, "coop") {
+			continue
+		}
+		if genre != "" && !hitHasGenre(hit, genre) {
+			continue
+		}
+		if q.ReleaseStage != "" && hit.ReleaseStage != q.ReleaseStage {
+			continue
+		}
+		out = append(out, hit)
+	}
+	return out, nil
+}
+
+// Lookup returns one Discover fixture by IGDB ID.
+func (p IGDBProvider) Lookup(ctx context.Context, igdbID int64) (ports.DiscoverHit, error) {
+	hits, err := p.Search(ctx, ports.DiscoverQuery{})
+	if err != nil {
+		return ports.DiscoverHit{}, err
+	}
+	for _, hit := range hits {
+		if hit.IGDBID == igdbID {
+			return hit, nil
+		}
+	}
+	return ports.DiscoverHit{}, ports.ErrDiscoverNotFound
+}
+
+func hasMode(modes []string, want string) bool {
+	for _, mode := range modes {
+		if mode == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hitHasGenre(hit ports.DiscoverHit, genre string) bool {
+	for _, item := range append(append([]string{}, hit.Genres...), hit.Themes...) {
+		if strings.Contains(strings.ToLower(item), genre) {
+			return true
+		}
+	}
+	return false
 }
 
 // SteamStoreProvider returns deterministic Steam Store fixtures.

@@ -658,6 +658,22 @@ h2 {
   gap: 6px;
 }
 
+.discover-row {
+  cursor: default;
+  align-items: center;
+}
+
+.discover-actions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.discover-actions .btn {
+  white-space: nowrap;
+}
+
 .game-detail {
   display: flex;
   flex-direction: column;
@@ -752,5 +768,14 @@ h2 {
 
   .settings-side {
     grid-template-columns: 1fr;
+  }
+
+  .discover-row {
+    flex-wrap: wrap;
+  }
+
+  .discover-actions {
+    margin-left: 0;
+    width: 100%;
   }
 }

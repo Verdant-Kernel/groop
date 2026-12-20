@@ -40,6 +40,7 @@ type Server struct {
 	steam        ports.SteamProvider
 	pcgw         ports.MetadataSource
 	igdb         ports.MetadataSource
+	discover     ports.GameDiscoverer
 	steamStore   ports.MetadataSource
 	now          func() time.Time
 	steamSyncing sync.Map
@@ -93,12 +94,16 @@ func newServer(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProv
 	if cfg.DevMode {
 		s.steam = dev.SteamProvider{}
 		s.pcgw = dev.PCGWProvider{}
-		s.igdb = dev.IGDBProvider{}
+		igdb := dev.IGDBProvider{}
+		s.igdb = igdb
+		s.discover = igdb
 		s.steamStore = dev.SteamStoreProvider{}
 	} else {
 		s.steamStore = live.NewSteamStore()
 		if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
-			s.igdb = live.NewIGDB(cfg.IGDBClientID, cfg.IGDBClientSecret)
+			igdb := live.NewIGDB(cfg.IGDBClientID, cfg.IGDBClientSecret)
+			s.igdb = igdb
+			s.discover = igdb
 		}
 	}
 	for _, opt := range opts {
@@ -126,6 +131,7 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 	s.registerGroups(api)
 	s.registerPlatform(api)
 	s.registerGames(api)
+	s.registerDiscover(api)
 	s.registerPCGW(api)
 	if cfg.DevMode && sqlDB != nil {
 		if err := s.seedDevGroups(context.Background()); err != nil {
