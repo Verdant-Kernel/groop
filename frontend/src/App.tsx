@@ -122,6 +122,48 @@ function inviteTokenFromLocation(): string | null {
   return sessionStorage.getItem("groop.pendingInvite");
 }
 
+const VIEW_BY_PATH: Record<string, View> = {
+  "/": "session-finder",
+  "/session-finder": "session-finder",
+  "/games": "games",
+  "/upcoming": "upcoming",
+  "/discover": "discover",
+  "/needs-info": "needs-info",
+  "/settings": "settings",
+};
+
+function pathForView(view: View): string {
+  return view === "session-finder" ? "/" : `/${view}`;
+}
+
+function gameDetailPath(groupId: number, gameId: number): string {
+  return `/groups/${groupId}/games/${gameId}`;
+}
+
+function parseAppRoute(): { view: View; groupId: number | null; gameId: number | null } {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  const gameMatch = path.match(/^\/groups\/(\d+)\/games\/(\d+)$/);
+  if (gameMatch) {
+    return { view: "games", groupId: Number(gameMatch[1]), gameId: Number(gameMatch[2]) };
+  }
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("view") === "settings") {
+    return { view: "settings", groupId: null, gameId: null };
+  }
+  return { view: VIEW_BY_PATH[path] ?? "session-finder", groupId: null, gameId: null };
+}
+
+function writePath(path: string, mode: "push" | "replace" = "push") {
+  if (window.location.pathname === path && window.location.search === "") {
+    return;
+  }
+  if (mode === "replace") {
+    window.history.replaceState({}, "", path);
+    return;
+  }
+  window.history.pushState({}, "", path);
+}
+
 const LOGIN_PROVIDERS = ["google", "discord"] as const;
 const PROVIDER_LABELS: Record<string, string> = {
   google: "Google",
@@ -134,11 +176,14 @@ function providerLabel(provider: string | null): string {
 
 function initialLocationState(): {
   view: View;
+  groupId: number | null;
+  gameId: number | null;
   linkStatus: string | null;
   linkError: string | null;
 } {
+  const route = parseAppRoute();
   const params = new URLSearchParams(window.location.search);
-  const view: View = params.get("view") === "settings" ? "settings" : "session-finder";
+  const view: View = route.view;
   const linked = params.get("linked");
   const linkErr = params.get("link_error");
   const errProvider = providerLabel(params.get("provider"));
@@ -154,6 +199,8 @@ function initialLocationState(): {
   }
   return {
     view,
+    groupId: route.groupId,
+    gameId: route.gameId,
     linkStatus: linked ? `Linked ${providerLabel(linked)}.` : null,
     linkError,
   };
@@ -372,6 +419,26 @@ export function App() {
     [loadGroupDetail, loadGroups],
   );
 
+  const openGame = useCallback(
+    async (gameId: number, groupId = activeGroup?.id, updateHistory = true) => {
+      if (!groupId) {
+        return;
+      }
+      setError(null);
+      const result = await getGroupGame({ path: { id: groupId, gameId } });
+      if (!result.data) {
+        setError(errorDetail(result.error, "Could not load Game"));
+        return;
+      }
+      setView("games");
+      setSelectedGame(result.data);
+      if (updateHistory) {
+        writePath(gameDetailPath(groupId, gameId));
+      }
+    },
+    [activeGroup?.id],
+  );
+
   const refresh = useCallback(async () => {
     setError(null);
     const meResult = await getMe();
@@ -387,9 +454,21 @@ export function App() {
     setInviteToken(pending);
     if (signedIn) {
       await loadPlatformAndOwnership();
-      const chosen = await loadGroups(signedIn);
+      const route = parseAppRoute();
+      const chosen = await loadGroups(signedIn, route.groupId ?? undefined);
       if (chosen && !pending) {
         await loadGroupDetail(chosen.id);
+        if (route.groupId && chosen.id !== route.groupId) {
+          setError("You are not a Member of that Group.");
+        } else if (route.gameId) {
+          setView("games");
+          const detail = await getGroupGame({ path: { id: chosen.id, gameId: route.gameId } });
+          if (detail.data) {
+            setSelectedGame(detail.data);
+          } else {
+            setError(errorDetail(detail.error, "Could not load Game"));
+          }
+        }
       }
       if (pending) {
         await acceptInvite(pending, signedIn);
@@ -444,6 +523,22 @@ export function App() {
     }
     void loadUpcoming(activeGroup.id);
   }, [user, activeGroup, view, loadUpcoming]);
+
+  useEffect(() => {
+    function onPopState() {
+      const route = parseAppRoute();
+      setView(route.view);
+      if (!route.gameId) {
+        setSelectedGame(null);
+        return;
+      }
+      if (user && route.groupId) {
+        void openGame(route.gameId, route.groupId, false);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [openGame, user]);
 
   const steamNextSyncAt =
     (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam")?.nextSyncAt ?? null;
@@ -521,16 +616,20 @@ export function App() {
       return;
     }
     setUser(result.data);
-    setView("session-finder");
     setNavOpen(false);
     await loadPlatformAndOwnership();
     const pending = inviteTokenFromLocation();
     setInviteToken(pending);
-    const chosen = await loadGroups(result.data);
+    const route = parseAppRoute();
+    setView(pending ? "session-finder" : route.view);
+    const chosen = await loadGroups(result.data, route.groupId ?? undefined);
     if (pending) {
       await acceptInvite(pending, result.data);
     } else if (chosen) {
       await loadGroupDetail(chosen.id);
+      if (route.gameId && route.groupId === chosen.id) {
+        await openGame(route.gameId, chosen.id, false);
+      }
     }
   }
 
@@ -569,6 +668,7 @@ export function App() {
     setTagFilter("");
     setKnownCustomTags([]);
     setSelectedGame(null);
+    writePath(pathForView(view), "replace");
     await loadGroupDetail(group.id);
   }
 
@@ -833,17 +933,9 @@ export function App() {
     }
   }
 
-  async function openGame(gameId: number) {
-    if (!activeGroup) {
-      return;
-    }
-    setError(null);
-    const result = await getGroupGame({ path: { id: activeGroup.id, gameId } });
-    if (!result.data) {
-      setError(errorDetail(result.error, "Could not load Game"));
-      return;
-    }
-    setSelectedGame(result.data);
+  function closeGame() {
+    setSelectedGame(null);
+    writePath("/games");
   }
 
   async function handleRefreshMetadata() {
@@ -1117,7 +1209,9 @@ export function App() {
               data-testid={item.testId}
               aria-current={item.id === view ? "page" : undefined}
               onClick={() => {
+                setSelectedGame(null);
                 setView(item.id);
+                writePath(pathForView(item.id));
                 setNavOpen(false);
               }}
             >
@@ -1669,7 +1763,7 @@ export function App() {
                     <button
                       key={status}
                       type="button"
-                      className={statusFilter === status ? "chip active" : "chip"}
+                      className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
                       aria-pressed={statusFilter === status}
                       data-testid={`filter-status-${status}`}
                       onClick={() => setStatusFilter(status)}
@@ -1699,7 +1793,7 @@ export function App() {
                     <button
                       key={interest}
                       type="button"
-                      className={interestFilter === interest ? "chip active" : "chip"}
+                      className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
                       aria-pressed={interestFilter === interest}
                       data-testid={`filter-interest-${interest}`}
                       onClick={() => setInterestFilter(interest)}
@@ -1744,7 +1838,7 @@ export function App() {
                       type="button"
                       className="btn"
                       data-testid="game-detail-back"
-                      onClick={() => setSelectedGame(null)}
+                      onClick={() => closeGame()}
                     >
                       Back to Games
                     </button>
@@ -1760,7 +1854,7 @@ export function App() {
                         <button
                           key={status}
                           type="button"
-                          className="chip"
+                          className={`chip status-${status}${selectedGame.groupStatus === status ? " active" : ""}`}
                           aria-pressed={selectedGame.groupStatus === status}
                           data-testid={`group-status-${status}`}
                           onClick={() => void handleGroupStatus(status)}
@@ -1788,7 +1882,7 @@ export function App() {
                         <button
                           key={interest}
                           type="button"
-                          className="chip"
+                          className={`chip interest-${interest}${selectedGame.standingInterest === interest ? " active" : ""}`}
                           aria-pressed={selectedGame.standingInterest === interest}
                           data-testid={`standing-interest-${interest}`}
                           onClick={() => void handleStandingInterest(interest)}
@@ -1899,9 +1993,16 @@ export function App() {
                             </span>
                             <span className="game-meta">
                               {formatDomainLabel(game.releaseStage)}
-                              {game.standingInterest
-                                ? ` · ${formatDomainLabel(game.standingInterest)}`
-                                : ""}
+                              {game.standingInterest ? (
+                                <>
+                                  {" · "}
+                                  <span
+                                    className={`interest-label interest-${game.standingInterest}`}
+                                  >
+                                    {formatDomainLabel(game.standingInterest)}
+                                  </span>
+                                </>
+                              ) : null}
                               {(game.customTags ?? []).length > 0
                                 ? ` · ${(game.customTags ?? []).join(", ")}`
                                 : ""}
@@ -1950,31 +2051,40 @@ export function App() {
             ) : (
               <ul className="games-list" data-testid="upcoming-list">
                 {upcomingGames.map((game) => (
-                  <li key={game.id} className="game-row" data-testid={`upcoming-row-${game.id}`}>
-                    {game.coverUrl ? (
-                      <img className="game-cover" src={game.coverUrl} alt="" />
-                    ) : (
-                      <span className="game-cover placeholder" />
-                    )}
-                    <span className="game-row-body">
-                      <span className="game-title">
-                        {game.name}
-                        {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
-                      </span>
-                      <span className="game-meta">{formatDomainLabel(game.releaseStage)}</span>
-                      <span className="game-meta" data-testid={`upcoming-date-${game.id}`}>
-                        {game.releaseDate ? `Expected ${game.releaseDate}` : "Release date unknown"}
-                      </span>
-                      {game.recentTransition ? (
-                        <span
-                          className="stage-transition"
-                          data-testid={`upcoming-transition-${game.id}`}
-                        >
-                          {formatDomainLabel(game.recentTransition.fromStage)} →{" "}
-                          {formatDomainLabel(game.recentTransition.toStage)}
+                  <li key={game.id}>
+                    <button
+                      type="button"
+                      className="game-row"
+                      data-testid={`upcoming-row-${game.id}`}
+                      onClick={() => void openGame(game.id)}
+                    >
+                      {game.coverUrl ? (
+                        <img className="game-cover" src={game.coverUrl} alt="" />
+                      ) : (
+                        <span className="game-cover placeholder" />
+                      )}
+                      <span className="game-row-body">
+                        <span className="game-title">
+                          {game.name}
+                          {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
                         </span>
-                      ) : null}
-                    </span>
+                        <span className="game-meta">{formatDomainLabel(game.releaseStage)}</span>
+                        <span className="game-meta" data-testid={`upcoming-date-${game.id}`}>
+                          {game.releaseDate
+                            ? `Expected ${game.releaseDate}`
+                            : "Release date unknown"}
+                        </span>
+                        {game.recentTransition ? (
+                          <span
+                            className="stage-transition"
+                            data-testid={`upcoming-transition-${game.id}`}
+                          >
+                            {formatDomainLabel(game.recentTransition.fromStage)} →{" "}
+                            {formatDomainLabel(game.recentTransition.toStage)}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>

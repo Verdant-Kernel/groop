@@ -1455,10 +1455,11 @@ test("Upcoming and Early Access view lists Watching and pre-1.0 Games with dates
   expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Upcoming");
   expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Early Access");
 
-  fireEvent.click(screen.getByTestId("nav-games"));
+  fireEvent.click(screen.getByTestId("upcoming-row-9"));
   await waitFor(() => {
-    expect(screen.getByTestId("game-detail-back")).toBeDefined();
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("Starminer");
   });
+  expect(window.location.pathname).toBe("/groups/1/games/9");
   fireEvent.click(screen.getByTestId("game-detail-back"));
   await waitFor(() => {
     expect(screen.getByTestId("game-row-1")).toBeDefined();
@@ -1673,4 +1674,37 @@ test("deleting one Group does not leave confirmation open on the next Group", as
   expect(screen.queryByTestId("delete-group-confirm")).toBeNull();
   expect(screen.getByTestId("delete-group")).toBeDefined();
   expect(screen.getByTestId("group-settings")).toBeDefined();
+});
+
+test("a shared Game URL opens the same Game detail as the Games list", async () => {
+  window.history.replaceState({}, "", "/groups/1/games/1");
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("view-games")).toBeDefined();
+  expect(window.location.pathname).toBe("/groups/1/games/1");
+});
+
+test("Standing Interest chips distinguish Keen, Okay, and Pass", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("standing-interest-keen")).toBeDefined();
+  });
+  expect(screen.getByTestId("standing-interest-keen").className).toContain("interest-keen");
+  expect(screen.getByTestId("standing-interest-okay").className).toContain("interest-okay");
+  expect(screen.getByTestId("standing-interest-pass").className).toContain("interest-pass");
+  expect(window.location.pathname).toBe("/groups/1/games/1");
 });

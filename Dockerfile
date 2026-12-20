@@ -6,7 +6,7 @@ COPY frontend/package.json frontend/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY frontend/ ./
 COPY backend/openapi.json /src/backend/openapi.json
-RUN bun build ./index.html --outdir ./dist
+RUN bun build ./index.html --outdir ./dist --public-path=/
 
 FROM golang:1.27.5-bookworm AS backend
 WORKDIR /src/backend

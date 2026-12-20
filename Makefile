@@ -10,7 +10,7 @@ gen:
 
 check: gen
 	cd backend && sqlc vet && golangci-lint run && go test -race ./...
-	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./src/main.tsx --outdir ./dist
+	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./index.html --outdir ./dist --public-path=/
 	bash .github/scripts/production-cd.test.sh
 	bash scripts/credentials-wizard.test.sh
 	bash scripts/steam-key-wizard.test.sh
