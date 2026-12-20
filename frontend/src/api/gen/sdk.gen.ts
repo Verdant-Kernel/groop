@@ -193,7 +193,7 @@ export const updateGroupMember = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * List Watching and pre-1.0 Games for a Group
+ * List Watching and tracked Upcoming or Early Access Games for a Group
  */
 export const listGroupUpcoming = <ThrowOnError extends boolean = false>(options: Options<ListGroupUpcomingData, ThrowOnError>): RequestResult<ListGroupUpcomingResponses, ListGroupUpcomingErrors, ThrowOnError> => (options.client ?? client).get<ListGroupUpcomingResponses, ListGroupUpcomingErrors, ThrowOnError>({ url: '/api/groups/{id}/upcoming', ...options });
 

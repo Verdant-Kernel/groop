@@ -574,7 +574,7 @@ function stubFetch(options?: {
           id: 9,
           name: "Starminer",
           coverUrl: "",
-          releaseStage: "upcoming",
+          releaseStage: "early_access",
           releaseDate: "2027-06-01",
           tags: ["Adventure"],
           owners: [{ userId: 2, displayName: "Blake" }],
@@ -628,13 +628,18 @@ function stubFetch(options?: {
 
     if (path.match(/^\/api\/groups\/(\d+)\/upcoming$/) && method === "GET") {
       return jsonResponse(
-        stubGames().filter(
-          (game) =>
-            game.groupStatus !== "dismissed" &&
-            (game.groupStatus === "watching" ||
-              game.releaseStage === "upcoming" ||
-              game.releaseStage === "early_access"),
-        ),
+        stubGames().filter((game) => {
+          if (game.groupStatus === "dismissed") {
+            return false;
+          }
+          if (game.groupStatus === "watching") {
+            return true;
+          }
+          const tracked = Boolean(game.groupStatus);
+          const preRelease =
+            game.releaseStage === "upcoming" || game.releaseStage === "early_access";
+          return tracked && (preRelease || Boolean(game.recentTransition));
+        }),
       );
     }
 
@@ -1427,13 +1432,34 @@ test("Upcoming and Early Access view lists Watching and pre-1.0 Games with dates
   await waitFor(() => {
     expect(screen.getByTestId("view-upcoming")).toBeDefined();
   });
-  expect(screen.getByTestId("upcoming-row-9").textContent).toContain("Starminer");
-  expect(screen.getByTestId("upcoming-date-9").textContent).toContain("2027-06-01");
-  expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Upcoming");
-  expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Early Access");
+  expect(screen.queryByTestId("upcoming-row-9")).toBeNull();
   expect(screen.queryByTestId("upcoming-row-1")).toBeNull();
 
   fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-status-backlog")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("group-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Backlog");
+  });
+  fireEvent.click(screen.getByTestId("nav-upcoming"));
+  await waitFor(() => {
+    expect(screen.getByTestId("upcoming-row-9").textContent).toContain("Starminer");
+  });
+  expect(screen.getByTestId("upcoming-date-9").textContent).toContain("2027-06-01");
+  expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Upcoming");
+  expect(screen.getByTestId("upcoming-transition-9").textContent).toContain("Early Access");
+
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-back")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-detail-back"));
   await waitFor(() => {
     expect(screen.getByTestId("game-row-1")).toBeDefined();
   });

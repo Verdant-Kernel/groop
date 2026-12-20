@@ -1945,7 +1945,7 @@ export function App() {
               <p>Create or join a Group to track upcoming Games.</p>
             ) : upcomingGames.length === 0 ? (
               <p className="lede" data-testid="upcoming-empty">
-                No Watching or pre-1.0 Games in this Group yet.
+                No Watching or tracked Upcoming or Early Access Games in this Group yet.
               </p>
             ) : (
               <ul className="games-list" data-testid="upcoming-list">

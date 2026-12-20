@@ -205,6 +205,56 @@ func TestReleaseStageRefreshLeavesGroupStatusUnchanged(t *testing.T) {
 	}
 }
 
+func TestUpcomingKeepsTrackedGameAfterEarlyAccessRelease(t *testing.T) {
+	cfg := testConfig(t, true)
+	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
+		9000001: {
+			OnlineCoopMax: metadata.Int(4),
+			Modes:         []string{"coop"},
+			ReleaseStage:  "released",
+			ReleaseDate:   "2026-12-01",
+		},
+	}}
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, &stubMeta{records: map[int64]ports.SourceRecord{}}, &stubMeta{records: map[int64]ports.SourceRecord{}}))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	gameID := ownershipGameID(t, srv.URL, blake, "Starminer")
+	if _, err := sqlDB.Exec(`UPDATE games SET release_stage = 'early_access', enrichment_status = 'ok' WHERE id = ?`, gameID); err != nil {
+		t.Fatal(err)
+	}
+	patchGameStatus(t, srv.URL, ada, 1, gameID, "backlog")
+	syncResp := postInternalSync(t, srv, "test-internal-token")
+	defer func() { _ = syncResp.Body.Close() }()
+	if syncResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(syncResp.Body)
+		t.Fatalf("internal sync status %d body %s", syncResp.StatusCode, body)
+	}
+
+	listed := findCuratedGame(t, listCuratedGames(t, srv.URL, ada, 1, ""), gameID)
+	if listed.ReleaseStage != "released" {
+		t.Fatalf("release stage=%s, want released", listed.ReleaseStage)
+	}
+	if listed.GroupStatus == nil || *listed.GroupStatus != "backlog" {
+		t.Fatalf("group status=%v, want backlog after stage refresh", listed.GroupStatus)
+	}
+
+	got := findCuratedGame(t, listUpcoming(t, srv.URL, ada, 1), gameID)
+	if got.RecentTransition == nil || got.RecentTransition.FromStage != "early_access" || got.RecentTransition.ToStage != "released" {
+		t.Fatalf("recent transition=%+v", got.RecentTransition)
+	}
+}
+
 func TestUpcomingViewListsWatchingAndPreReleaseGames(t *testing.T) {
 	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
 	ada := devLogin(t, srv.URL, "ada")
@@ -214,6 +264,11 @@ func TestUpcomingViewListsWatchingAndPreReleaseGames(t *testing.T) {
 
 	starminer := ownershipGameID(t, srv.URL, blake, "Starminer")
 	helldivers := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	if findGameByID(listUpcoming(t, srv.URL, ada, 1), starminer) != nil {
+		t.Fatal("untracked pre-1.0 Games should stay off Upcoming")
+	}
+
+	patchGameStatus(t, srv.URL, ada, 1, starminer, "backlog")
 	patchGameStatus(t, srv.URL, ada, 1, helldivers, "watching")
 
 	upcoming := listUpcoming(t, srv.URL, ada, 1)

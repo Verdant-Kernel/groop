@@ -24,7 +24,7 @@ func (s *Server) registerCuration(api huma.API) {
 		OperationID: "listGroupUpcoming",
 		Method:      http.MethodGet,
 		Path:        "/api/groups/{id}/upcoming",
-		Summary:     "List Watching and pre-1.0 Games for a Group",
+		Summary:     "List Watching and tracked Upcoming or Early Access Games for a Group",
 		Tags:        []string{"games"},
 	}, s.listGroupUpcoming)
 
@@ -117,8 +117,10 @@ func (s *Server) listGroupUpcoming(ctx context.Context, in *listGroupUpcomingInp
 			continue
 		}
 		watching := item.GroupStatus != nil && *item.GroupStatus == "watching"
+		tracked := item.GroupStatus != nil
 		preRelease := item.ReleaseStage == "upcoming" || item.ReleaseStage == "early_access"
-		if watching || preRelease {
+		recentRelease := item.RecentTransition != nil
+		if watching || (tracked && (preRelease || recentRelease)) {
 			out = append(out, item)
 		}
 	}
