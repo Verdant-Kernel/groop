@@ -145,6 +145,8 @@ load_live_vars() {
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID=""
   ENABLE_STEAM=""
+  ENABLE_IGDB=""
+  IGDB_CLIENT_ID=""
   CURRENT_ALLOWLIST=""
   CURRENT_ALLOWLIST_SET=0
   discovered="$(bash "$CD_SCRIPT" discover-tofu-vars)" \
@@ -156,6 +158,8 @@ load_live_vars() {
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
+      TF_VAR_enable_igdb=*) ENABLE_IGDB="${line#TF_VAR_enable_igdb=}" ;;
+      TF_VAR_igdb_client_id=*) IGDB_CLIENT_ID="${line#TF_VAR_igdb_client_id=}" ;;
       TF_VAR_email_allowlist=*)
         CURRENT_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
         CURRENT_ALLOWLIST_SET=1
@@ -198,6 +202,9 @@ fi
 if cloud_run_has_env STEAM_WEB_API_KEY && ! tofu_has_var enable_steam; then
   die "Cloud Run currently mounts Steam, but this checkout's Tofu cannot keep Steam. Merge or rebase onto the Steam production Tofu first."
 fi
+if cloud_run_has_env IGDB_CLIENT_ID && ! tofu_has_var enable_igdb; then
+  die "Cloud Run currently mounts IGDB, but this checkout's Tofu cannot keep IGDB. Merge or rebase onto the IGDB production Tofu first."
+fi
 
 gcloud auth application-default print-access-token >/dev/null 2>&1 \
   || die "Application Default Credentials are missing. Run: gcloud auth application-default login"
@@ -238,6 +245,12 @@ if [[ "$ENABLE_DISCORD" == "true" ]]; then
 fi
 if tofu_has_var enable_steam && [[ -n "$ENABLE_STEAM" ]]; then
   vars+=(-var="enable_steam=${ENABLE_STEAM}")
+fi
+if tofu_has_var enable_igdb && [[ -n "$ENABLE_IGDB" ]]; then
+  vars+=(-var="enable_igdb=${ENABLE_IGDB}")
+  if [[ "$ENABLE_IGDB" == "true" ]]; then
+    vars+=(-var="igdb_client_id=${IGDB_CLIENT_ID}")
+  fi
 fi
 
 PLAN_FILE="$(mktemp)"

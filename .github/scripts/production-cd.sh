@@ -85,6 +85,15 @@ if "EMAIL_ALLOWLIST" in env:
     if "\n" in allowlist:
         raise SystemExit("Cloud Run EMAIL_ALLOWLIST must be a single-line value")
     print(f"TF_VAR_email_allowlist={allowlist}")
+
+igdb_id = env.get("IGDB_CLIENT_ID", "").strip()
+if igdb_id:
+    if "\n" in igdb_id:
+        raise SystemExit("Cloud Run IGDB_CLIENT_ID must be a single-line value")
+    print("TF_VAR_enable_igdb=true")
+    print(f"TF_VAR_igdb_client_id={igdb_id}")
+else:
+    print("TF_VAR_enable_igdb=false")
 ' || return 1
   if gcloud secrets versions access latest \
     --secret="${CLOUD_RUN_SERVICE}-steam-web-api-key" \
@@ -292,6 +301,17 @@ assert_plan_redacted() {
     fi
     if grep -F -q -- "$value" "$plan"; then
       echo "Published plan contains the value of $steam_secret." >&2
+      exit 1
+    fi
+  fi
+  local igdb_secret="${CLOUD_RUN_SERVICE}-igdb-client-secret"
+  if value="$(gcloud secrets versions access latest --secret="$igdb_secret" --project="$GCP_PROJECT_ID" 2>/dev/null)"; then
+    if [ -z "$value" ]; then
+      echo "Secret $igdb_secret has an empty latest version." >&2
+      exit 1
+    fi
+    if grep -F -q -- "$value" "$plan"; then
+      echo "Published plan contains the value of $igdb_secret." >&2
       exit 1
     fi
   fi

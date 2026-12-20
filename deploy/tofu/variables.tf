@@ -77,6 +77,23 @@ variable "enable_steam" {
   default     = false
 }
 
+variable "enable_igdb" {
+  description = "Mount IGDB Twitch credentials on Cloud Run. Enable only after Secret Manager has an IGDB client-secret version."
+  type        = bool
+  default     = false
+}
+
+variable "igdb_client_id" {
+  description = "Twitch/IGDB client ID. Required when enable_igdb is true."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_igdb || length(trimspace(var.igdb_client_id)) > 0
+    error_message = "igdb_client_id is required when enable_igdb is true."
+  }
+}
+
 variable "email_allowlist" {
   description = "Comma-separated email allowlist. Production default is the deployment administrator."
   type        = string

@@ -287,6 +287,8 @@ load_tofu_vars() {
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID_LIVE=""
   ENABLE_STEAM=""
+  ENABLE_IGDB=""
+  IGDB_CLIENT_ID=""
   LIVE_EMAIL_ALLOWLIST=""
   LIVE_EMAIL_ALLOWLIST_SET=0
   discovered="$(bash "$CD_SCRIPT" discover-tofu-vars)" \
@@ -298,6 +300,8 @@ load_tofu_vars() {
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID_LIVE="${line#TF_VAR_discord_client_id=}" ;;
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
+      TF_VAR_enable_igdb=*) ENABLE_IGDB="${line#TF_VAR_enable_igdb=}" ;;
+      TF_VAR_igdb_client_id=*) IGDB_CLIENT_ID="${line#TF_VAR_igdb_client_id=}" ;;
       TF_VAR_email_allowlist=*)
         LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
         LIVE_EMAIL_ALLOWLIST_SET=1
@@ -320,6 +324,12 @@ plan_and_apply() {
   )
   if tofu_has_var enable_steam && [[ -n "$ENABLE_STEAM" ]]; then
     vars+=(-var="enable_steam=${ENABLE_STEAM}")
+  fi
+  if tofu_has_var enable_igdb && [[ -n "$ENABLE_IGDB" ]]; then
+    vars+=(-var="enable_igdb=${ENABLE_IGDB}")
+    if [[ "$ENABLE_IGDB" == "true" ]]; then
+      vars+=(-var="igdb_client_id=${IGDB_CLIENT_ID}")
+    fi
   fi
   if [[ "${LIVE_EMAIL_ALLOWLIST_SET:-0}" == "1" ]]; then
     vars+=(-var="email_allowlist=${LIVE_EMAIL_ALLOWLIST}")
@@ -440,6 +450,9 @@ stage "Enable Discord on Cloud Run"
 if [[ "$ENABLE_DISCORD_THIS_RUN" == "1" ]]; then
   if cloud_run_has_env STEAM_WEB_API_KEY && ! tofu_has_var enable_steam; then
     die "Cloud Run currently mounts Steam, but this checkout's Tofu cannot keep Steam. Merge or rebase onto the Steam production Tofu first."
+  fi
+  if cloud_run_has_env IGDB_CLIENT_ID && ! tofu_has_var enable_igdb; then
+    die "Cloud Run currently mounts IGDB, but this checkout's Tofu cannot keep IGDB. Merge or rebase onto the IGDB production Tofu first."
   fi
   say "CD keeps Discord on only after Cloud Run already has DISCORD_CLIENT_ID."
   say "This apply keeps the currently serving image digest and mounts Discord."

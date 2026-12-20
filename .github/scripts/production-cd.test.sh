@@ -54,12 +54,16 @@ if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; 
     if [[ "${DISCORD_CLIENT_ID_PRESENT:-}" == "1" ]]; then
       discord_env=',{"name":"DISCORD_CLIENT_ID","value":"discord-prod-client"}'
     fi
+    igdb_env=""
+    if [[ "${IGDB_CLIENT_ID_PRESENT:-}" == "1" ]]; then
+      igdb_env=',{"name":"IGDB_CLIENT_ID","value":"igdb-prod-client"}'
+    fi
     allowlist_env=""
     if [[ -n "${EMAIL_ALLOWLIST_VALUE+x}" ]]; then
       allowlist_env=',{"name":"EMAIL_ALLOWLIST","value":"'"${EMAIL_ALLOWLIST_VALUE}"'"}'
     fi
     cat <<JSON
-{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}${allowlist_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
+{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}${igdb_env}${allowlist_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
 JSON
     exit 0
   fi
@@ -75,6 +79,10 @@ if [[ "${1:-}" == "secrets" && "${2:-}" == "versions" && "${3:-}" == "access" ]]
   fi
   if [[ "${DISCORD_SECRET_PRESENT:-}" == "1" && "$*" == *"discord-client-secret"* ]]; then
     echo "discord-client-secret"
+    exit 0
+  fi
+  if [[ "${IGDB_SECRET_PRESENT:-}" == "1" && "$*" == *"igdb-client-secret"* ]]; then
+    echo "igdb-client-secret"
     exit 0
   fi
   echo "NOT_FOUND" >&2
@@ -198,6 +206,15 @@ expect_ok "missing Steam secret leaves Steam off" bash -c '
 expect_ok "present Steam secret enables Steam" bash -c '
   out="$(STEAM_SECRET_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
   printf "%s\n" "$out" | grep -qx "TF_VAR_enable_steam=true"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "missing IGDB env leaves IGDB off" bash -c '
+  out="$(IGDB_CLIENT_ID_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_igdb=false"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "present IGDB client ID enables IGDB" bash -c '
+  out="$(IGDB_CLIENT_ID_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_igdb=true"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_igdb_client_id=igdb-prod-client"
 ' "$WORKDIR" "$SCRIPT"
 
 write_planned_allowlist() {

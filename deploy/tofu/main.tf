@@ -129,6 +129,24 @@ resource "google_secret_manager_secret_iam_member" "run_steam_web_api_key" {
   member    = "serviceAccount:${google_service_account.run.email}"
 }
 
+resource "google_secret_manager_secret" "igdb_client_secret" {
+  secret_id = "${var.service_name}-igdb-client-secret"
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+  depends_on = [google_project_service.services]
+}
+
+resource "google_secret_manager_secret_iam_member" "run_igdb_client_secret" {
+  secret_id = google_secret_manager_secret.igdb_client_secret.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.run.email}"
+}
+
 resource "google_secret_manager_secret" "internal_sync_token" {
   secret_id = "${var.service_name}-internal-sync-token"
   replication {
@@ -297,6 +315,25 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "STEAM_RETURN_URL"
         value = "${trimsuffix(var.public_base_url, "/")}/api/platform/steam/callback"
       }
+      dynamic "env" {
+        for_each = var.enable_igdb ? [var.igdb_client_id] : []
+        content {
+          name  = "IGDB_CLIENT_ID"
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = var.enable_igdb ? [google_secret_manager_secret.igdb_client_secret.secret_id] : []
+        content {
+          name = "IGDB_CLIENT_SECRET"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
+        }
+      }
       env {
         name  = "EMAIL_ALLOWLIST"
         value = var.email_allowlist
@@ -315,6 +352,7 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.run_oidc_client_secret,
     google_secret_manager_secret_iam_member.run_discord_client_secret,
     google_secret_manager_secret_iam_member.run_steam_web_api_key,
+    google_secret_manager_secret_iam_member.run_igdb_client_secret,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,
   ]
