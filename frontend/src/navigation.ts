@@ -62,6 +62,14 @@ function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";
 }
 
+function decodeInviteToken(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function parseLocation(env: NavigationEnv): {
   view: View;
   routedGroupId: number | null;
@@ -73,7 +81,7 @@ function parseLocation(env: NavigationEnv): {
   const path = normalizePath(env.getPathname());
   const params = new URLSearchParams(env.getSearch());
   const inviteMatch = path.match(/^\/invite\/([^/]+)$/);
-  const inviteToken = inviteMatch ? decodeURIComponent(inviteMatch[1]) : env.getPendingInvite();
+  const inviteToken = inviteMatch ? decodeInviteToken(inviteMatch[1]) : env.getPendingInvite();
   const gameMatch = path.match(/^\/groups\/(\d+)\/games\/(\d+)$/);
   const linked = params.get("linked");
   const linkErr = params.get("link_error");

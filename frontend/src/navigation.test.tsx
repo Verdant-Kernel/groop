@@ -270,15 +270,42 @@ test("finishInvite atomically clears storage, URL, token, and view from Settings
   expect(result.current.view).toBe("settings");
   expect(result.current.inviteToken).toBe("dev-invite");
 
+  env.setPendingInvite("dev-invite");
+  const pushesBefore = env.pushCount;
+  const replacesBefore = env.replaceCount;
   act(() => {
     result.current.finishInvite();
   });
   expect(env.getPendingInvite()).toBeNull();
   expect(env.getPathname()).toBe("/");
+  expect(env.replaceCount).toBe(replacesBefore + 1);
+  expect(env.pushCount).toBe(pushesBefore);
   expect(result.current.inviteToken).toBeNull();
   expect(result.current.view).toBe("session-finder");
   expect(result.current.routedGroupId).toBeNull();
   expect(result.current.routedGameId).toBeNull();
+});
+
+test("standalone ?view=settings opens Settings and scrubs the query once ready", async () => {
+  const env = createMemoryEnv({ pathname: "/", search: "?view=settings" });
+  const { result, rerender } = renderNav(env, { ready: false, isAuthenticated: true });
+  expect(result.current.view).toBe("settings");
+  expect(env.getSearch()).toBe("?view=settings");
+  expect(env.replaceCount).toBe(0);
+
+  rerender({ ready: true, isAuthenticated: true });
+  await waitFor(() => {
+    expect(env.getSearch()).toBe("");
+  });
+  expect(result.current.view).toBe("settings");
+  expect(env.getPathname()).toBe("/");
+  expect(env.replaceCount).toBe(1);
+});
+
+test("malformed invite URL keeps the raw token instead of throwing", () => {
+  const env = createMemoryEnv({ pathname: "/invite/%" });
+  const { result } = renderNav(env);
+  expect(result.current.inviteToken).toBe("%");
 });
 
 test("syncFromLocation picks up a pending invite and sets session-finder", () => {
