@@ -91,6 +91,10 @@ if [[ "${1:-}" == "run" && "${2:-}" == "revisions" && "${3:-}" == "describe" ]];
   printf 'europe-north1-docker.pkg.dev/vk-groop/groop/groop@%s\n' "${SERVING_DIGEST:?}"
   exit 0
 fi
+if [[ "${1:-}" == "secrets" && "${2:-}" == "versions" && "${3:-}" == "access" ]]; then
+  echo "NOT_FOUND" >&2
+  exit 1
+fi
 echo "unexpected gcloud invocation: $*" >&2
 exit 1
 EOF
@@ -151,6 +155,28 @@ if GCLOUD_JSON_FAIL=1 SERVING_DIGEST="$DIGEST" TOFU_ARGS="$WORKDIR/tofu.args" PA
   fail "credentials wizard must stop when the live Cloud Run JSON read fails"
 fi
 ok "credentials wizard stops when the live Cloud Run read fails"
+
+: > "$WORKDIR/tofu.args"
+if SERVING_DIGEST="$DIGEST" TOFU_ARGS="$WORKDIR/tofu.args" PATH="$WORKDIR/bin:$PATH" bash -c '
+  set -euo pipefail
+  source "$1"
+  load_tofu_vars
+  plan_and_apply "apply" "cancel"
+' bash "$ROOT/scripts/steam-key-wizard.sh"; then
+  fail "steam plan should stop on the fake tofu"
+fi
+grep -qx -- '-var=email_allowlist=ada@example.com,friend@example.com' "$WORKDIR/tofu.args" \
+  || fail "steam wizard dropped the live allowlist: $(cat "$WORKDIR/tofu.args")"
+ok "steam wizard keeps the live allowlist in Tofu args"
+
+if GCLOUD_JSON_FAIL=1 SERVING_DIGEST="$DIGEST" TOFU_ARGS="$WORKDIR/tofu.args" PATH="$WORKDIR/bin:$PATH" bash -c '
+  set -euo pipefail
+  source "$1"
+  load_tofu_vars
+' bash "$ROOT/scripts/steam-key-wizard.sh" >/dev/null 2>&1; then
+  fail "steam wizard must stop when the live Cloud Run JSON read fails"
+fi
+ok "steam wizard stops when the live Cloud Run read fails"
 
 cat > "$WORKDIR/bin/tofu" <<'EOF'
 #!/usr/bin/env bash

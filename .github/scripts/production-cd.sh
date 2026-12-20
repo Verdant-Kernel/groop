@@ -85,7 +85,14 @@ if "EMAIL_ALLOWLIST" in env:
     if "\n" in allowlist:
         raise SystemExit("Cloud Run EMAIL_ALLOWLIST must be a single-line value")
     print(f"TF_VAR_email_allowlist={allowlist}")
-'
+' || return 1
+  if gcloud secrets versions access latest \
+    --secret="${CLOUD_RUN_SERVICE}-steam-web-api-key" \
+    --project="$GCP_PROJECT_ID" >/dev/null 2>&1; then
+    echo "TF_VAR_enable_steam=true"
+  else
+    echo "TF_VAR_enable_steam=false"
+  fi
 }
 
 serving_revision() {
@@ -274,6 +281,17 @@ assert_plan_redacted() {
     fi
     if grep -F -q -- "$value" "$plan"; then
       echo "Published plan contains the value of $discord_secret." >&2
+      exit 1
+    fi
+  fi
+  local steam_secret="${CLOUD_RUN_SERVICE}-steam-web-api-key"
+  if value="$(gcloud secrets versions access latest --secret="$steam_secret" --project="$GCP_PROJECT_ID" 2>/dev/null)"; then
+    if [ -z "$value" ]; then
+      echo "Secret $steam_secret has an empty latest version." >&2
+      exit 1
+    fi
+    if grep -F -q -- "$value" "$plan"; then
+      echo "Published plan contains the value of $steam_secret." >&2
       exit 1
     fi
   fi

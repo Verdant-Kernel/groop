@@ -28,6 +28,11 @@ output "discord_client_secret_id" {
   value       = google_secret_manager_secret.discord_client_secret.secret_id
 }
 
+output "steam_web_api_key_id" {
+  description = "Secret Manager secret ID for the Steam Web API key. The Steam wizard writes the version."
+  value       = google_secret_manager_secret.steam_web_api_key.secret_id
+}
+
 output "project_id" {
   description = "GCP project ID."
   value       = var.project_id

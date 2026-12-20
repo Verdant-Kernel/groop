@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -24,6 +25,9 @@ type Config struct {
 	DiscordClientSecret string
 	DiscordRedirectURL  string
 
+	SteamWebAPIKey string
+	SteamReturnURL string
+
 	EmailAllowlist []string
 
 	ExternalDataBaseURL string
@@ -38,18 +42,28 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	oidcClientID := strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID"))
+	oidcRedirectURL := strings.TrimSpace(os.Getenv("OIDC_REDIRECT_URL"))
+	discordClientID := strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID"))
+	discordRedirectURL := strings.TrimSpace(os.Getenv("DISCORD_REDIRECT_URL"))
+	steamReturnFallback := defaultSteamReturnURL(
+		oidcClientID, oidcRedirectURL, discordClientID, discordRedirectURL, devMode,
+	)
+
 	cfg := Config{
 		DevMode:             devMode,
 		Port:                port,
 		DBPath:              env("DB_PATH", "./data/groop.db"),
 		SessionSecret:       env("SESSION_SECRET", "dev-session-secret-change-me"),
 		InternalSyncToken:   env("INTERNAL_SYNC_TOKEN", "dev-internal-sync-token"),
-		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCClientID:        oidcClientID,
 		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
-		OIDCRedirectURL:     strings.TrimSpace(os.Getenv("OIDC_REDIRECT_URL")),
-		DiscordClientID:     strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID")),
+		OIDCRedirectURL:     oidcRedirectURL,
+		DiscordClientID:     discordClientID,
 		DiscordClientSecret: strings.TrimSpace(os.Getenv("DISCORD_CLIENT_SECRET")),
-		DiscordRedirectURL:  strings.TrimSpace(os.Getenv("DISCORD_REDIRECT_URL")),
+		DiscordRedirectURL:  discordRedirectURL,
+		SteamWebAPIKey:      strings.TrimSpace(os.Getenv("STEAM_WEB_API_KEY")),
+		SteamReturnURL:      env("STEAM_RETURN_URL", steamReturnFallback),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
 		ExternalDataBaseURL: os.Getenv("EXTERNAL_DATA_BASE_URL"),
 		ExternalDataAPIKey:  os.Getenv("EXTERNAL_DATA_API_KEY"),
@@ -75,6 +89,31 @@ func Load() (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func defaultSteamReturnURL(oidcClientID, oidcRedirectURL, discordClientID, discordRedirectURL string, devMode bool) string {
+	redirects := make([]string, 0, 2)
+	if oidcClientID != "" {
+		redirects = append(redirects, oidcRedirectURL)
+	}
+	if discordClientID != "" {
+		redirects = append(redirects, discordRedirectURL)
+	}
+	if len(redirects) == 0 {
+		redirects = append(redirects, oidcRedirectURL, discordRedirectURL)
+	}
+	for _, raw := range redirects {
+		if raw == "" {
+			continue
+		}
+		if u, err := url.Parse(raw); err == nil && u.Scheme != "" && u.Host != "" {
+			return u.Scheme + "://" + u.Host + "/api/platform/steam/callback"
+		}
+	}
+	if devMode {
+		return "http://localhost:3000/api/platform/steam/callback"
+	}
+	return ""
 }
 
 // EmailAllowed reports whether email may sign in. An empty allowlist is open.

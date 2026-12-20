@@ -31,7 +31,7 @@ func main() {
 				log.Fatal(err)
 			}
 			cfg := mustConfig(opts)
-			login, dataProvider := providers(cfg)
+			login, dataProvider, apiOpts := providers(cfg)
 
 			ctx := context.Background()
 			sqlDB, err := db.Open(ctx, cfg.DBPath)
@@ -40,7 +40,7 @@ func main() {
 			}
 			defer func() { _ = sqlDB.Close() }()
 
-			handler, _ := api.New(cfg, sqlDB, login, dataProvider)
+			handler, _ := api.New(cfg, sqlDB, login, dataProvider, apiOpts...)
 			srv := &http.Server{
 				Addr:              api.ListenAddr(cfg.Port),
 				Handler:           handler,
@@ -58,8 +58,8 @@ func main() {
 		Short: "Print the OpenAPI 3.1 JSON spec without starting the listener",
 		Run: func(_ *cobra.Command, _ []string) {
 			cfg := mustConfig(&Options{})
-			login, dataProvider := providers(cfg)
-			_, apiInst := api.New(cfg, nil, login, dataProvider)
+			login, dataProvider, apiOpts := providers(cfg)
+			_, apiInst := api.New(cfg, nil, login, dataProvider, apiOpts...)
 			spec, err := api.OpenAPIJSON(apiInst)
 			if err != nil {
 				log.Fatal(err)
@@ -85,12 +85,12 @@ func mustConfig(opts *Options) config.Config {
 	return cfg
 }
 
-func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.ExternalDataProvider) {
+func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.ExternalDataProvider, []api.Option) {
 	if cfg.DevMode {
 		return map[string]ports.AuthProvider{
 			"google":  dev.NewOAuthProvider("google"),
 			"discord": dev.NewOAuthProvider("discord"),
-		}, dev.DataProvider{}
+		}, dev.DataProvider{}, []api.Option{api.WithSteam(dev.SteamProvider{})}
 	}
 	login := map[string]ports.AuthProvider{}
 	if cfg.OIDCClientID != "" {
@@ -99,5 +99,9 @@ func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.External
 	if cfg.DiscordClientID != "" {
 		login["discord"] = live.NewDiscordAuth(cfg.DiscordClientID, cfg.DiscordClientSecret, cfg.DiscordRedirectURL)
 	}
-	return login, live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey)
+	var opts []api.Option
+	if cfg.SteamWebAPIKey != "" && cfg.SteamReturnURL != "" {
+		opts = append(opts, api.WithSteam(live.NewSteamProvider(cfg.SteamWebAPIKey, cfg.SteamReturnURL)))
+	}
+	return login, live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey), opts
 }

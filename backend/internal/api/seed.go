@@ -35,6 +35,15 @@ func (s *Server) seedDevGroups(ctx context.Context) error {
 		ids[persona.Subject] = id
 	}
 
+	for _, game := range dev.Games {
+		if _, upsertErr := q.UpsertSteamGame(ctx, gendb.UpsertSteamGameParams{
+			SteamAppID: sql.NullInt64{Int64: game.AppID, Valid: true},
+			Name:       game.Name,
+		}); upsertErr != nil {
+			return upsertErr
+		}
+	}
+
 	groups, err := q.ListGroupsByUser(ctx, ids["ada"])
 	if err != nil {
 		return err

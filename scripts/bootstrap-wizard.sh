@@ -258,6 +258,7 @@ strip_slash() {
 load_optional_login_vars() {
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID=""
+  ENABLE_STEAM="false"
   LIVE_EMAIL_ALLOWLIST=""
   LIVE_EMAIL_ALLOWLIST_SET=0
   local discovered line
@@ -270,6 +271,7 @@ load_optional_login_vars() {
     case "$line" in
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
+      TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
       TF_VAR_email_allowlist=*)
         LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
         LIVE_EMAIL_ALLOWLIST_SET=1
@@ -285,6 +287,7 @@ tofu_var_args() {
     -var="oidc_client_id=${OIDC_CLIENT_ID}"
     -var="public_base_url=${PUBLIC_BASE_URL}"
     -var="enable_discord=${ENABLE_DISCORD}"
+    -var="enable_steam=${ENABLE_STEAM}"
   )
   if [[ "$ENABLE_DISCORD" == "true" ]]; then
     TOFU_VARS+=(-var="discord_client_id=${DISCORD_CLIENT_ID}")

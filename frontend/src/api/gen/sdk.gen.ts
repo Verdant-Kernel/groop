@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthLinkStartData, AuthLinkStartErrors, AuthLinkStartResponses, AuthStartData, AuthStartErrors, AuthStartResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetGroupData, GetGroupErrors, GetGroupInviteData, GetGroupInviteErrors, GetGroupInviteResponses, GetGroupResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LeaveGroupData, LeaveGroupErrors, LeaveGroupResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewInviteData, PreviewInviteErrors, PreviewInviteResponses, RemoveGroupMemberData, RemoveGroupMemberErrors, RemoveGroupMemberResponses, RotateGroupInviteData, RotateGroupInviteErrors, RotateGroupInviteResponses, UpdateGroupData, UpdateGroupErrors, UpdateGroupMemberData, UpdateGroupMemberErrors, UpdateGroupMemberResponses, UpdateGroupResponses } from './types.gen';
+import type { AddManualOwnershipData, AddManualOwnershipErrors, AddManualOwnershipResponses, AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthLinkStartData, AuthLinkStartErrors, AuthLinkStartResponses, AuthStartData, AuthStartErrors, AuthStartResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DevConnectSteamData, DevConnectSteamErrors, DevConnectSteamResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetGroupData, GetGroupErrors, GetGroupInviteData, GetGroupInviteErrors, GetGroupInviteResponses, GetGroupResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, GetPlatformStatusData, GetPlatformStatusErrors, GetPlatformStatusResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LeaveGroupData, LeaveGroupErrors, LeaveGroupResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, ListUserOwnershipData, ListUserOwnershipErrors, ListUserOwnershipResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewInviteData, PreviewInviteErrors, PreviewInviteResponses, RemoveGroupMemberData, RemoveGroupMemberErrors, RemoveGroupMemberResponses, RemoveManualOwnershipData, RemoveManualOwnershipErrors, RemoveManualOwnershipResponses, RotateGroupInviteData, RotateGroupInviteErrors, RotateGroupInviteResponses, SteamConnectCallbackData, SteamConnectCallbackErrors, SteamConnectCallbackResponses, SteamConnectStartData, SteamConnectStartErrors, SteamConnectStartResponses, SyncSteamData, SyncSteamErrors, SyncSteamResponses, UnlinkPlatformAccountData, UnlinkPlatformAccountErrors, UnlinkPlatformAccountResponses, UpdateGroupData, UpdateGroupErrors, UpdateGroupMemberData, UpdateGroupMemberErrors, UpdateGroupMemberResponses, UpdateGroupResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
   /**
@@ -54,6 +54,11 @@ export const devLogin = <ThrowOnError extends boolean = false>(options: Options<
     ...options.headers
   }
 });
+
+/**
+ * Connect deterministic mock Steam Platform Account in DEV_MODE
+ */
+export const devConnectSteam = <ThrowOnError extends boolean = false>(options?: Options<DevConnectSteamData, ThrowOnError>): RequestResult<DevConnectSteamResponses, DevConnectSteamErrors, ThrowOnError> => (options?.client ?? client).post<DevConnectSteamResponses, DevConnectSteamErrors, ThrowOnError>({ url: '/api/dev/steam/connect', ...options });
 
 /**
  * List development Users
@@ -155,3 +160,43 @@ export const joinInvite = <ThrowOnError extends boolean = false>(options: Option
  * Current user
  */
 export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({ url: '/api/me', ...options });
+
+/**
+ * List known Games with the current User's Ownership sources
+ */
+export const listUserOwnership = <ThrowOnError extends boolean = false>(options?: Options<ListUserOwnershipData, ThrowOnError>): RequestResult<ListUserOwnershipResponses, ListUserOwnershipErrors, ThrowOnError> => (options?.client ?? client).get<ListUserOwnershipResponses, ListUserOwnershipErrors, ThrowOnError>({ url: '/api/me/ownership', ...options });
+
+/**
+ * Remove manual Ownership from a known Game
+ */
+export const removeManualOwnership = <ThrowOnError extends boolean = false>(options: Options<RemoveManualOwnershipData, ThrowOnError>): RequestResult<RemoveManualOwnershipResponses, RemoveManualOwnershipErrors, ThrowOnError> => (options.client ?? client).delete<RemoveManualOwnershipResponses, RemoveManualOwnershipErrors, ThrowOnError>({ url: '/api/me/ownership/{gameId}', ...options });
+
+/**
+ * Mark manual Ownership on a known Game
+ */
+export const addManualOwnership = <ThrowOnError extends boolean = false>(options: Options<AddManualOwnershipData, ThrowOnError>): RequestResult<AddManualOwnershipResponses, AddManualOwnershipErrors, ThrowOnError> => (options.client ?? client).put<AddManualOwnershipResponses, AddManualOwnershipErrors, ThrowOnError>({ url: '/api/me/ownership/{gameId}', ...options });
+
+/**
+ * List connected Platform Accounts for the current User
+ */
+export const getPlatformStatus = <ThrowOnError extends boolean = false>(options?: Options<GetPlatformStatusData, ThrowOnError>): RequestResult<GetPlatformStatusResponses, GetPlatformStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetPlatformStatusResponses, GetPlatformStatusErrors, ThrowOnError>({ url: '/api/platform', ...options });
+
+/**
+ * Finish connecting a Steam Platform Account via OpenID 2.0
+ */
+export const steamConnectCallback = <ThrowOnError extends boolean = false>(options?: Options<SteamConnectCallbackData, ThrowOnError>): RequestResult<SteamConnectCallbackResponses, SteamConnectCallbackErrors, ThrowOnError> => (options?.client ?? client).get<SteamConnectCallbackResponses, SteamConnectCallbackErrors, ThrowOnError>({ url: '/api/platform/steam/callback', ...options });
+
+/**
+ * Start connecting a Steam Platform Account via OpenID 2.0
+ */
+export const steamConnectStart = <ThrowOnError extends boolean = false>(options?: Options<SteamConnectStartData, ThrowOnError>): RequestResult<SteamConnectStartResponses, SteamConnectStartErrors, ThrowOnError> => (options?.client ?? client).get<SteamConnectStartResponses, SteamConnectStartErrors, ThrowOnError>({ url: '/api/platform/steam/start', ...options });
+
+/**
+ * Sync owned Steam Games on demand with cooldown
+ */
+export const syncSteam = <ThrowOnError extends boolean = false>(options?: Options<SyncSteamData, ThrowOnError>): RequestResult<SyncSteamResponses, SyncSteamErrors, ThrowOnError> => (options?.client ?? client).post<SyncSteamResponses, SyncSteamErrors, ThrowOnError>({ url: '/api/platform/steam/sync', ...options });
+
+/**
+ * Unlink a Platform Account while preserving manual Ownership
+ */
+export const unlinkPlatformAccount = <ThrowOnError extends boolean = false>(options: Options<UnlinkPlatformAccountData, ThrowOnError>): RequestResult<UnlinkPlatformAccountResponses, UnlinkPlatformAccountErrors, ThrowOnError> => (options.client ?? client).delete<UnlinkPlatformAccountResponses, UnlinkPlatformAccountErrors, ThrowOnError>({ url: '/api/platform/{provider}', ...options });

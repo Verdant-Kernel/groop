@@ -1,4 +1,4 @@
-.PHONY: install gen check dev docker-build
+.PHONY: install gen check dev dev-live docker-build
 
 install:
 	cd frontend && bun install
@@ -13,14 +13,22 @@ check: gen
 	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./src/main.tsx --outdir ./dist
 	bash .github/scripts/production-cd.test.sh
 	bash scripts/credentials-wizard.test.sh
+	bash scripts/steam-key-wizard.test.sh
 	bash scripts/update-allowed-emails.test.sh
+
+# Mocked local defaults: .env.local, then legacy .env.
+DEV_FILE ?= $(shell if [ -f .env.local ]; then echo .env.local; elif [ -f .env ]; then echo .env; fi)
 
 dev:
 	@set -e; \
 	trap 'kill 0' INT TERM EXIT; \
-	(cd backend && go run ./cmd/server) & \
+	(cd backend && $(if $(DEV_FILE),GROOP_ENV_FILE=$(DEV_FILE) )go run ./cmd/server) & \
 	(cd frontend && bun --hot ./dev.ts) & \
 	wait
+
+dev-live:
+	@test -f .env.live || { echo "Copy .env.live.example to .env.live and fill in live credentials."; exit 1; }
+	@$(MAKE) dev DEV_FILE=.env.live
 
 # CI sets DOCKER_BUILD to `docker buildx build` so GitHub Actions cache flags apply.
 DOCKER_BUILD ?= docker build

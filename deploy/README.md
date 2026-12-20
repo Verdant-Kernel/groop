@@ -1,6 +1,6 @@
 # Production
 
-One Cloud Run service `groop` in GCP project `vk-groop`, region `europe-north1`. The daily Cloud Scheduler sync job runs in `europe-central2` because Scheduler has no `europe-north1` location. Local development keeps the offline `DEV_MODE=true` defaults in `.env.example`. Production sets `DEV_MODE=false` in the Tofu Cloud Run template.
+One Cloud Run service `groop` in GCP project `vk-groop`, region `europe-north1`. The daily Cloud Scheduler sync job runs in `europe-central2` because Scheduler has no `europe-north1` location. Local development keeps the offline `DEV_MODE=true` defaults in `.env.example`. A local live-API run uses `.env.live` and `make dev-live`. Production sets `DEV_MODE=false` in the Tofu Cloud Run template.
 
 After the first Tofu apply, record the canonical HTTPS origin as described below. Google sign-in, `/docs`, and `/openapi` all use that origin.
 
@@ -36,9 +36,17 @@ Cloud Run mounts Discord only when Tofu `enable_discord` is true. After Discord 
 
 The credentials wizard captures the Discord client ID and secret, registers `/api/auth/discord/callback` on the live origin, writes a `groop-discord-client-secret` version, and applies Tofu with the currently serving image so Cloud Run mounts Discord. If `groop-steam-web-api-key` already exists, the same wizard also stores a Steam Web API key. Steam mount stays with the Steam production Tofu. Re-running bootstrap keeps Discord on when Cloud Run already has `DISCORD_CLIENT_ID`.
 
-The wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
+Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD sets that flag when Secret Manager already has a latest version of `groop-steam-web-api-key`. After Steam linking lands on `main`, the first apply creates the secret container with Steam still off. Then add the key with the Steam-only wizard. Do not re-run the full bootstrap wizard.
 
-Re-running the wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.
+```bash
+./scripts/steam-key-wizard.sh
+```
+
+The Steam wizard captures the Steam Web API key, sets its Domain Name to the live Cloud Run host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
+
+The bootstrap wizard configures Environment `production` with you as the required reviewer, `prevent_self_review` off so you can approve your own deploys, and deployments restricted to `main`. Apply and rollback jobs read those Environment variables after approval. The CD plan job runs before approval, so it cannot read Environment variables; the bootstrap wizard also stores `WORKLOAD_IDENTITY_PROVIDER` and `DEPLOY_SERVICE_ACCOUNT` as repository variables for that job.
+
+Re-running the bootstrap wizard after Cloud Run exists keeps the currently serving image digest. It does not replace a CD digest deploy with a laptop tag.
 
 The `$5` monthly alerts-only budget emails the project owner. It does not use Pub/Sub and does not cap spend.
 

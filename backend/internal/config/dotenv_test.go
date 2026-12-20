@@ -24,6 +24,7 @@ func TestApplyDotEnvLoadsParentFileWithoutOverriding(t *testing.T) {
 	}
 
 	t.Chdir(backend)
+	t.Setenv("GROOP_ENV_FILE", "")
 	t.Setenv("SESSION_SECRET", "already-set")
 	t.Setenv("DEV_MODE", "")
 	t.Setenv("OIDC_CLIENT_ID", "")
@@ -49,6 +50,62 @@ func TestApplyDotEnvMissingFileIsNoop(t *testing.T) {
 	}
 }
 
+func TestApplyDotEnvPrefersLocalOverDotEnv(t *testing.T) {
+	root := t.TempDir()
+	backend := filepath.Join(root, "backend")
+	if err := os.Mkdir(backend, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("DEV_MODE=false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.local"), []byte("DEV_MODE=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(backend)
+	t.Setenv("GROOP_ENV_FILE", "")
+	t.Setenv("DEV_MODE", "")
+	if err := config.ApplyDotEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("DEV_MODE"); got != "true" {
+		t.Fatalf("DEV_MODE=%q, want .env.local to win", got)
+	}
+}
+
+func TestApplyDotEnvLoadsNamedLiveFile(t *testing.T) {
+	root := t.TempDir()
+	backend := filepath.Join(root, "backend")
+	if err := os.Mkdir(backend, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.local"), []byte("DEV_MODE=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.live"), []byte("DEV_MODE=false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(backend)
+	t.Setenv("GROOP_ENV_FILE", ".env.live")
+	t.Setenv("DEV_MODE", "")
+	if err := config.ApplyDotEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("DEV_MODE"); got != "false" {
+		t.Fatalf("DEV_MODE=%q, want .env.live", got)
+	}
+}
+
+func TestApplyDotEnvNamedFileMustExist(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GROOP_ENV_FILE", ".env.live")
+	if err := config.ApplyDotEnv(); err == nil {
+		t.Fatal("expected error when GROOP_ENV_FILE is missing")
+	}
+}
+
 func TestApplyDotEnvStopsAtRepoRoot(t *testing.T) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
@@ -64,6 +121,7 @@ func TestApplyDotEnvStopsAtRepoRoot(t *testing.T) {
 	}
 
 	t.Chdir(backend)
+	t.Setenv("GROOP_ENV_FILE", "")
 	t.Setenv("SESSION_SECRET", "")
 	if err := config.ApplyDotEnv(); err != nil {
 		t.Fatal(err)

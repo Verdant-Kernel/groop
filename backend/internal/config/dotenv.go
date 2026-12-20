@@ -8,23 +8,48 @@ import (
 	"strings"
 )
 
-// ApplyDotEnv loads the nearest `.env` from the working directory upward.
-// Existing environment variables win. A missing file is ignored.
+// ApplyDotEnv loads a local env file from the working directory upward.
+// GROOP_ENV_FILE selects the filename. Otherwise `.env.local` wins over `.env`.
+// Existing environment variables win. A missing default file is ignored.
 func ApplyDotEnv() error {
-	path, ok := findDotEnv()
+	path, ok, err := findDotEnv()
+	if err != nil {
+		return err
+	}
 	if !ok {
 		return nil
 	}
 	return applyDotEnvFile(path)
 }
 
-func findDotEnv() (string, bool) {
+func findDotEnv() (string, bool, error) {
+	if name := strings.TrimSpace(os.Getenv("GROOP_ENV_FILE")); name != "" {
+		path, ok := findNamedEnv(name)
+		if !ok {
+			return "", false, fmt.Errorf("GROOP_ENV_FILE %s not found", name)
+		}
+		return path, true, nil
+	}
+	if path, ok := findNamedEnv(".env.local"); ok {
+		return path, true, nil
+	}
+	path, ok := findNamedEnv(".env")
+	return path, ok, nil
+}
+
+func findNamedEnv(name string) (string, bool) {
+	if filepath.IsAbs(name) {
+		if st, err := os.Stat(name); err == nil && !st.IsDir() {
+			return name, true
+		}
+		return "", false
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", false
 	}
 	for {
-		path := filepath.Join(dir, ".env")
+		path := filepath.Join(dir, name)
 		if st, err := os.Stat(path); err == nil && !st.IsDir() {
 			return path, true
 		}

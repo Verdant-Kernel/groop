@@ -1,7 +1,10 @@
 // Package ports defines interfaces for external identity and data providers.
 package ports
 
-import "context"
+import (
+	"context"
+	"net/url"
+)
 
 // Identity is a provider-authenticated user identity.
 type Identity struct {
@@ -16,6 +19,26 @@ type Identity struct {
 type AuthProvider interface {
 	AuthorizationURL(state string) string
 	Exchange(ctx context.Context, code string) (Identity, error)
+}
+
+// SteamOwnedGame is an owned Steam app returned by GetOwnedGames.
+type SteamOwnedGame struct {
+	AppID           int64
+	Name            string
+	PlaytimeMinutes int64
+}
+
+// SteamLibrary is the result of fetching a User's owned Steam games.
+type SteamLibrary struct {
+	Private bool
+	Games   []SteamOwnedGame
+}
+
+// SteamProvider hides Steam OpenID 2.0 and Steam Web API calls.
+type SteamProvider interface {
+	AuthorizationURL(returnTo, realm string) (string, error)
+	VerifyOpenID(ctx context.Context, query url.Values) (string, error)
+	GetOwnedGames(ctx context.Context, steamID string) (SteamLibrary, error)
 }
 
 // ExternalRecord is a deterministic unit of ingested third-party data.

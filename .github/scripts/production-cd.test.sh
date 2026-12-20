@@ -69,6 +69,10 @@ JSON
   exit 0
 fi
 if [[ "${1:-}" == "secrets" && "${2:-}" == "versions" && "${3:-}" == "access" ]]; then
+  if [[ "${STEAM_SECRET_PRESENT:-}" == "1" && "$*" == *"steam-web-api-key"* ]]; then
+    echo "steam-web-api-key"
+    exit 0
+  fi
   if [[ "${DISCORD_SECRET_PRESENT:-}" == "1" && "$*" == *"discord-client-secret"* ]]; then
     echo "discord-client-secret"
     exit 0
@@ -186,6 +190,14 @@ expect_ok "missing allowlist leaves Tofu default" bash -c '
 expect_ok "present allowlist is preserved" bash -c '
   out="$(EMAIL_ALLOWLIST_VALUE="ada@example.com,bob@example.com" DISCORD_CLIENT_ID_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
   printf "%s\n" "$out" | grep -qx "TF_VAR_email_allowlist=ada@example.com,bob@example.com"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "missing Steam secret leaves Steam off" bash -c '
+  out="$(STEAM_SECRET_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_steam=false"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "present Steam secret enables Steam" bash -c '
+  out="$(STEAM_SECRET_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_steam=true"
 ' "$WORKDIR" "$SCRIPT"
 
 write_planned_allowlist() {

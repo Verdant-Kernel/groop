@@ -30,6 +30,9 @@ func TestLoadProductionRejectsDevSecrets(t *testing.T) {
 	if cfg.InternalSyncToken != "prod-sync-token" {
 		t.Fatalf("token=%q", cfg.InternalSyncToken)
 	}
+	if cfg.SteamReturnURL != "https://groop.example/api/platform/steam/callback" {
+		t.Fatalf("steam return url=%q", cfg.SteamReturnURL)
+	}
 }
 
 func TestLoadParsesEmailAllowlistCaseInsensitively(t *testing.T) {
@@ -116,6 +119,9 @@ func TestLoadProductionSupportsDiscordAndRejectsPartialDiscordConfig(t *testing.
 	}
 	if cfg.DiscordClientID != "discord-client" || cfg.DiscordRedirectURL != "https://groop.example/api/auth/discord/callback" {
 		t.Fatalf("unexpected discord config: %+v", cfg)
+	}
+	if cfg.SteamReturnURL != "https://groop.example/api/platform/steam/callback" {
+		t.Fatalf("steam return url from Discord callback=%q", cfg.SteamReturnURL)
 	}
 
 	t.Setenv("OIDC_CLIENT_ID", "prod-client")

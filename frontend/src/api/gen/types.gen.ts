@@ -171,6 +171,30 @@ export type LoginProvidersOutputBody = {
   providers: Array<string> | null;
 };
 
+export type PlatformAccountBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  displayName: string;
+  externalId: string;
+  lastSyncStatus: string;
+  lastSyncedAt?: string;
+  nextSyncAt?: string;
+  privacyWarning: boolean;
+  provider: string;
+  syncedGameCount: number;
+};
+
+export type PlatformStatusBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  accounts: Array<PlatformAccountBody> | null;
+  steamConfigured: boolean;
+};
+
 export type UpdateGroupInputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -197,6 +221,18 @@ export type UserBody = {
   email: string;
   id: number;
   providers: Array<string> | null;
+};
+
+export type UserGameOwnershipItem = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  gameId: number;
+  name: string;
+  playtimeMinutes: number;
+  sources: Array<string> | null;
+  steamAppId?: number;
 };
 
 export type CreateGroupInputBodyWritable = {
@@ -281,6 +317,22 @@ export type LoginProvidersOutputBodyWritable = {
   providers: Array<string> | null;
 };
 
+export type PlatformAccountBodyWritable = {
+  displayName: string;
+  externalId: string;
+  lastSyncStatus: string;
+  lastSyncedAt?: string;
+  nextSyncAt?: string;
+  privacyWarning: boolean;
+  provider: string;
+  syncedGameCount: number;
+};
+
+export type PlatformStatusBodyWritable = {
+  accounts: Array<PlatformAccountBodyWritable> | null;
+  steamConfigured: boolean;
+};
+
 export type UpdateGroupInputBodyWritable = {
   membersCanInvite?: boolean;
   name?: string;
@@ -295,6 +347,14 @@ export type UserBodyWritable = {
   email: string;
   id: number;
   providers: Array<string> | null;
+};
+
+export type UserGameOwnershipItemWritable = {
+  gameId: number;
+  name: string;
+  playtimeMinutes: number;
+  sources: Array<string> | null;
+  steamAppId?: number;
 };
 
 export type LogoutData = {
@@ -456,6 +516,31 @@ export type DevLoginResponses = {
 };
 
 export type DevLoginResponse = DevLoginResponses[keyof DevLoginResponses];
+
+export type DevConnectSteamData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/dev/steam/connect';
+};
+
+export type DevConnectSteamErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type DevConnectSteamError = DevConnectSteamErrors[keyof DevConnectSteamErrors];
+
+export type DevConnectSteamResponses = {
+  /**
+   * OK
+   */
+  200: PlatformAccountBody;
+};
+
+export type DevConnectSteamResponse = DevConnectSteamResponses[keyof DevConnectSteamResponses];
 
 export type ListDevUsersData = {
   body?: never;
@@ -881,3 +966,211 @@ export type GetMeResponses = {
 };
 
 export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type ListUserOwnershipData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/me/ownership';
+};
+
+export type ListUserOwnershipErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListUserOwnershipError = ListUserOwnershipErrors[keyof ListUserOwnershipErrors];
+
+export type ListUserOwnershipResponses = {
+  /**
+   * OK
+   */
+  200: Array<UserGameOwnershipItem> | null;
+};
+
+export type ListUserOwnershipResponse = ListUserOwnershipResponses[keyof ListUserOwnershipResponses];
+
+export type RemoveManualOwnershipData = {
+  body?: never;
+  path: {
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/me/ownership/{gameId}';
+};
+
+export type RemoveManualOwnershipErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type RemoveManualOwnershipError = RemoveManualOwnershipErrors[keyof RemoveManualOwnershipErrors];
+
+export type RemoveManualOwnershipResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RemoveManualOwnershipResponse = RemoveManualOwnershipResponses[keyof RemoveManualOwnershipResponses];
+
+export type AddManualOwnershipData = {
+  body?: never;
+  path: {
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/me/ownership/{gameId}';
+};
+
+export type AddManualOwnershipErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type AddManualOwnershipError = AddManualOwnershipErrors[keyof AddManualOwnershipErrors];
+
+export type AddManualOwnershipResponses = {
+  /**
+   * OK
+   */
+  200: UserGameOwnershipItem;
+};
+
+export type AddManualOwnershipResponse = AddManualOwnershipResponses[keyof AddManualOwnershipResponses];
+
+export type GetPlatformStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/platform';
+};
+
+export type GetPlatformStatusErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type GetPlatformStatusError = GetPlatformStatusErrors[keyof GetPlatformStatusErrors];
+
+export type GetPlatformStatusResponses = {
+  /**
+   * OK
+   */
+  200: PlatformStatusBody;
+};
+
+export type GetPlatformStatusResponse = GetPlatformStatusResponses[keyof GetPlatformStatusResponses];
+
+export type SteamConnectCallbackData = {
+  body?: never;
+  path?: never;
+  query?: {
+    state?: string;
+  };
+  url: '/api/platform/steam/callback';
+};
+
+export type SteamConnectCallbackErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type SteamConnectCallbackError = SteamConnectCallbackErrors[keyof SteamConnectCallbackErrors];
+
+export type SteamConnectCallbackResponses = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type SteamConnectCallbackResponse = SteamConnectCallbackResponses[keyof SteamConnectCallbackResponses];
+
+export type SteamConnectStartData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/platform/steam/start';
+};
+
+export type SteamConnectStartErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type SteamConnectStartError = SteamConnectStartErrors[keyof SteamConnectStartErrors];
+
+export type SteamConnectStartResponses = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type SteamConnectStartResponse = SteamConnectStartResponses[keyof SteamConnectStartResponses];
+
+export type SyncSteamData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/platform/steam/sync';
+};
+
+export type SyncSteamErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type SyncSteamError = SyncSteamErrors[keyof SyncSteamErrors];
+
+export type SyncSteamResponses = {
+  /**
+   * OK
+   */
+  200: PlatformAccountBody;
+};
+
+export type SyncSteamResponse = SyncSteamResponses[keyof SyncSteamResponses];
+
+export type UnlinkPlatformAccountData = {
+  body?: never;
+  path: {
+    provider: string;
+  };
+  query?: never;
+  url: '/api/platform/{provider}';
+};
+
+export type UnlinkPlatformAccountErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UnlinkPlatformAccountError = UnlinkPlatformAccountErrors[keyof UnlinkPlatformAccountErrors];
+
+export type UnlinkPlatformAccountResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type UnlinkPlatformAccountResponse = UnlinkPlatformAccountResponses[keyof UnlinkPlatformAccountResponses];
