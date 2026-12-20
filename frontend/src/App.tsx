@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./api/client";
 import "./App.css";
 import {
@@ -176,7 +176,11 @@ export function App() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteCopyStatus, setInviteCopyStatus] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [renameStatus, setRenameStatus] = useState<string | null>(null);
+  const [deleteConfirming, setDeleteConfirming] = useState(false);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const [platformStatus, setPlatformStatus] = useState<PlatformStatusBody | null>(null);
   const [ownershipGames, setOwnershipGames] = useState<UserGameOwnershipItem[]>([]);
   const [ownershipSearch, setOwnershipSearch] = useState("");
@@ -317,6 +321,34 @@ export function App() {
   }, [ready]);
 
   useEffect(() => {
+    if (!deleteConfirming) {
+      return;
+    }
+    cancelDeleteRef.current?.focus();
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setDeleteConfirming(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteConfirming]);
+
+  useEffect(() => {
+    if (view !== "settings") {
+      setDeleteConfirming(false);
+      setRenameStatus(null);
+      setInviteCopyStatus(null);
+    }
+  }, [view]);
+
+  useEffect(() => {
+    setDeleteConfirming(false);
+    setRenameStatus(null);
+    setInviteCopyStatus(null);
+  }, [activeGroup?.id]);
+
+  useEffect(() => {
     if (!user || !inviteToken) {
       return;
     }
@@ -419,16 +451,23 @@ export function App() {
   }
 
   async function saveGroupName() {
-    if (!activeGroup) {
+    if (!activeGroup || !groupDetail) {
+      return;
+    }
+    if (renameValue === groupDetail.name) {
+      setRenameStatus(null);
       return;
     }
     setError(null);
+    setRenameStatus(null);
+    setInviteCopyStatus(null);
     const result = await updateGroup({ path: { id: activeGroup.id }, body: { name: renameValue } });
     if (!result.data) {
       setError(errorDetail(result.error, "Could not rename Group"));
       return;
     }
     setGroupDetail(result.data);
+    setRenameStatus("Group renamed");
     if (user) {
       await loadGroups(user, activeGroup.id);
     }
@@ -451,11 +490,27 @@ export function App() {
     await loadGroupDetail(activeGroup.id);
   }
 
+  async function copyInviteLink() {
+    if (!inviteLink) {
+      return;
+    }
+    setInviteCopyStatus(null);
+    setRenameStatus(null);
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setInviteCopyStatus("Invite Link copied");
+    } catch {
+      setInviteCopyStatus("Could not copy Invite Link. Copy it manually from the link above.");
+    }
+  }
+
   async function rotateInvite() {
     if (!activeGroup) {
       return;
     }
     setError(null);
+    setInviteCopyStatus(null);
+    setRenameStatus(null);
     const result = await rotateGroupInvite({ path: { id: activeGroup.id } });
     if (!result.data) {
       setError(errorDetail(result.error, "Could not rotate Invite Link"));
@@ -525,6 +580,7 @@ export function App() {
       setError(errorDetail(result.error, "Could not delete Group"));
       return;
     }
+    setDeleteConfirming(false);
     const chosen = await loadGroups(user);
     if (chosen) {
       await loadGroupDetail(chosen.id);
@@ -887,14 +943,53 @@ export function App() {
                     >
                       Rename
                     </button>
+                    {renameStatus ? (
+                      <p
+                        role="status"
+                        aria-live="polite"
+                        className="lede"
+                        data-testid="rename-status"
+                      >
+                        {renameStatus}
+                      </p>
+                    ) : null}
                   </div>
                 ) : (
                   <p data-testid="group-name-readonly">{groupDetail.name}</p>
                 )}
                 {inviteLink ? (
-                  <p>
-                    Invite Link: <span data-testid="invite-link">{inviteLink}</span>
-                  </p>
+                  <div className="settings-row">
+                    <p>
+                      Invite Link:{" "}
+                      <a
+                        className="invite-link"
+                        href={inviteLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="invite-link"
+                      >
+                        {inviteLink}
+                      </a>
+                    </p>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="copy-invite-link"
+                      onClick={() => void copyInviteLink()}
+                    >
+                      Copy Invite Link
+                    </button>
+                    {inviteCopyStatus ? (
+                      <p
+                        role={inviteCopyStatus.startsWith("Could not") ? "alert" : "status"}
+                        aria-live="polite"
+                        className={inviteCopyStatus.startsWith("Could not") ? "error" : "lede"}
+                        data-testid="invite-link-status"
+                      >
+                        {inviteCopyStatus}
+                      </p>
+                    ) : null}
+                  </div>
                 ) : isOwner || groupDetail.membersCanInvite ? (
                   <p>Could not load Invite Link.</p>
                 ) : (
@@ -961,14 +1056,37 @@ export function App() {
                         </li>
                       ))}
                     </ul>
-                    <button
-                      type="button"
-                      className="btn"
-                      data-testid="delete-group"
-                      onClick={() => void deleteActiveGroup()}
-                    >
-                      Delete Group
-                    </button>
+                    {deleteConfirming ? (
+                      <div className="settings-row" data-testid="delete-group-confirm">
+                        <p>Delete this Group? This cannot be undone.</p>
+                        <button
+                          ref={cancelDeleteRef}
+                          type="button"
+                          className="btn"
+                          data-testid="cancel-delete-group"
+                          onClick={() => setDeleteConfirming(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn danger"
+                          data-testid="confirm-delete-group"
+                          onClick={() => void deleteActiveGroup()}
+                        >
+                          Delete Group
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn danger"
+                        data-testid="delete-group"
+                        onClick={() => setDeleteConfirming(true)}
+                      >
+                        Delete Group
+                      </button>
+                    )}
                   </>
                 ) : (
                   <ul className="member-list" data-testid="member-list">
@@ -986,7 +1104,10 @@ export function App() {
                   type="button"
                   className="btn"
                   data-testid="leave-group"
-                  onClick={() => void leaveActiveGroup()}
+                  onClick={() => {
+                    setDeleteConfirming(false);
+                    void leaveActiveGroup();
+                  }}
                 >
                   Leave Group
                 </button>
