@@ -67,10 +67,10 @@ func TestLoadProductionSupportsDiscordAndRejectsPartialDiscordConfig(t *testing.
 	t.Setenv("INTERNAL_SYNC_TOKEN", "prod-sync-token")
 	t.Setenv("OIDC_CLIENT_ID", "")
 	t.Setenv("OIDC_CLIENT_SECRET", "")
-	t.Setenv("OIDC_REDIRECT_URL", "")
+	t.Setenv("OIDC_REDIRECT_URL", "http://localhost:3000/api/auth/google/callback")
 	t.Setenv("DISCORD_CLIENT_ID", "discord-client")
 	t.Setenv("DISCORD_CLIENT_SECRET", "")
-	t.Setenv("DISCORD_REDIRECT_URL", "")
+	t.Setenv("DISCORD_REDIRECT_URL", "http://localhost:3000/api/auth/discord/callback")
 
 	if _, err := config.Load(); err == nil {
 		t.Fatal("expected error on partial Discord OAuth2 config")
@@ -80,9 +80,23 @@ func TestLoadProductionSupportsDiscordAndRejectsPartialDiscordConfig(t *testing.
 	t.Setenv("DISCORD_REDIRECT_URL", "https://groop.example/api/auth/discord/callback")
 	cfg, err := config.Load()
 	if err != nil {
-		t.Fatalf("load with Discord only: %v", err)
+		t.Fatalf("load with Discord only while OIDC_REDIRECT_URL is pre-filled from .env.example: %v", err)
 	}
 	if cfg.DiscordClientID != "discord-client" || cfg.DiscordRedirectURL != "https://groop.example/api/auth/discord/callback" {
 		t.Fatalf("unexpected discord config: %+v", cfg)
+	}
+
+	t.Setenv("OIDC_CLIENT_ID", "prod-client")
+	t.Setenv("OIDC_CLIENT_SECRET", "prod-secret")
+	t.Setenv("OIDC_REDIRECT_URL", "https://groop.example/api/auth/google/callback")
+	t.Setenv("DISCORD_CLIENT_ID", "")
+	t.Setenv("DISCORD_CLIENT_SECRET", "")
+	t.Setenv("DISCORD_REDIRECT_URL", "http://localhost:3000/api/auth/discord/callback")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatalf("load with Google only while DISCORD_REDIRECT_URL is pre-filled from .env.example: %v", err)
+	}
+	if cfg.OIDCClientID != "prod-client" || cfg.OIDCRedirectURL != "https://groop.example/api/auth/google/callback" {
+		t.Fatalf("unexpected google config: %+v", cfg)
 	}
 }

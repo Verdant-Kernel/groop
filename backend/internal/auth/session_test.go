@@ -26,19 +26,19 @@ func TestVerifyRejectsExpiredSession(t *testing.T) {
 func TestVerifyLinkValidatesBindingAndExpiry(t *testing.T) {
 	secret := "test-session-secret"
 	now := time.Unix(1_700_000_000, 0)
-	value := signLink(7, "discord", "state-123", secret, now)
+	value := signLink(LinkClaims{UserID: 7, Provider: "discord", State: "state-123"}, secret, now)
 
-	uid, provider, state, err := verifyLink(value, secret, now.Add(time.Minute))
+	claims, err := verifyLink(value, secret, now.Add(time.Minute))
 	if err != nil {
 		t.Fatalf("verifyLink: %v", err)
 	}
-	if uid != 7 || provider != "discord" || state != "state-123" {
-		t.Fatalf("got uid=%d provider=%q state=%q", uid, provider, state)
+	if claims.UserID != 7 || claims.Provider != "discord" || claims.State != "state-123" {
+		t.Fatalf("got claims=%+v", claims)
 	}
-	if _, _, _, err := verifyLink(value, "wrong-secret", now); err == nil {
+	if _, err := verifyLink(value, "wrong-secret", now); err == nil {
 		t.Fatal("expected tampered secret to fail")
 	}
-	if _, _, _, err := verifyLink(value, secret, now.Add(stateTTL+time.Second)); err == nil {
+	if _, err := verifyLink(value, secret, now.Add(stateTTL+time.Second)); err == nil {
 		t.Fatal("expected expired link token to fail")
 	}
 }

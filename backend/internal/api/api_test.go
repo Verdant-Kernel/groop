@@ -572,7 +572,7 @@ func TestExplicitSecondaryProviderLinkingWithDifferingEmailAndConflict(t *testin
 	}
 	aliceBefore := getMe(t, srv.URL, aliceSession)
 
-	linkLoc, linkStatus := completeProviderLink(t, srv.URL, "discord", aliceSession)
+	linkLoc, linkStatus := completeProviderLink(t, srv.URL, "discord", aliceSession, "good-code")
 	if linkStatus != http.StatusFound {
 		t.Fatalf("alice link status=%d, want 302", linkStatus)
 	}
@@ -613,7 +613,7 @@ func TestExplicitSecondaryProviderLinkingWithDifferingEmailAndConflict(t *testin
 		t.Fatal("bob should be a distinct User")
 	}
 
-	conflictLoc, conflictStatus := completeProviderLink(t, srv.URL, "discord", bobSession)
+	conflictLoc, conflictStatus := completeProviderLink(t, srv.URL, "discord", bobSession, "good-code")
 	if conflictStatus != http.StatusFound {
 		t.Fatalf("conflict link status=%d, want 302", conflictStatus)
 	}
@@ -636,12 +636,64 @@ func TestExplicitSecondaryProviderLinkingWithDifferingEmailAndConflict(t *testin
 
 	// Alice cannot attach a second distinct Discord subject onto the same User.
 	discord.ident.Subject = "discord-alice-second"
-	dupLoc, dupStatus := completeProviderLink(t, srv.URL, "discord", aliceSession)
+	dupLoc, dupStatus := completeProviderLink(t, srv.URL, "discord", aliceSession, "good-code")
 	if dupStatus != http.StatusFound || dupLoc != "/?view=settings&link_error=already_linked&provider=discord" {
 		t.Fatalf("duplicate provider link status=%d loc=%q", dupStatus, dupLoc)
 	}
 	if got := getMe(t, srv.URL, aliceSession); len(got.Providers) != 2 {
 		t.Fatalf("duplicate provider should not add row, providers=%v", got.Providers)
+	}
+
+	// Sign-in auto-link by email also rejects a second distinct Discord subject when Alice already linked Discord.
+	discord.ident = ports.Identity{
+		Provider:      "discord",
+		Subject:       "discord-alice-second",
+		Email:         "alice@work.example",
+		EmailVerified: true,
+		DisplayName:   "AliceOtherDiscord",
+	}
+	if dupSession, status := completeProviderLogin(t, srv.URL, "discord"); status != http.StatusConflict || dupSession != nil {
+		t.Fatalf("auto-link onto already-linked provider status=%d session=%v, want 409", status, dupSession)
+	}
+
+	// Cancelling OAuth consent during an explicit link flow clears temporary cookies and returns to Profile Settings.
+	cancelStartReq, err := http.NewRequest(http.MethodGet, srv.URL+"/api/auth/discord/link", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelStartReq.AddCookie(bobSession)
+	cancelStart, err := client.Do(cancelStartReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = cancelStart.Body.Close()
+	cancelState, err := url.Parse(cancelStart.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelReq, err := http.NewRequest(http.MethodGet, srv.URL+"/api/auth/discord/callback?error=access_denied&state="+url.QueryEscape(cancelState.Query().Get("state")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelReq.AddCookie(bobSession)
+	for _, c := range cancelStart.Cookies() {
+		cancelReq.AddCookie(c)
+	}
+	cancelResp, err := client.Do(cancelReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = cancelResp.Body.Close()
+	if cancelResp.StatusCode != http.StatusFound || cancelResp.Header.Get("Location") != "/?view=settings&link_error=cancelled&provider=discord" {
+		t.Fatalf("cancelled link status=%d loc=%q", cancelResp.StatusCode, cancelResp.Header.Get("Location"))
+	}
+	if clearedLink := cookieNamed(cancelResp.Cookies(), "groop_oauth_link"); clearedLink == nil || clearedLink.MaxAge >= 0 {
+		t.Fatalf("expected groop_oauth_link cleared on cancel, got %#v", clearedLink)
+	}
+
+	failLoc, failStatus := completeProviderLink(t, srv.URL, "discord", bobSession, "bad-code")
+	if failStatus != http.StatusFound || failLoc != "/?view=settings&link_error=exchange_failed&provider=discord" {
+		t.Fatalf("failed exchange link status=%d loc=%q", failStatus, failLoc)
 	}
 
 	// Cross-session link CSRF: link cookies minted for Alice must be rejected if replayed with Bob's session.
@@ -684,7 +736,7 @@ func TestDevModeMockProviderLinkingAndConflictOffline(t *testing.T) {
 	})
 
 	adaSession := devLogin(t, srv.URL, "ada")
-	loc, status := followLocalDevLink(t, srv.URL, "discord", adaSession)
+	loc, status := completeProviderLink(t, srv.URL, "discord", adaSession, "")
 	if status != http.StatusFound || loc != "/?view=settings&linked=discord" {
 		t.Fatalf("ada dev link status=%d loc=%q", status, loc)
 	}
@@ -694,7 +746,7 @@ func TestDevModeMockProviderLinkingAndConflictOffline(t *testing.T) {
 	}
 
 	blakeSession := devLogin(t, srv.URL, "blake")
-	conflictLoc, conflictStatus := followLocalDevLink(t, srv.URL, "discord", blakeSession)
+	conflictLoc, conflictStatus := completeProviderLink(t, srv.URL, "discord", blakeSession, "")
 	if conflictStatus != http.StatusFound || conflictLoc != "/?view=settings&link_error=conflict&provider=discord" {
 		t.Fatalf("blake dev conflict status=%d loc=%q", conflictStatus, conflictLoc)
 	}
@@ -932,7 +984,7 @@ func completeProviderLogin(t *testing.T, base, provider string) (*http.Cookie, i
 	return cookieNamed(callback.Cookies(), "groop_session"), callback.StatusCode
 }
 
-func completeProviderLink(t *testing.T, base, provider string, session *http.Cookie) (string, int) {
+func completeProviderLink(t *testing.T, base, provider string, session *http.Cookie, codeOverride string) (string, int) {
 	t.Helper()
 	client := noRedirectClient()
 	startReq, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/link", nil)
@@ -948,48 +1000,15 @@ func completeProviderLink(t *testing.T, base, provider string, session *http.Coo
 	if start.StatusCode != http.StatusFound {
 		return "", start.StatusCode
 	}
-	stateCookie := cookieNamed(start.Cookies(), "groop_oauth_state")
-	linkCookie := cookieNamed(start.Cookies(), "groop_oauth_link")
-	loc, err := url.Parse(start.Header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
+	cbURL := base + start.Header.Get("Location")
+	if codeOverride != "" {
+		loc, parseErr := url.Parse(start.Header.Get("Location"))
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		cbURL = base + "/api/auth/" + provider + "/callback?code=" + url.QueryEscape(codeOverride) + "&state=" + url.QueryEscape(loc.Query().Get("state"))
 	}
-	cbReq, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/callback?code=good-code&state="+url.QueryEscape(loc.Query().Get("state")), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cbReq.AddCookie(session)
-	if stateCookie != nil {
-		cbReq.AddCookie(stateCookie)
-	}
-	if linkCookie != nil {
-		cbReq.AddCookie(linkCookie)
-	}
-	callback, err := client.Do(cbReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = callback.Body.Close() }()
-	return callback.Header.Get("Location"), callback.StatusCode
-}
-
-func followLocalDevLink(t *testing.T, base, provider string, session *http.Cookie) (string, int) {
-	t.Helper()
-	client := noRedirectClient()
-	startReq, err := http.NewRequest(http.MethodGet, base+"/api/auth/"+provider+"/link", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	startReq.AddCookie(session)
-	start, err := client.Do(startReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = start.Body.Close() }()
-	if start.StatusCode != http.StatusFound {
-		return "", start.StatusCode
-	}
-	cbReq, err := http.NewRequest(http.MethodGet, base+start.Header.Get("Location"), nil)
+	cbReq, err := http.NewRequest(http.MethodGet, cbURL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

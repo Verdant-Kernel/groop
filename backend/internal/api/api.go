@@ -274,7 +274,11 @@ func (s *Server) authLinkStart(ctx context.Context, in *AuthLinkStartInput) (*Re
 	if err != nil {
 		return nil, huma.Error500InternalServerError("link failed")
 	}
-	linkToken := auth.SignLink(user.ID, in.Provider, state, s.cfg.SessionSecret)
+	linkToken := auth.SignLink(auth.LinkClaims{
+		UserID:   user.ID,
+		Provider: in.Provider,
+		State:    state,
+	}, s.cfg.SessionSecret)
 	return &RedirectOutput{
 		Location: provider.AuthorizationURL(state),
 		SetCookie: []http.Cookie{
@@ -300,14 +304,14 @@ func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*Redi
 	if !ok {
 		return nil, huma.Error404NotFound("not found")
 	}
+	if in.LinkCookie.Value != "" {
+		return s.completeLinkCallback(ctx, provider, in)
+	}
 	if in.Error != "" {
 		return nil, huma.Error400BadRequest("login failed")
 	}
 	if in.Code == "" || !stateOK(in.State, in.StateCookie.Value) {
 		return nil, huma.Error400BadRequest("invalid oauth state")
-	}
-	if in.LinkCookie.Value != "" {
-		return s.completeLinkCallback(ctx, provider, in)
 	}
 	ident, err := provider.Exchange(ctx, in.Code)
 	if err != nil {
@@ -338,27 +342,43 @@ func (s *Server) authCallback(ctx context.Context, in *AuthCallbackInput) (*Redi
 }
 
 func (s *Server) completeLinkCallback(ctx context.Context, provider ports.AuthProvider, in *AuthCallbackInput) (*RedirectOutput, error) {
-	linkUserID, linkProvider, linkState, err := auth.VerifyLink(in.LinkCookie.Value, s.cfg.SessionSecret)
-	if err != nil || linkProvider != in.Provider || !stateOK(in.State, linkState) {
+	if !stateOK(in.State, in.StateCookie.Value) {
+		return nil, huma.Error400BadRequest("invalid oauth state")
+	}
+	claims, err := auth.VerifyLink(in.LinkCookie.Value, s.cfg.SessionSecret)
+	if err != nil || claims.Provider != in.Provider || !stateOK(in.State, claims.State) {
 		return nil, huma.Error400BadRequest("invalid oauth link state")
 	}
 	currentUser, err := s.userFromCookie(ctx, in.Session.Value)
 	if err != nil {
 		return nil, err
 	}
-	if currentUser.ID != linkUserID {
+	if currentUser.ID != claims.UserID {
 		return nil, huma.Error400BadRequest("session mismatch during provider link")
 	}
-	ident, err := provider.Exchange(ctx, in.Code)
-	if err != nil {
-		return nil, huma.Error502BadGateway("provider link failed")
-	}
-	ident.Provider = in.Provider
 
 	clearCookies := []http.Cookie{
 		auth.ClearStateCookie(s.secure),
 		auth.ClearLinkCookie(s.secure),
 	}
+	if in.Error != "" {
+		return &RedirectOutput{
+			Location:  "/?view=settings&link_error=cancelled&provider=" + url.QueryEscape(in.Provider),
+			SetCookie: clearCookies,
+		}, nil
+	}
+	if in.Code == "" {
+		return nil, huma.Error400BadRequest("invalid oauth state")
+	}
+	ident, err := provider.Exchange(ctx, in.Code)
+	if err != nil {
+		return &RedirectOutput{
+			Location:  "/?view=settings&link_error=exchange_failed&provider=" + url.QueryEscape(in.Provider),
+			SetCookie: clearCookies,
+		}, nil
+	}
+	ident.Provider = in.Provider
+
 	if err := s.linkIdentity(ctx, currentUser.ID, ident); err != nil {
 		if errors.Is(err, errIdentityConflict) {
 			return &RedirectOutput{

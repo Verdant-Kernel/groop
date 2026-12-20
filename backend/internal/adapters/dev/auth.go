@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"strings"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/ports"
 )
@@ -64,50 +63,18 @@ func (p OAuthProvider) AuthorizationURL(state string) string {
 	return "/api/auth/" + p.Provider + "/callback?" + q.Encode()
 }
 
-// Exchange resolves deterministic development codes without network calls.
+// Exchange resolves the deterministic development fixture identity without network calls.
+// Sharing dev-oauth@localhost across mock Google and Discord lets local sign-in test verified-email
+// auto-linking, while remaining distinct from seeded persona emails (ada@localhost, etc.) for explicit linking.
 func (p OAuthProvider) Exchange(_ context.Context, code string) (ports.Identity, error) {
-	switch {
-	case code == "dev-default":
-		return ports.Identity{
-			Provider:      p.Provider,
-			Subject:       p.Provider + "-dev",
-			Email:         "dev+" + p.Provider + "@localhost",
-			EmailVerified: true,
-			DisplayName:   "Dev " + p.Provider,
-		}, nil
-	case code == "dev-unverified":
-		return ports.Identity{
-			Provider:      p.Provider,
-			Subject:       p.Provider + "-unverified",
-			Email:         Users[0].Email,
-			EmailVerified: false,
-			DisplayName:   "Unverified",
-		}, nil
-	case strings.HasPrefix(code, "dev-alt-"):
-		slug := strings.TrimPrefix(code, "dev-alt-")
-		if slug == "" {
-			return ports.Identity{}, fmt.Errorf("invalid dev oauth code")
-		}
-		return ports.Identity{
-			Provider:      p.Provider,
-			Subject:       p.Provider + "-alt-" + slug,
-			Email:         slug + "+" + p.Provider + "@localhost",
-			EmailVerified: true,
-			DisplayName:   slug,
-		}, nil
-	case strings.HasPrefix(code, "dev-"):
-		persona, ok := LookupUser(strings.TrimPrefix(code, "dev-"))
-		if !ok {
-			return ports.Identity{}, fmt.Errorf("unknown dev oauth persona")
-		}
-		return ports.Identity{
-			Provider:      p.Provider,
-			Subject:       p.Provider + "-" + persona.Subject,
-			Email:         persona.Email,
-			EmailVerified: true,
-			DisplayName:   persona.DisplayName,
-		}, nil
-	default:
+	if code != "dev-default" {
 		return ports.Identity{}, fmt.Errorf("invalid dev oauth code")
 	}
+	return ports.Identity{
+		Provider:      p.Provider,
+		Subject:       p.Provider + "-dev",
+		Email:         "dev-oauth@localhost",
+		EmailVerified: true,
+		DisplayName:   "Dev OAuth",
+	}, nil
 }

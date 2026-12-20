@@ -71,14 +71,14 @@ function inviteTokenFromLocation(): string | null {
   return sessionStorage.getItem("groop.pendingInvite");
 }
 
+const LOGIN_PROVIDERS = ["google", "discord"] as const;
+const PROVIDER_LABELS: Record<string, string> = {
+  google: "Google",
+  discord: "Discord",
+};
+
 function providerLabel(provider: string | null): string {
-  if (provider === "google") {
-    return "Google";
-  }
-  if (provider === "discord") {
-    return "Discord";
-  }
-  return provider || "provider";
+  return (provider && PROVIDER_LABELS[provider]) || provider || "provider";
 }
 
 function initialLocationState(): {
@@ -96,8 +96,10 @@ function initialLocationState(): {
     linkError = `That ${errProvider} identity is already linked to another User.`;
   } else if (linkErr === "already_linked") {
     linkError = `A different ${errProvider} identity is already linked to this User.`;
+  } else if (linkErr === "cancelled") {
+    linkError = `Cancelled linking ${errProvider}.`;
   } else if (linkErr) {
-    linkError = "Could not link login provider.";
+    linkError = `Could not link ${errProvider}.`;
   }
   return {
     view,
@@ -476,6 +478,7 @@ export function App() {
     if (inviteToken) {
       sessionStorage.setItem("groop.pendingInvite", inviteToken);
     }
+    const signInProviders = LOGIN_PROVIDERS.filter((provider) => providers.includes(provider));
     return (
       <main className="sign-in" data-testid="sign-in-screen">
         <div className="sign-in-card">
@@ -491,26 +494,18 @@ export function App() {
               {error}
             </p>
           ) : null}
-          {providers.includes("google") || providers.includes("discord") ? (
+          {signInProviders.length > 0 ? (
             <div className="provider-actions">
-              {providers.includes("google") ? (
+              {signInProviders.map((provider) => (
                 <a
+                  key={provider}
                   className="btn primary"
-                  href="/api/auth/google/start"
-                  data-testid="sign-in-google"
+                  href={`/api/auth/${provider}/start`}
+                  data-testid={`sign-in-${provider}`}
                 >
-                  Continue with Google
+                  Continue with {providerLabel(provider)}
                 </a>
-              ) : null}
-              {providers.includes("discord") ? (
-                <a
-                  className="btn primary"
-                  href="/api/auth/discord/start"
-                  data-testid="sign-in-discord"
-                >
-                  Continue with Discord
-                </a>
-              ) : null}
+              ))}
             </div>
           ) : null}
           {devUsers.length > 0 ? (
@@ -535,6 +530,10 @@ export function App() {
   const isOwner = groupDetail?.role === "owner";
   const members = groupDetail?.members ?? [];
   const ownerCount = members.filter((member) => member.role === "owner").length;
+  const linkedProviders = user.providers ?? [];
+  const unlinkedProviders = LOGIN_PROVIDERS.filter(
+    (provider) => providers.includes(provider) && !linkedProviders.includes(provider),
+  );
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -832,7 +831,7 @@ export function App() {
               <div className="settings-row">
                 <span>Linked login providers:</span>
                 <span className="provider-chips" data-testid="profile-providers">
-                  {(user.providers ?? []).map((provider) => (
+                  {linkedProviders.map((provider) => (
                     <span
                       key={provider}
                       className="chip"
@@ -843,27 +842,18 @@ export function App() {
                   ))}
                 </span>
               </div>
-              {providers.some(
-                (provider) =>
-                  (provider === "google" || provider === "discord") &&
-                  !(user.providers ?? []).includes(provider),
-              ) ? (
+              {unlinkedProviders.length > 0 ? (
                 <div className="settings-row" data-testid="profile-link-actions">
-                  {(["google", "discord"] as const)
-                    .filter(
-                      (provider) =>
-                        providers.includes(provider) && !(user.providers ?? []).includes(provider),
-                    )
-                    .map((provider) => (
-                      <a
-                        key={provider}
-                        className="btn"
-                        href={`/api/auth/${provider}/link`}
-                        data-testid={`link-provider-${provider}`}
-                      >
-                        Link {providerLabel(provider)}
-                      </a>
-                    ))}
+                  {unlinkedProviders.map((provider) => (
+                    <a
+                      key={provider}
+                      className="btn"
+                      href={`/api/auth/${provider}/link`}
+                      data-testid={`link-provider-${provider}`}
+                    >
+                      Link {providerLabel(provider)}
+                    </a>
+                  ))}
                 </div>
               ) : null}
             </section>
