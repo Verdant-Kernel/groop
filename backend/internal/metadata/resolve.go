@@ -15,34 +15,39 @@ const (
 	SourceIGDB = "IGDB"
 	// SourceSteamStore is the Steam Store catalog name used in attribution.
 	SourceSteamStore = "Steam Store"
+	// SourceMetadataCorrection is the catalog name used when a User override wins.
+	SourceMetadataCorrection = "Metadata Correction"
 )
 
 // Resolved is the effective metadata for a Game plus per-field attribution.
 type Resolved struct {
-	OnlineMax          *int
-	OnlineMaxSource    string
-	OnlineCoopMax      *int
-	OnlineCoopSource   string
-	LanMax             *int
-	LanMaxSource       string
-	LocalMax           *int
-	LocalMaxSource     string
-	Modes              []string
-	ModesSource        string
-	FreeToPlay         bool
-	FreeToPlaySource   string
-	CoverURL           string
-	CoverSource        string
-	Tags               []string
-	TagsSource         string
-	ReleaseStage       string
-	ReleaseStageSource string
-	ReleaseDate        string
-	ReleaseDateSource  string
-	SinglePlayerOnly   bool
-	DisplayCap         *int
-	DisplayCapSource   string
-	DisplayCapKind     string
+	OnlineMax             *int
+	OnlineMaxSource       string
+	OnlineCoopMax         *int
+	OnlineCoopSource      string
+	LanMax                *int
+	LanMaxSource          string
+	LocalMax              *int
+	LocalMaxSource        string
+	Modes                 []string
+	ModesSource           string
+	FreeToPlay            bool
+	FreeToPlaySource      string
+	SingleCopyFriendsPass bool
+	MultiplayerViaMod     bool
+	ModNote               string
+	CoverURL              string
+	CoverSource           string
+	Tags                  []string
+	TagsSource            string
+	ReleaseStage          string
+	ReleaseStageSource    string
+	ReleaseDate           string
+	ReleaseDateSource     string
+	SinglePlayerOnly      bool
+	DisplayCap            *int
+	DisplayCapSource      string
+	DisplayCapKind        string
 }
 
 // ParseRecord decodes a stored source JSON blob. Empty input yields a zero record.
@@ -235,6 +240,8 @@ func displayCap(res Resolved) (*int, string, string) {
 
 func sourceRank(src string) int {
 	switch src {
+	case SourceMetadataCorrection:
+		return 4
 	case SourcePCGamingWiki:
 		return 3
 	case SourceIGDB:
@@ -244,6 +251,57 @@ func sourceRank(src string) int {
 	default:
 		return 0
 	}
+}
+
+// Correction is a global User override. Nil fields keep the resolved source value.
+type Correction struct {
+	OnlineMax             *int
+	OnlineCoopMax         *int
+	LanMax                *int
+	LocalMax              *int
+	FreeToPlay            *bool
+	SingleCopyFriendsPass *bool
+	MultiplayerViaMod     *bool
+	ModNote               string
+	SinglePlayerOnly      *bool
+}
+
+// ApplyCorrection overlays a Metadata Correction on resolved source facts.
+func ApplyCorrection(res Resolved, corr *Correction) Resolved {
+	if corr == nil {
+		return res
+	}
+	if capPresent(corr.OnlineMax) {
+		res.OnlineMax, res.OnlineMaxSource = corr.OnlineMax, SourceMetadataCorrection
+	}
+	if capPresent(corr.OnlineCoopMax) {
+		res.OnlineCoopMax, res.OnlineCoopSource = corr.OnlineCoopMax, SourceMetadataCorrection
+	}
+	if capPresent(corr.LanMax) {
+		res.LanMax, res.LanMaxSource = corr.LanMax, SourceMetadataCorrection
+	}
+	if capPresent(corr.LocalMax) {
+		res.LocalMax, res.LocalMaxSource = corr.LocalMax, SourceMetadataCorrection
+	}
+	if corr.FreeToPlay != nil {
+		res.FreeToPlay = *corr.FreeToPlay
+		res.FreeToPlaySource = SourceMetadataCorrection
+	}
+	if corr.SingleCopyFriendsPass != nil {
+		res.SingleCopyFriendsPass = *corr.SingleCopyFriendsPass
+	}
+	if corr.MultiplayerViaMod != nil {
+		res.MultiplayerViaMod = *corr.MultiplayerViaMod
+	}
+	res.ModNote = strings.TrimSpace(corr.ModNote)
+	if corr.SinglePlayerOnly != nil {
+		res.SinglePlayerOnly = *corr.SinglePlayerOnly
+	}
+	if res.MultiplayerViaMod && (capGreaterThanOne(res.OnlineMax) || capGreaterThanOne(res.OnlineCoopMax) || capGreaterThanOne(res.LanMax) || capGreaterThanOne(res.LocalMax)) {
+		res.SinglePlayerOnly = false
+	}
+	res.DisplayCap, res.DisplayCapSource, res.DisplayCapKind = displayCap(res)
+	return res
 }
 
 // Int is a helper for fixture and adapter literals.

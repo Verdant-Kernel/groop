@@ -457,6 +457,99 @@ h2 {
   color: #a996d0;
 }
 
+.badge.mod {
+  border: 1px solid var(--rule-16);
+  color: var(--ink-muted);
+  background: transparent;
+}
+
+.badge.f2p {
+  background: rgba(100, 135, 176, 0.18);
+  color: #8fb4de;
+}
+
+.badge.friends {
+  background: rgba(100, 135, 176, 0.18);
+  color: #8fb4de;
+}
+
+.nav-count {
+  margin-left: auto;
+  min-width: 1.4em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--violet-soft);
+  color: var(--ink-bright);
+  font-size: 11px;
+  text-align: center;
+}
+
+.correction-form {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.correction-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-muted);
+}
+
+.correction-form input:not([type="checkbox"]) {
+  width: 100%;
+  border: 1px solid var(--rule-12);
+  background: var(--bg-elevated);
+  color: var(--ink-bright);
+  border-radius: var(--radius-btn);
+  padding: 8px 12px;
+}
+
+.correction-form label:has(> input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.needs-info-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule-8);
+}
+
+.needs-info-row .settings-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.needs-info-row .settings-row input:not([type="checkbox"]) {
+  flex: 1 1 140px;
+  width: auto;
+  min-width: 120px;
+}
+
+.needs-info-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+
+.settings-row input[type="checkbox"],
+.correction-form input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--violet-tile);
+}
+
 .games-toolbar input,
 .games-toolbar .field-with-icon,
 .settings-row .field-with-icon {

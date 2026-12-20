@@ -127,6 +127,23 @@ function stubFetch(options?: {
   const groupStatus: Record<number, string | undefined> = {};
   const standingInterest: Record<number, string | undefined> = {};
   const customTags: Record<number, string[]> = {};
+  const corrections: Record<
+    number,
+    {
+      onlineMax?: number;
+      onlineCoopMax?: number;
+      lanMax?: number;
+      localMax?: number;
+      freeToPlay?: boolean;
+      singleCopyFriendsPass?: boolean;
+      multiplayerViaMod?: boolean;
+      modNote?: string;
+      singlePlayerOnly?: boolean;
+      updatedByUserId: number;
+      updatedByDisplayName: string;
+      updatedAt: string;
+    }
+  > = {};
   let nextGroupId = 10;
   const groups: StubGroup[] = options?.groups
     ? options.groups.map((group) => ({ ...group, members: [...group.members] }))
@@ -555,6 +572,24 @@ function stubFetch(options?: {
           manualOwnedByMe: (manualOwned[currentUser.id] ?? new Set()).has(1),
         },
         {
+          id: 4,
+          name: "Stellaris",
+          coverUrl: "",
+          releaseStage: "released",
+          tags: ["Grand Strategy"],
+          owners: [{ userId: 1, displayName: "Ada" }],
+          ownerCount: 1,
+          singlePlayerOnly: false,
+          freeToPlay: false,
+          singleCopyFriendsPass: false,
+          multiplayerViaMod: false,
+          cap: {},
+          modes: ["multiplayer", "pvp"],
+          enrichmentStatus: "ok",
+          ownedByMe: true,
+          manualOwnedByMe: false,
+        },
+        {
           id: 8,
           name: "Subnautica",
           coverUrl: "",
@@ -564,6 +599,8 @@ function stubFetch(options?: {
           ownerCount: 1,
           singlePlayerOnly: true,
           freeToPlay: false,
+          singleCopyFriendsPass: false,
+          multiplayerViaMod: false,
           cap: {},
           modes: ["singleplayer"],
           enrichmentStatus: "ok",
@@ -581,6 +618,8 @@ function stubFetch(options?: {
           ownerCount: 1,
           singlePlayerOnly: false,
           freeToPlay: false,
+          singleCopyFriendsPass: false,
+          multiplayerViaMod: false,
           cap: { value: 4, source: "PCGamingWiki", kind: "co-op" },
           modes: ["coop"],
           enrichmentStatus: "ok",
@@ -592,25 +631,57 @@ function stubFetch(options?: {
             changedAt: "2026-12-01T00:00:00Z",
           },
         },
-      ].map((game) => ({
-        ...game,
-        groupStatus: groupStatus[game.id],
-        standingInterest: standingInterest[game.id],
-        customTags: customTags[game.id] ?? [],
-      }));
+      ].map((game) => {
+        const correction = corrections[game.id];
+        const capValue =
+          correction?.onlineCoopMax ??
+          correction?.onlineMax ??
+          correction?.lanMax ??
+          correction?.localMax;
+        const promoted =
+          Boolean(correction?.multiplayerViaMod) && typeof capValue === "number" && capValue > 1;
+        return {
+          ...game,
+          groupStatus: groupStatus[game.id],
+          standingInterest: standingInterest[game.id],
+          customTags: customTags[game.id] ?? [],
+          freeToPlay: correction?.freeToPlay ?? game.freeToPlay,
+          singleCopyFriendsPass:
+            correction?.singleCopyFriendsPass ?? game.singleCopyFriendsPass ?? false,
+          multiplayerViaMod: correction?.multiplayerViaMod ?? game.multiplayerViaMod ?? false,
+          modNote: correction?.modNote,
+          singlePlayerOnly: promoted
+            ? false
+            : (correction?.singlePlayerOnly ?? game.singlePlayerOnly),
+          cap:
+            capValue != null
+              ? {
+                  value: capValue,
+                  source: "Metadata Correction",
+                  kind: correction?.onlineCoopMax ? "co-op" : "multiplayer",
+                }
+              : game.cap,
+        };
+      });
     };
 
     const groupGamesMatch = path.match(/^\/api\/groups\/(\d+)\/games$/);
     if (groupGamesMatch && method === "GET") {
       const params = new URL(url, "http://localhost").searchParams;
       const includeSP = params.get("includeSinglePlayer") === "true";
+      const needsInfo = params.get("needsInfo") === "true";
       const q = (params.get("q") ?? "").toLowerCase();
       const status = params.get("status") ?? "";
       const interest = params.get("interest") ?? "";
       const tag = params.get("tag") ?? "";
       const showDismissed = params.get("showDismissed") === "true" || status === "dismissed";
       const games = stubGames()
-        .filter((game) => includeSP || !game.singlePlayerOnly)
+        .filter((game) => {
+          if (needsInfo) {
+            return !game.singlePlayerOnly && !game.cap.value && game.groupStatus !== "dismissed";
+          }
+          return includeSP || !game.singlePlayerOnly;
+        })
         .filter((game) => !q || game.name.toLowerCase().includes(q))
         .filter((game) => showDismissed || game.groupStatus !== "dismissed")
         .filter(
@@ -666,7 +737,8 @@ function stubFetch(options?: {
           customTags: [],
         }),
         manualOwnedByMe: manual,
-        attribution: { cap: "PCGamingWiki" },
+        attribution: { cap: listed?.cap.source ?? "PCGamingWiki" },
+        correction: corrections[gameId],
         sources: [
           {
             source: "PCGamingWiki",
@@ -718,6 +790,30 @@ function stubFetch(options?: {
       const tag = decodeURIComponent(removeTagMatch[3] ?? "");
       customTags[gameId] = (customTags[gameId] ?? []).filter((item) => item !== tag);
       return new Response(null, { status: 204 });
+    }
+
+    const correctionMatch = path.match(/^\/api\/groups\/(\d+)\/games\/(\d+)\/correction$/);
+    if (correctionMatch && (method === "PUT" || method === "DELETE")) {
+      const gameId = Number(correctionMatch[2]);
+      if (method === "DELETE") {
+        delete corrections[gameId];
+      } else {
+        const body = JSON.parse(raw || "{}") as (typeof corrections)[number];
+        corrections[gameId] = {
+          ...corrections[gameId],
+          ...body,
+          updatedByUserId: currentUser.id,
+          updatedByDisplayName: currentUser.displayName,
+          updatedAt: "2026-12-20T21:00:00Z",
+        };
+      }
+      const listed = stubGames().find((game) => game.id === gameId);
+      return jsonResponse({
+        ...(listed ?? { id: gameId, name: "HELLDIVERS 2" }),
+        attribution: { cap: listed?.cap.source ?? "PCGamingWiki" },
+        correction: corrections[gameId],
+        sources: [],
+      });
     }
 
     const discoverMatch = path.match(/^\/api\/groups\/(\d+)\/discover$/);
@@ -810,6 +906,8 @@ function stubFetch(options?: {
         ownerCount: 0,
         singlePlayerOnly: false,
         freeToPlay: false,
+        singleCopyFriendsPass: false,
+        multiplayerViaMod: false,
         cap: { value: 15, source: "PCGamingWiki", kind: "online" },
         modes: ["multiplayer"],
         enrichmentStatus: "ok",
@@ -1987,4 +2085,117 @@ test("Games and Profile search fields keep placeholders and a decorative leading
   expect(ownershipSearch.getAttribute("placeholder")).toBe("Filter known Games…");
   expect(ownershipSearch.parentElement?.querySelector("svg[aria-hidden='true']")).not.toBeNull();
   expect(screen.getByTestId("sync-steam").textContent).toContain("Sync now");
+});
+
+test("Game detail saves and resets a Metadata Correction", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail")).toBeDefined();
+  });
+
+  fireEvent.change(screen.getByTestId("correction-online-max"), { target: { value: "6" } });
+  fireEvent.click(screen.getByTestId("correction-free-to-play"));
+  fireEvent.click(screen.getByTestId("correction-friends-pass"));
+  fireEvent.click(screen.getByTestId("save-correction"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-cap").textContent).toContain("Metadata Correction");
+  });
+  expect(screen.getByTestId("game-detail-cap").textContent).toContain("6");
+  expect(screen.getByTestId("correction-audit").textContent).toContain("Ada");
+  expect(screen.getByTestId("badge-free-to-play")).toBeDefined();
+  expect(screen.getByTestId("badge-friends-pass")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("reset-correction"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-cap").textContent).toContain("PCGamingWiki");
+  });
+  expect(screen.queryByTestId("correction-audit")).toBeNull();
+});
+
+test("Needs Info backfills missing player caps and shows the sidebar count", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-needs-info")).toBeDefined();
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  });
+
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+  expect(screen.queryByTestId("needs-info-row-1")).toBeNull();
+  expect(screen.queryByTestId("needs-info-row-8")).toBeNull();
+
+  fireEvent.change(screen.getByTestId("needs-info-online-max-4"), { target: { value: "4" } });
+  fireEvent.click(screen.getByTestId("needs-info-save-4"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+  });
+  expect(screen.getByTestId("needs-info-count").textContent).toBe("0");
+});
+
+test("Needs Info can mark a Game single-player and drop it from the queue", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-needs-info")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("needs-info-single-player-4"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+  });
+  expect(screen.getByTestId("needs-info-count").textContent).toBe("0");
+});
+
+test("Show single-player games lets a Member promote a Game with a mod correction", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-games")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("show-single-player")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("show-single-player"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-8")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-8"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("correction-multiplayer-via-mod"));
+  fireEvent.change(screen.getByTestId("correction-online-coop-max"), { target: { value: "4" } });
+  fireEvent.change(screen.getByTestId("correction-mod-note"), { target: { value: "Nitrox" } });
+  fireEvent.click(screen.getByTestId("save-correction"));
+  await waitFor(() => {
+    expect(screen.getByTestId("badge-mod")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  fireEvent.click(screen.getByTestId("show-single-player"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-8")).toBeDefined();
+  });
+  expect(screen.getByTestId("game-row-8").textContent).toContain("Mod");
 });
