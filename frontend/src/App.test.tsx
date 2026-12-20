@@ -1256,3 +1256,35 @@ test("a Member who can retrieve the Invite Link can copy it", async () => {
   expect(screen.getByTestId("copy-invite-link")).toBeDefined();
   expect(screen.queryByTestId("delete-group")).toBeNull();
 });
+
+test("deleting one Group does not leave confirmation open on the next Group", async () => {
+  stubFetch({
+    signedIn: ada,
+    groups: [
+      {
+        id: 1,
+        name: "Dev Group",
+        membersCanInvite: false,
+        inviteToken: "dev-invite",
+        members: [{ id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" }],
+      },
+      {
+        id: 2,
+        name: "Weekend",
+        membersCanInvite: false,
+        inviteToken: "weekend",
+        members: [{ id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" }],
+      },
+    ],
+  });
+  await openGroupSettings();
+
+  fireEvent.click(screen.getByTestId("delete-group"));
+  fireEvent.click(screen.getByTestId("confirm-delete-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Weekend");
+  });
+  expect(screen.queryByTestId("delete-group-confirm")).toBeNull();
+  expect(screen.getByTestId("delete-group")).toBeDefined();
+  expect(screen.getByTestId("group-settings")).toBeDefined();
+});

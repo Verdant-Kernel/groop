@@ -343,6 +343,12 @@ export function App() {
   }, [view]);
 
   useEffect(() => {
+    setDeleteConfirming(false);
+    setRenameStatus(null);
+    setInviteCopyStatus(null);
+  }, [activeGroup?.id]);
+
+  useEffect(() => {
     if (!user || !inviteToken) {
       return;
     }
@@ -403,9 +409,6 @@ export function App() {
     localStorage.setItem(activeGroupKey(user.id), String(group.id));
     setSwitcherOpen(false);
     setNavOpen(false);
-    setDeleteConfirming(false);
-    setRenameStatus(null);
-    setInviteCopyStatus(null);
     await loadGroupDetail(group.id);
   }
 
@@ -577,6 +580,7 @@ export function App() {
       setError(errorDetail(result.error, "Could not delete Group"));
       return;
     }
+    setDeleteConfirming(false);
     const chosen = await loadGroups(user);
     if (chosen) {
       await loadGroupDetail(chosen.id);

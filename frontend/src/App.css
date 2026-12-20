@@ -188,10 +188,14 @@ button.chip:focus-visible {
   border-color: #e28d9c;
 }
 
-.nav-item.active:hover,
-.nav-item.active:focus-visible {
+.nav-item.active:hover {
   background: var(--violet-soft);
   border-color: var(--violet-ring);
+}
+
+.nav-item.active:focus-visible {
+  background: var(--violet-soft);
+  border-color: var(--ink-bright);
   outline: none;
 }
 
