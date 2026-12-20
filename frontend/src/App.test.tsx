@@ -697,6 +697,115 @@ function stubFetch(options?: {
       return jsonResponse(games);
     }
 
+    const sessionFinderMatch = path.match(/^\/api\/groups\/(\d+)\/session-finder$/);
+    if (sessionFinderMatch && method === "GET") {
+      const params = new URL(url, "http://localhost").searchParams;
+      const group = findGroup(Number(sessionFinderMatch[1]));
+      const memberIds = (params.get("memberIds") ?? "")
+        .split(",")
+        .map((value) => Number(value))
+        .filter((value) => value > 0);
+      const roster =
+        memberIds.length > 0 ? memberIds : (group?.members ?? []).map((member) => member.id);
+      const playerCount = Number(params.get("playerCount") || roster.length);
+      const mode = params.get("mode") || "any";
+      const ownership = params.get("ownership") || "any";
+      const statuses = (params.get("statuses") ?? "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      const tags = (params.get("tags") ?? "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
+      const includeUnknown = params.get("includeUnknownPlayerCount") === "true";
+      const showDismissedFinder =
+        params.get("showDismissed") === "true" || statuses.includes("dismissed");
+      const excludePlaying = params.get("excludePlaying") === "true";
+      const excludePlayed = params.get("excludePlayed") === "true";
+      const games = stubGames()
+        .filter((game) => {
+          if (mode === "singleplayer") {
+            return game.singlePlayerOnly;
+          }
+          if (game.singlePlayerOnly) {
+            return false;
+          }
+          if (mode === "coop") {
+            return (game.modes ?? []).some((item) => item === "coop" || item === "co-op");
+          }
+          if (mode === "pvp") {
+            return (game.modes ?? []).some((item) => item === "pvp" || item === "competitive");
+          }
+          return true;
+        })
+        .filter((game) => {
+          if (mode === "singleplayer") {
+            return true;
+          }
+          if (!game.cap.value) {
+            return includeUnknown;
+          }
+          return game.cap.value >= playerCount;
+        })
+        .filter((game) => showDismissedFinder || game.groupStatus !== "dismissed")
+        .filter((game) => !(excludePlaying && game.groupStatus === "playing"))
+        .filter((game) => !(excludePlayed && game.groupStatus === "played"))
+        .filter((game) => {
+          if (statuses.length === 0) {
+            return true;
+          }
+          if (!game.groupStatus) {
+            return statuses.includes("unset");
+          }
+          return statuses.includes(game.groupStatus);
+        })
+        .filter((game) =>
+          tags.every(
+            (tag) =>
+              (game.customTags ?? []).some((item) => item.toLowerCase() === tag) ||
+              (game.tags ?? []).some((item) => item.toLowerCase() === tag),
+          ),
+        )
+        .map((game) => {
+          const rosterOwnerCount = (game.owners ?? []).filter((owner) =>
+            roster.includes(owner.userId),
+          ).length;
+          let rosterCoverage = rosterOwnerCount;
+          if (game.freeToPlay || (game.singleCopyFriendsPass && rosterOwnerCount >= 1)) {
+            rosterCoverage = roster.length;
+          }
+          return {
+            ...game,
+            rosterSize: roster.length,
+            rosterOwnerCount,
+            rosterCoverage,
+            keenCount: game.standingInterest === "keen" ? 1 : 0,
+            passCount: game.standingInterest === "pass" ? 1 : 0,
+          };
+        })
+        .filter((game) => {
+          if (ownership === "everyone") {
+            return game.rosterCoverage === roster.length;
+          }
+          if (ownership === "at_most_one_missing") {
+            return roster.length - game.rosterCoverage <= 1;
+          }
+          return true;
+        })
+        .sort((left, right) => {
+          if (left.passCount > 0 !== right.passCount > 0) {
+            return left.passCount > 0 ? 1 : -1;
+          }
+          if (left.keenCount !== right.keenCount) {
+            return right.keenCount - left.keenCount;
+          }
+          return right.rosterCoverage - left.rosterCoverage;
+        })
+        .map((game, index) => ({ ...game, rank: index + 1 }));
+      return jsonResponse(games);
+    }
+
     if (path.match(/^\/api\/groups\/(\d+)\/upcoming$/) && method === "GET") {
       return jsonResponse(
         stubGames().filter((game) => {
@@ -2198,4 +2307,81 @@ test("Show single-player games lets a Member promote a Game with a mod correctio
     expect(screen.getByTestId("game-row-8")).toBeDefined();
   });
   expect(screen.getByTestId("game-row-8").textContent).toContain("Mod");
+});
+
+test("Session Finder is the default landing view with roster pills and ranked candidates", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+  expect(screen.getByTestId("session-roster").textContent).toContain("Ada");
+  expect(screen.getByTestId("session-roster").textContent).toContain("Blake");
+  expect(screen.getByTestId("session-player-count").textContent).toContain("3");
+  expect(screen.getByTestId("session-row-1").textContent).toContain("HELLDIVERS 2");
+  expect(screen.getByTestId("session-rank-1").textContent).toContain("1");
+  expect(screen.getByTestId("session-cap-1").textContent).toContain("PCGamingWiki");
+  expect(screen.getByTestId("session-coverage-1").textContent).toContain("2/3");
+  expect(screen.queryByTestId("session-row-8")).toBeNull();
+  expect(screen.queryByTestId("session-row-4")).toBeNull();
+});
+
+test("Session Finder roster pills and composable filters update the candidate list", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("roster-member-3"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-player-count").textContent).toContain("2");
+  });
+  expect(screen.getByTestId("session-coverage-1").textContent).toContain("2/2");
+
+  fireEvent.change(screen.getByTestId("session-player-count-override"), { target: { value: "5" } });
+  await waitFor(() => {
+    expect(screen.queryByTestId("session-row-1")).toBeNull();
+  });
+  fireEvent.change(screen.getByTestId("session-player-count-override"), { target: { value: "" } });
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-mode-pvp"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("session-row-1")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("session-mode-any"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-ownership-everyone"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("session-ownership-any"));
+  fireEvent.click(screen.getByTestId("session-include-unknown"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-4")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-mode-singleplayer"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-8")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("session-mode-any"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("session-row-8")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("session-tag-TPS"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-9")).toBeNull();
+  });
 });

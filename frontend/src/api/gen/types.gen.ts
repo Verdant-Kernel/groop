@@ -345,6 +345,39 @@ export type PlatformStatusBody = {
   steamConfigured: boolean;
 };
 
+export type SessionFinderItem = {
+  cap: GameCapBody;
+  coverUrl: string;
+  customTags: Array<string> | null;
+  enrichmentStatus: string;
+  freeToPlay: boolean;
+  groupStatus?: string;
+  id: number;
+  keenCount: number;
+  manualOwnedByMe: boolean;
+  modNote?: string;
+  modes: Array<string> | null;
+  modesSource?: string;
+  multiplayerViaMod: boolean;
+  name: string;
+  ownedByMe: boolean;
+  ownerCount: number;
+  owners: Array<GameOwnerBody> | null;
+  passCount: number;
+  rank: number;
+  recentTransition?: StageTransitionBody;
+  releaseDate?: string;
+  releaseStage: string;
+  rosterCoverage: number;
+  rosterOwnerCount: number;
+  rosterSize: number;
+  singleCopyFriendsPass: boolean;
+  singlePlayerOnly: boolean;
+  standingInterest?: string;
+  steamAppId?: number;
+  tags: Array<string> | null;
+};
+
 export type SourceBreakdownBody = {
   record: SourceRecord;
   source: string;
@@ -1450,6 +1483,44 @@ export type UpdateGroupMemberResponses = {
 };
 
 export type UpdateGroupMemberResponse = UpdateGroupMemberResponses[keyof UpdateGroupMemberResponses];
+
+export type ListSessionFinderData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: {
+    memberIds?: string;
+    playerCount?: number;
+    mode?: string;
+    ownership?: string;
+    statuses?: string;
+    excludePlaying?: boolean;
+    excludePlayed?: boolean;
+    showDismissed?: boolean;
+    tags?: string;
+    includeUnknownPlayerCount?: boolean;
+  };
+  url: '/api/groups/{id}/session-finder';
+};
+
+export type ListSessionFinderErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListSessionFinderError = ListSessionFinderErrors[keyof ListSessionFinderErrors];
+
+export type ListSessionFinderResponses = {
+  /**
+   * OK
+   */
+  200: Array<SessionFinderItem> | null;
+};
+
+export type ListSessionFinderResponse = ListSessionFinderResponses[keyof ListSessionFinderResponses];
 
 export type ListGroupUpcomingData = {
   body?: never;
