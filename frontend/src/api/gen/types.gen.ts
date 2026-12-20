@@ -51,6 +51,20 @@ export type DevUserBody = {
   subject: string;
 };
 
+export type DiscoverHitBody = {
+  coverUrl: string;
+  genres: Array<string> | null;
+  groupStatus?: string;
+  igdbId: number;
+  inGroup: boolean;
+  modes: Array<string> | null;
+  name: string;
+  ownerCount: number;
+  releaseStage: string;
+  steamAppId?: number;
+  themes: Array<string> | null;
+};
+
 export type ErrorDetail = {
   /**
    * Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
@@ -338,6 +352,15 @@ export type StageTransitionBody = {
   toStage: string;
 };
 
+export type TrackDiscoverInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  igdbId: number;
+  status: 'watching' | 'backlog';
+};
+
 export type UpdateGroupGameStatusInputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -538,6 +561,11 @@ export type PlatformAccountBodyWritable = {
 export type PlatformStatusBodyWritable = {
   accounts: Array<PlatformAccountBodyWritable> | null;
   steamConfigured: boolean;
+};
+
+export type TrackDiscoverInputBodyWritable = {
+  igdbId: number;
+  status: 'watching' | 'backlog';
 };
 
 export type UpdateGroupGameStatusInputBodyWritable = {
@@ -939,6 +967,66 @@ export type UpdateGroupResponses = {
 };
 
 export type UpdateGroupResponse = UpdateGroupResponses[keyof UpdateGroupResponses];
+
+export type ListGroupDiscoverData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: {
+    q?: string;
+    playerCount?: number;
+    mode?: 'multiplayer' | 'coop';
+    genre?: string;
+    releaseStage?: 'upcoming' | 'early_access' | 'released';
+  };
+  url: '/api/groups/{id}/discover';
+};
+
+export type ListGroupDiscoverErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListGroupDiscoverError = ListGroupDiscoverErrors[keyof ListGroupDiscoverErrors];
+
+export type ListGroupDiscoverResponses = {
+  /**
+   * OK
+   */
+  200: Array<DiscoverHitBody> | null;
+};
+
+export type ListGroupDiscoverResponse = ListGroupDiscoverResponses[keyof ListGroupDiscoverResponses];
+
+export type TrackDiscoverGameData = {
+  body: TrackDiscoverInputBodyWritable;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/discover/track';
+};
+
+export type TrackDiscoverGameErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type TrackDiscoverGameError = TrackDiscoverGameErrors[keyof TrackDiscoverGameErrors];
+
+export type TrackDiscoverGameResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type TrackDiscoverGameResponse = TrackDiscoverGameResponses[keyof TrackDiscoverGameResponses];
 
 export type ListGroupGamesData = {
   body?: never;

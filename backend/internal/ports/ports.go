@@ -3,8 +3,12 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"net/url"
 )
+
+// ErrDiscoverNotFound is returned when IGDB has no Game for a Discover Lookup.
+var ErrDiscoverNotFound = errors.New("igdb game not found")
 
 // Identity is a provider-authenticated user identity.
 type Identity struct {
@@ -71,4 +75,32 @@ type SourceRecord struct {
 // MetadataSource looks up Game metadata from one external catalog.
 type MetadataSource interface {
 	Fetch(ctx context.Context, games []GameRef) (map[int64]SourceRecord, error)
+}
+
+// DiscoverQuery is a structured IGDB search for untracked Games.
+type DiscoverQuery struct {
+	Text         string
+	PlayerCount  int
+	Mode         string
+	Genre        string
+	ReleaseStage string
+}
+
+// DiscoverHit is one IGDB Game returned by structured Discover search.
+type DiscoverHit struct {
+	IGDBID       int64
+	SteamAppID   int64
+	Name         string
+	CoverURL     string
+	ReleaseStage string
+	Genres       []string
+	Themes       []string
+	Modes        []string
+	PlayerMax    int
+}
+
+// GameDiscoverer searches IGDB live or from deterministic DEV_MODE fixtures.
+type GameDiscoverer interface {
+	Search(ctx context.Context, q DiscoverQuery) ([]DiscoverHit, error)
+	Lookup(ctx context.Context, igdbID int64) (DiscoverHit, error)
 }

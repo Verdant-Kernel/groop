@@ -86,6 +86,117 @@ func TestIGDBCachesTokenAndBatchesSteamLookups(t *testing.T) {
 	}
 }
 
+func TestIGDBStructuredSearchSerializesFiltersAndSteamIDs(t *testing.T) {
+	var gameQuery string
+	var extQuery string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok-1", "expires_in": 3600})
+	})
+	mux.HandleFunc("/games", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		gameQuery = string(body)
+		_ = json.NewEncoder(w).Encode([]map[string]any{{
+			"id":                 1942,
+			"name":               "Among Us",
+			"cover":              map[string]string{"url": "//images.igdb.com/igdb/image/upload/t_thumb/among.jpg"},
+			"game_modes":         []int{2},
+			"multiplayer_modes":  []map[string]int{{"onlinemax": 15}},
+			"first_release_date": 1542326400,
+			"game_status":        0,
+			"genres":             []map[string]string{{"name": "Indie"}},
+			"themes":             []map[string]string{{"name": "Party"}},
+		}})
+	})
+	mux.HandleFunc("/external_games", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		extQuery = string(body)
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"game": 1942, "uid": "945360", "external_game_source": 1}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	p := live.NewIGDB("cid", "secret")
+	p.APIBaseURL = srv.URL
+	p.TokenURL = srv.URL + "/oauth2/token"
+	p.HTTP = srv.Client()
+
+	hits, err := p.Search(t.Context(), ports.DiscoverQuery{
+		Text: "among", PlayerCount: 8, Mode: "multiplayer", Genre: "Party", ReleaseStage: "released",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gameQuery, `search "among"`) {
+		t.Fatalf("search query=%s", gameQuery)
+	}
+	if !strings.Contains(gameQuery, "multiplayer_modes") || !strings.Contains(gameQuery, "game_modes = (2,3,4,5,6)") {
+		t.Fatalf("structured fields missing: %s", gameQuery)
+	}
+	if !strings.Contains(gameQuery, "game_status") || !strings.Contains(gameQuery, "first_release_date") {
+		t.Fatalf("release stage filter missing: %s", gameQuery)
+	}
+	if !strings.Contains(gameQuery, "onlinemax") && !strings.Contains(gameQuery, "onlinecoopmax") {
+		t.Fatalf("player count filter missing: %s", gameQuery)
+	}
+	if !strings.Contains(strings.ToLower(gameQuery), "party") {
+		t.Fatalf("genre/theme filter missing: %s", gameQuery)
+	}
+	if !strings.Contains(extQuery, "1942") {
+		t.Fatalf("external_games query=%s", extQuery)
+	}
+	if len(hits) != 1 || hits[0].IGDBID != 1942 || hits[0].Name != "Among Us" {
+		t.Fatalf("hits=%+v", hits)
+	}
+	if hits[0].SteamAppID != 945360 {
+		t.Fatalf("steamAppId=%d, want 945360", hits[0].SteamAppID)
+	}
+	if hits[0].CoverURL != "https://images.igdb.com/igdb/image/upload/t_cover_big/among.jpg" {
+		t.Fatalf("cover=%q", hits[0].CoverURL)
+	}
+
+	got, err := p.Lookup(t.Context(), 1942)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IGDBID != 1942 || got.SteamAppID != 945360 {
+		t.Fatalf("lookup=%+v", got)
+	}
+}
+
+func TestIGDBFetchLooksUpByIGDBIDWithoutSteamAppID(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok-1", "expires_in": 3600})
+	})
+	mux.HandleFunc("/games", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "1942") {
+			t.Errorf("games query=%s", body)
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{
+			"id": 1942, "name": "Among Us", "game_modes": []int{2},
+			"multiplayer_modes":  []map[string]int{{"onlinemax": 15}},
+			"first_release_date": 1542326400, "game_status": 0,
+		}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	p := live.NewIGDB("cid", "secret")
+	p.APIBaseURL = srv.URL
+	p.TokenURL = srv.URL + "/oauth2/token"
+	p.HTTP = srv.Client()
+	got, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 9, IGDBID: 1942, Name: "Among Us"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := got[9]
+	if rec.IGDBID != 1942 || rec.OnlineMax == nil || *rec.OnlineMax != 15 {
+		t.Fatalf("record=%+v", rec)
+	}
+}
+
 func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("User-Agent") == "" {

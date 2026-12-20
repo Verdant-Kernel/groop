@@ -99,18 +99,30 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 
 	steamToLocal := map[string][]int64{}
 	uids := make([]string, 0, len(games))
+	igdbOnly := map[int64][]int64{}
+	igdbOnlyIDs := make([]string, 0)
 	for _, g := range games {
-		if g.SteamAppID <= 0 {
+		if g.SteamAppID > 0 {
+			uid := strconv.FormatInt(g.SteamAppID, 10)
+			if _, seen := steamToLocal[uid]; !seen {
+				uids = append(uids, uid)
+			}
+			steamToLocal[uid] = append(steamToLocal[uid], g.ID)
 			continue
 		}
-		uid := strconv.FormatInt(g.SteamAppID, 10)
-		if _, seen := steamToLocal[uid]; !seen {
-			uids = append(uids, uid)
+		if g.IGDBID <= 0 {
+			continue
 		}
-		steamToLocal[uid] = append(steamToLocal[uid], g.ID)
+		if _, seen := igdbOnly[g.IGDBID]; !seen {
+			igdbOnlyIDs = append(igdbOnlyIDs, strconv.FormatInt(g.IGDBID, 10))
+		}
+		igdbOnly[g.IGDBID] = append(igdbOnly[g.IGDBID], g.ID)
+	}
+	if len(uids) == 0 && len(igdbOnlyIDs) == 0 {
+		return out, nil
 	}
 	if len(uids) == 0 {
-		return out, nil
+		return p.fetchByIGDBIDs(ctx, token, igdbOnly, igdbOnlyIDs, out)
 	}
 
 	quoted := make([]string, 0, len(uids))
@@ -146,7 +158,10 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 		}
 	}
 	if len(igdbIDs) == 0 {
-		return out, nil
+		if len(igdbOnlyIDs) == 0 {
+			return out, nil
+		}
+		return p.fetchByIGDBIDs(ctx, token, igdbOnly, igdbOnlyIDs, out)
 	}
 
 	gameQuery := fmt.Sprintf(
@@ -163,7 +178,195 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 			out[localID] = rec
 		}
 	}
+	if len(igdbOnlyIDs) == 0 {
+		return out, nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(250 * time.Millisecond):
+	}
+	return p.fetchByIGDBIDs(ctx, token, igdbOnly, igdbOnlyIDs, out)
+}
+
+func (p *IGDBProvider) fetchByIGDBIDs(ctx context.Context, token string, igdbToLocal map[int64][]int64, igdbIDs []string, out map[int64]ports.SourceRecord) (map[int64]ports.SourceRecord, error) {
+	gameQuery := fmt.Sprintf(
+		`fields name,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
+		strings.Join(igdbIDs, ","),
+	)
+	var igdbGames []igdbGame
+	if err := p.postApicalypse(ctx, token, "/games", gameQuery, &igdbGames); err != nil {
+		return nil, err
+	}
+	for _, game := range igdbGames {
+		rec := igdbRecord(game)
+		for _, localID := range igdbToLocal[game.ID] {
+			out[localID] = rec
+		}
+	}
 	return out, nil
+}
+
+// Search runs a structured IGDB Discover query and attaches Steam AppIDs when known.
+func (p *IGDBProvider) Search(ctx context.Context, q ports.DiscoverQuery) ([]ports.DiscoverHit, error) {
+	token, err := p.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var games []igdbGame
+	if err := p.postApicalypse(ctx, token, "/games", discoverSearchQuery(q), &games); err != nil {
+		return nil, err
+	}
+	return p.hitsFromGames(ctx, token, games)
+}
+
+// Lookup fetches one IGDB Game by ID for Track import.
+func (p *IGDBProvider) Lookup(ctx context.Context, igdbID int64) (ports.DiscoverHit, error) {
+	if igdbID <= 0 {
+		return ports.DiscoverHit{}, ports.ErrDiscoverNotFound
+	}
+	token, err := p.token(ctx)
+	if err != nil {
+		return ports.DiscoverHit{}, err
+	}
+	query := fmt.Sprintf(
+		`fields name,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = %d; limit 1;`,
+		igdbID,
+	)
+	var games []igdbGame
+	if err := p.postApicalypse(ctx, token, "/games", query, &games); err != nil {
+		return ports.DiscoverHit{}, err
+	}
+	hits, err := p.hitsFromGames(ctx, token, games)
+	if err != nil {
+		return ports.DiscoverHit{}, err
+	}
+	if len(hits) == 0 {
+		return ports.DiscoverHit{}, ports.ErrDiscoverNotFound
+	}
+	return hits[0], nil
+}
+
+func (p *IGDBProvider) hitsFromGames(ctx context.Context, token string, games []igdbGame) ([]ports.DiscoverHit, error) {
+	steamByIGDB, err := p.steamIDsForGames(ctx, token, games)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]ports.DiscoverHit, 0, len(games))
+	for _, game := range games {
+		rec := igdbRecord(game)
+		hit := ports.DiscoverHit{
+			IGDBID:       game.ID,
+			SteamAppID:   steamByIGDB[game.ID],
+			Name:         game.Name,
+			CoverURL:     rec.CoverURL,
+			ReleaseStage: rec.ReleaseStage,
+			Genres:       rec.Genres,
+			Themes:       rec.Tags,
+			Modes:        rec.Modes,
+			PlayerMax:    playerMax(rec),
+		}
+		if hit.ReleaseStage == "" {
+			hit.ReleaseStage = "released"
+		}
+		hits = append(hits, hit)
+	}
+	return hits, nil
+}
+
+func (p *IGDBProvider) steamIDsForGames(ctx context.Context, token string, games []igdbGame) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if len(games) == 0 {
+		return out, nil
+	}
+	ids := make([]string, 0, len(games))
+	for _, game := range games {
+		ids = append(ids, strconv.FormatInt(game.ID, 10))
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(250 * time.Millisecond):
+	}
+	query := fmt.Sprintf(
+		`fields game,uid,category,external_game_source; where game = (%s) & (external_game_source = %d | category = %d); limit 500;`,
+		strings.Join(ids, ","), igdbSteamSource, igdbSteamSource,
+	)
+	var externals []igdbExternalGame
+	if err := p.postApicalypse(ctx, token, "/external_games", query, &externals); err != nil {
+		return nil, err
+	}
+	for _, ext := range externals {
+		appID, err := strconv.ParseInt(ext.UID, 10, 64)
+		if err != nil || appID <= 0 || ext.Game <= 0 {
+			continue
+		}
+		if _, exists := out[ext.Game]; !exists {
+			out[ext.Game] = appID
+		}
+	}
+	return out, nil
+}
+
+func discoverSearchQuery(q ports.DiscoverQuery) string {
+	var b strings.Builder
+	if text := strings.TrimSpace(q.Text); text != "" {
+		b.WriteString(`search "`)
+		b.WriteString(escapeApicalypse(text))
+		b.WriteString(`";`)
+	}
+	b.WriteString(`fields name,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status;`)
+	where := discoverWhere(q)
+	if where != "" {
+		b.WriteString(` where `)
+		b.WriteString(where)
+		b.WriteString(`;`)
+	}
+	b.WriteString(` limit 20;`)
+	return b.String()
+}
+
+func discoverWhere(q ports.DiscoverQuery) string {
+	parts := make([]string, 0, 4)
+	if q.PlayerCount > 0 {
+		n := strconv.Itoa(q.PlayerCount)
+		parts = append(parts, `(multiplayer_modes.onlinemax >= `+n+` | multiplayer_modes.onlinecoopmax >= `+n+` | multiplayer_modes.offlinemax >= `+n+` | multiplayer_modes.lancoopmax >= `+n+`)`)
+	}
+	switch q.Mode {
+	case "coop":
+		parts = append(parts, `game_modes = 3`)
+	case "multiplayer":
+		parts = append(parts, `game_modes = (2,3,4,5,6)`)
+	}
+	if genre := strings.TrimSpace(q.Genre); genre != "" {
+		escaped := escapeApicalypse(genre)
+		parts = append(parts, `(genres.name ~ *"`+escaped+`"* | themes.name ~ *"`+escaped+`"*)`)
+	}
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	switch q.ReleaseStage {
+	case "early_access":
+		parts = append(parts, `(game_status = 4 | status = 4)`)
+	case "upcoming":
+		parts = append(parts, `(first_release_date > `+now+` & (game_status != 4 | game_status = null) & (status != 4 | status = null))`)
+	case "released":
+		parts = append(parts, `((game_status != 4 | game_status = null) & (status != 4 | status = null) & (first_release_date = null | first_release_date <= `+now+`))`)
+	}
+	return strings.Join(parts, " & ")
+}
+
+func escapeApicalypse(raw string) string {
+	raw = strings.ReplaceAll(raw, `\`, `\\`)
+	return strings.ReplaceAll(raw, `"`, `\"`)
+}
+
+func playerMax(rec ports.SourceRecord) int {
+	max := 0
+	for _, n := range []*int{rec.OnlineMax, rec.OnlineCoopMax, rec.LanMax, rec.LocalMax} {
+		if n != nil && *n > max {
+			max = *n
+		}
+	}
+	return max
 }
 
 func (p *IGDBProvider) token(ctx context.Context) (string, error) {
