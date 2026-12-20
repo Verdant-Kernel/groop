@@ -422,6 +422,14 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     return groups.find((group) => group.id === id);
   }
 
+  function firstGroupSharingGame(userId: number): number {
+    const ids = groups
+      .filter((group) => membership(group, userId))
+      .map((group) => group.id)
+      .sort((left, right) => left - right);
+    return ids[0] ?? 1;
+  }
+
   function findByToken(token: string) {
     return groups.find((group) => group.inviteToken === token);
   }
@@ -1054,7 +1062,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     const refreshMatch = path.match(/^\/api\/games\/(\d+)\/refresh-metadata$/);
     if (refreshMatch && method === "POST") {
       const gameId = Number(refreshMatch[1]);
-      const body: RefreshGameMetadataResponses[200] = gameDetail(1, gameId, currentUser);
+      const body: RefreshGameMetadataResponses[200] = gameDetail(
+        firstGroupSharingGame(currentUser.id),
+        gameId,
+        currentUser,
+      );
       return jsonResponse(200, body);
     }
 

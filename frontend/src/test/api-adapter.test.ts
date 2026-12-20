@@ -8,6 +8,7 @@ import {
   getHealth,
   getMe,
   listGroupGames,
+  refreshGameMetadata,
   syncSteam,
   upsertMetadataCorrection,
 } from "../api/gen/sdk.gen";
@@ -198,4 +199,26 @@ test("now option drives Steam sync cooldown timestamps", async () => {
   expect(synced.data?.lastSyncedAt).toBe(new Date(clock).toISOString());
   expect(synced.data?.nextSyncAt).toBe(new Date(clock + 10 * 60_000).toISOString());
   expect(synced.data?.syncedGameCount).toBe(3);
+});
+
+test("refresh metadata returns the signed-in User's lowest sharing Group curation", async () => {
+  adapter = installTestApiAdapter({
+    signedIn: ada,
+    groups: [
+      {
+        id: 2,
+        name: "Weekend",
+        membersCanInvite: false,
+        inviteToken: "weekend",
+        members: [{ id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" }],
+      },
+    ],
+  });
+
+  const status = await setOrClearGroupGameStatus(2, 9, "watching");
+  expect(status.data?.groupStatus).toBe("watching");
+
+  const refreshed = await refreshGameMetadata({ path: { gameId: 9 } });
+  expect(refreshed.data?.groupStatus).toBe("watching");
+  expect(refreshed.data?.name).toBe("Starminer");
 });
