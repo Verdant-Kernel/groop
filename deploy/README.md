@@ -58,7 +58,7 @@ Cloud Run mounts PCGamingWiki bot credentials only when Tofu `enable_pcgw` is tr
 ./scripts/pcgw-wizard.sh
 ```
 
-The PCGamingWiki wizard captures the bot username and password, writes a `groop-pcgw-bot-password` version, and applies Tofu with the currently serving image so Cloud Run mounts `PCGW_BOT_USER` and `PCGW_BOT_PASSWORD`. Later CD applies keep those credentials on when Cloud Run already has `PCGW_BOT_USER`. After the mount, refresh a Game such as Among Us and confirm PCGamingWiki source fields populate, then drain remaining `error` Games with repeated `POST /api/internal/sync` calls.
+The PCGamingWiki wizard captures the bot username and password, writes a `groop-pcgw-bot-password` version, and applies Tofu with the currently serving image so Cloud Run mounts `PCGW_BOT_USER` and `PCGW_BOT_PASSWORD`. Later CD applies keep those credentials on when Cloud Run already has `PCGW_BOT_USER`. Production Cloud Run still skips the live wiki client; laptop `scripts/pcgw-sync.sh` fills PCGamingWiki records.
 
 Cloud Run in `europe-north1` currently cannot fetch PCGamingWiki. After this deploy, fill laptop operator keys and drain the queue from a residential IP:
 

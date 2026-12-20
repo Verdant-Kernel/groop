@@ -30,7 +30,7 @@ func TestProductionEnrichmentSkipsPCGWAndPreservesStoredRecord(t *testing.T) {
 	steamStore := &stubMeta{records: map[int64]ports.SourceRecord{
 		553850: {Modes: []string{"multiplayer"}, ReleaseStage: "released"},
 	}}
-	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithIGDB(igdb), api.WithSteamStore(steamStore))
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(nil, igdb, steamStore))
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
@@ -100,7 +100,7 @@ func TestPCGWQueueAndUploadAuthAndMarkers(t *testing.T) {
 
 	igdb := &stubMeta{records: map[int64]ports.SourceRecord{}}
 	steamStore := &stubMeta{records: map[int64]ports.SourceRecord{}}
-	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithIGDB(igdb), api.WithSteamStore(steamStore))
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(nil, igdb, steamStore))
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
@@ -174,6 +174,11 @@ func TestPCGWQueueAndUploadAuthAndMarkers(t *testing.T) {
 	if uploadMissing.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("upload missing token status %d", uploadMissing.StatusCode)
 	}
+	uploadWrong := postPCGWUpload(t, srv.URL, "nope", map[string]any{"items": []any{}})
+	defer func() { _ = uploadWrong.Body.Close() }()
+	if uploadWrong.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("upload wrong token status %d", uploadWrong.StatusCode)
+	}
 
 	upload := postPCGWUpload(t, srv.URL, "test-internal-token", map[string]any{
 		"items": []map[string]any{
@@ -242,7 +247,7 @@ func TestPCGWUploadWorksBeforeIGDBAndSteamExist(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithIGDB(&stubMeta{records: map[int64]ports.SourceRecord{}}), api.WithSteamStore(&stubMeta{records: map[int64]ports.SourceRecord{}}))
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(nil, &stubMeta{records: map[int64]ports.SourceRecord{}}, &stubMeta{records: map[int64]ports.SourceRecord{}}))
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 

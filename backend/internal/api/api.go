@@ -74,20 +74,6 @@ func WithMetadata(pcgw, igdb, steamStore ports.MetadataSource) Option {
 	}
 }
 
-// WithIGDB sets the IGDB metadata source.
-func WithIGDB(igdb ports.MetadataSource) Option {
-	return func(s *Server) {
-		s.igdb = igdb
-	}
-}
-
-// WithSteamStore sets the Steam Store metadata source.
-func WithSteamStore(steamStore ports.MetadataSource) Option {
-	return func(s *Server) {
-		s.steamStore = steamStore
-	}
-}
-
 func newServer(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, opts ...Option) *Server {
 	var q *gendb.Queries
 	if sqlDB != nil {

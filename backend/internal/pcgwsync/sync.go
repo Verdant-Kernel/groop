@@ -20,7 +20,7 @@ import (
 const (
 	defaultTarget = "http://127.0.0.1:8080"
 	fetchBatch    = 8
-	wikiPace      = 1100 * time.Millisecond
+	wikiPace      = 3 * time.Second
 )
 
 // Options configures one pcgw-sync run.
