@@ -11,9 +11,19 @@ make install
 make dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The UI is on port 3000 and proxies `/api` to the Go server on port 8080. In development mode, sign in with a seeded persona such as Ada. API docs are at [http://localhost:3000/docs](http://localhost:3000/docs).
+Open [http://localhost:3000](http://localhost:3000). The UI is on port 3000 and proxies `/api` to the Go server on port 8080. `http://127.0.0.1:3000` redirects to `localhost` so OAuth cookies stay on one host. In development mode, sign in with a seeded persona such as Ada. API docs are at [http://localhost:3000/docs](http://localhost:3000/docs).
 
-Copy `.env.example` to `.env` at the repo root for local secrets. On startup the server loads the nearest `.env` and leaves already-exported variables unchanged. Defaults match `.env.example` (`DEV_MODE=true`, SQLite at `backend/data/groop.db`).
+Copy `.env.example` to `.env.local` for mocked local development. `make dev` loads `.env.local`, then legacy `.env`, and leaves already-exported variables unchanged. Defaults match `.env.example` (`DEV_MODE=true`, SQLite at `backend/data/groop.db`).
+
+For a local run against live Google, Discord, and Steam:
+
+```bash
+cp .env.live.example .env.live
+# fill in credentials, then:
+make dev-live
+```
+
+Use `http://localhost:3000` callbacks for Google, Discord, and Steam. Steam library import needs a public Game details setting.
 
 ## Checks
 
@@ -51,6 +61,12 @@ After Discord Tofu is on `main` and the production apply has created `groop-disc
 ./scripts/credentials-wizard.sh
 ```
 
+After Steam linking is on `main` and the first production apply has created `groop-steam-web-api-key`, add the Steam Web API key with:
+
+```bash
+./scripts/steam-key-wizard.sh
+```
+
 ## Layout
 
 - `backend/` — Go API, SQLite, OpenAPI
@@ -58,5 +74,6 @@ After Discord Tofu is on `main` and the production apply has created `groop-disc
 - `deploy/` — OpenTofu, Litestream, and production runbook
 - `scripts/bootstrap-wizard.sh` — first production apply and GitHub Environment
 - `scripts/credentials-wizard.sh` — Discord OAuth2 secret and optional Steam Web API key
+- `scripts/steam-key-wizard.sh` — post-merge Steam Web API key and Cloud Run mount
 - `AGENTS.md` — architecture and coding rules
 - `decisions.md` — recorded design choices

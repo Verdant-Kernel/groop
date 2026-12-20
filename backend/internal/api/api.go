@@ -14,6 +14,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -30,16 +32,38 @@ import (
 
 // Server holds dependencies for HTTP handlers.
 type Server struct {
-	cfg    config.Config
-	db     *sql.DB
-	q      *gendb.Queries
-	login  map[string]ports.AuthProvider
-	data   ports.ExternalDataProvider
-	secure bool
+	cfg          config.Config
+	db           *sql.DB
+	q            *gendb.Queries
+	login        map[string]ports.AuthProvider
+	data         ports.ExternalDataProvider
+	steam        ports.SteamProvider
+	now          func() time.Time
+	steamSyncing sync.Map
+	secure       bool
+}
+
+// Option configures optional Server dependencies.
+type Option func(*Server)
+
+// WithSteam sets the Steam OpenID and library provider.
+func WithSteam(steam ports.SteamProvider) Option {
+	return func(s *Server) {
+		s.steam = steam
+	}
+}
+
+// WithClock overrides the Server clock for deterministic tests.
+func WithClock(now func() time.Time) Option {
+	return func(s *Server) {
+		if now != nil {
+			s.now = now
+		}
+	}
 }
 
 // New builds the chi router and Huma API. db may be nil only for OpenAPI export.
-func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, dataProvider ports.ExternalDataProvider) (http.Handler, huma.API) {
+func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, dataProvider ports.ExternalDataProvider, opts ...Option) (http.Handler, huma.API) {
 	var q *gendb.Queries
 	if sqlDB != nil {
 		q = gendb.New(sqlDB)
@@ -53,7 +77,16 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 		q:      q,
 		login:  login,
 		data:   dataProvider,
+		now:    time.Now,
 		secure: !cfg.DevMode,
+	}
+	if cfg.DevMode {
+		s.steam = dev.SteamProvider{}
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
 	}
 
 	router := chi.NewMux()
@@ -67,6 +100,7 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 
 	s.register(api)
 	s.registerGroups(api)
+	s.registerPlatform(api)
 	if cfg.DevMode && sqlDB != nil {
 		if err := s.seedDevGroups(context.Background()); err != nil {
 			panic(err)

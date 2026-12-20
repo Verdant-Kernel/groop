@@ -8,6 +8,15 @@ import (
 	"database/sql"
 )
 
+type Game struct {
+	ID         int64         `json:"id"`
+	SteamAppID sql.NullInt64 `json:"steam_app_id"`
+	IgdbID     sql.NullInt64 `json:"igdb_id"`
+	Name       string        `json:"name"`
+	CoverUrl   string        `json:"cover_url"`
+	CreatedAt  string        `json:"created_at"`
+}
+
 type Group struct {
 	ID               int64  `json:"id"`
 	Name             string `json:"name"`
@@ -23,6 +32,16 @@ type GroupMember struct {
 	JoinedAt string `json:"joined_at"`
 }
 
+type PlatformAccount struct {
+	UserID         int64          `json:"user_id"`
+	Provider       string         `json:"provider"`
+	ExternalID     string         `json:"external_id"`
+	DisplayName    string         `json:"display_name"`
+	LastSyncedAt   sql.NullString `json:"last_synced_at"`
+	LastSyncStatus string         `json:"last_sync_status"`
+	PrivacyWarning int64          `json:"privacy_warning"`
+}
+
 type SyncRun struct {
 	ID         int64          `json:"id"`
 	Status     string         `json:"status"`
@@ -36,6 +55,14 @@ type User struct {
 	Email       string `json:"email"`
 	DisplayName string `json:"display_name"`
 	CreatedAt   string `json:"created_at"`
+}
+
+type UserGameOwnership struct {
+	UserID          int64  `json:"user_id"`
+	GameID          int64  `json:"game_id"`
+	Source          string `json:"source"`
+	PlaytimeMinutes int64  `json:"playtime_minutes"`
+	SyncedAt        string `json:"synced_at"`
 }
 
 type UserIdentity struct {

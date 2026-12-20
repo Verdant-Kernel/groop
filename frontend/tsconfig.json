@@ -11,5 +11,5 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun-types"]
   },
-  "include": ["src", "openapi-ts.config.ts", "dev.ts"]
+  "include": ["src", "openapi-ts.config.ts", "dev.ts", "local-host.ts", "local-host.test.ts"]
 }

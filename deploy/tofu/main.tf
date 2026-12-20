@@ -111,6 +111,24 @@ resource "google_secret_manager_secret_iam_member" "run_discord_client_secret" {
   member    = "serviceAccount:${google_service_account.run.email}"
 }
 
+resource "google_secret_manager_secret" "steam_web_api_key" {
+  secret_id = "${var.service_name}-steam-web-api-key"
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+  depends_on = [google_project_service.services]
+}
+
+resource "google_secret_manager_secret_iam_member" "run_steam_web_api_key" {
+  secret_id = google_secret_manager_secret.steam_web_api_key.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.run.email}"
+}
+
 resource "google_secret_manager_secret" "internal_sync_token" {
   secret_id = "${var.service_name}-internal-sync-token"
   replication {
@@ -263,6 +281,22 @@ resource "google_cloud_run_v2_service" "app" {
           value = env.value
         }
       }
+      dynamic "env" {
+        for_each = var.enable_steam ? [google_secret_manager_secret.steam_web_api_key.secret_id] : []
+        content {
+          name = "STEAM_WEB_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
+        }
+      }
+      env {
+        name  = "STEAM_RETURN_URL"
+        value = "${trimsuffix(var.public_base_url, "/")}/api/platform/steam/callback"
+      }
       env {
         name  = "EMAIL_ALLOWLIST"
         value = var.email_allowlist
@@ -280,6 +314,7 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.run_sync_token,
     google_secret_manager_secret_iam_member.run_oidc_client_secret,
     google_secret_manager_secret_iam_member.run_discord_client_secret,
+    google_secret_manager_secret_iam_member.run_steam_web_api_key,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,
   ]

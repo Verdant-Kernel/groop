@@ -467,7 +467,7 @@ if secret_exists "$STEAM_SECRET_ID"; then
     || die "Set the Steam key Domain Name to ${CLOUD_RUN_HOST}, then re-run."
 else
   say "Secret ${STEAM_SECRET_ID} is not in this project yet."
-  say "Steam production Tofu lives on the Steam PR. After that apply creates the secret, re-run this wizard or the Steam-only wizard."
+  say "After a production apply has created that secret, re-run this wizard or the Steam-only wizard."
   SKIPPED+=("Steam Web API key")
   pause "Press Enter to continue."
 fi
@@ -488,7 +488,7 @@ if secret_exists "$STEAM_SECRET_ID" && [[ -n "${STEAM_WEB_API_KEY:-}" ]]; then
   if tofu_has_var enable_steam; then
     say "This checkout can mount Steam. The next CD apply enables Steam if the secret has a latest version."
   else
-    say "This checkout does not own Steam Tofu. After the Steam PR is on main, CD or the Steam wizard mounts the key."
+    say "This checkout does not own Steam Tofu. CD or the Steam wizard mounts the key after Steam Tofu is present."
   fi
 else
   say "Steam secret write skipped."

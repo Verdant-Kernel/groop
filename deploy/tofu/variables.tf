@@ -71,6 +71,12 @@ variable "discord_client_id" {
   }
 }
 
+variable "enable_steam" {
+  description = "Mount STEAM_WEB_API_KEY on Cloud Run. Enable only after Secret Manager has a Steam Web API key version."
+  type        = bool
+  default     = false
+}
+
 variable "email_allowlist" {
   description = "Comma-separated email allowlist. Production default is the deployment administrator."
   type        = string

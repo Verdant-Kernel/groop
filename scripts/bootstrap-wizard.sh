@@ -258,6 +258,7 @@ strip_slash() {
 load_optional_login_vars() {
   ENABLE_DISCORD="false"
   DISCORD_CLIENT_ID=""
+  ENABLE_STEAM="false"
   local line
   if ! cloud_run_exists; then
     return
@@ -266,6 +267,7 @@ load_optional_login_vars() {
     case "$line" in
       TF_VAR_enable_discord=*) ENABLE_DISCORD="${line#TF_VAR_enable_discord=}" ;;
       TF_VAR_discord_client_id=*) DISCORD_CLIENT_ID="${line#TF_VAR_discord_client_id=}" ;;
+      TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
     esac
   done < <(bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" discover-tofu-vars)
 }
@@ -277,6 +279,7 @@ tofu_var_args() {
     -var="oidc_client_id=${OIDC_CLIENT_ID}"
     -var="public_base_url=${PUBLIC_BASE_URL}"
     -var="enable_discord=${ENABLE_DISCORD}"
+    -var="enable_steam=${ENABLE_STEAM}"
   )
   if [[ "$ENABLE_DISCORD" == "true" ]]; then
     TOFU_VARS+=(-var="discord_client_id=${DISCORD_CLIENT_ID}")
