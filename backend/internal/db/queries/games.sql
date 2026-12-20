@@ -1,3 +1,35 @@
+-- name: GetGameByIGDBID :one
+SELECT
+    id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+FROM games
+WHERE igdb_id = ?;
+
+-- name: GetGameBySteamAppID :one
+SELECT
+    id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store
+FROM games
+WHERE steam_app_id = ?;
+
+-- name: InsertDiscoveredGame :one
+INSERT INTO games (igdb_id, steam_app_id, name, cover_url)
+VALUES (?, ?, ?, ?)
+RETURNING id, steam_app_id, igdb_id, name, cover_url, created_at,
+    release_stage, release_date, stage_changed_at, is_single_player_only,
+    enrichment_status, enriched_at, source_pcgamingwiki, source_igdb, source_steam_store;
+
+-- name: AttachDiscoveredGameIDs :exec
+UPDATE games
+SET
+    igdb_id = COALESCE(igdb_id, ?),
+    steam_app_id = COALESCE(steam_app_id, ?),
+    name = CASE WHEN name = '' THEN ? ELSE name END,
+    cover_url = CASE WHEN cover_url = '' THEN ? ELSE cover_url END
+WHERE id = ?;
+
 -- name: GetGameMetadata :one
 SELECT
     id, steam_app_id, igdb_id, name, cover_url, created_at,

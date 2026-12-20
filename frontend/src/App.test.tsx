@@ -720,6 +720,105 @@ function stubFetch(options?: {
       return new Response(null, { status: 204 });
     }
 
+    const discoverMatch = path.match(/^\/api\/groups\/(\d+)\/discover$/);
+    if (discoverMatch && method === "GET") {
+      const params = new URL(url, "http://localhost").searchParams;
+      const q = (params.get("q") ?? "").toLowerCase();
+      const playerCount = Number(params.get("playerCount") ?? "0");
+      const mode = params.get("mode") ?? "";
+      const genre = (params.get("genre") ?? "").toLowerCase();
+      const stage = params.get("releaseStage") ?? "";
+      const hits = [
+        {
+          igdbId: 119133,
+          steamAppId: 553850,
+          name: "HELLDIVERS 2",
+          coverUrl: "",
+          releaseStage: "released",
+          genres: ["Shooter"],
+          themes: [],
+          modes: ["coop"],
+          inGroup: true,
+          groupStatus: groupStatus[1],
+          ownerCount: 2,
+        },
+        {
+          igdbId: 1942,
+          steamAppId: 945360,
+          name: "Among Us",
+          coverUrl: "",
+          releaseStage: "released",
+          genres: ["Indie"],
+          themes: ["Party"],
+          modes: ["multiplayer"],
+          inGroup: Boolean(groupStatus[20]),
+          groupStatus: groupStatus[20],
+          ownerCount: 0,
+        },
+        {
+          igdbId: 136625,
+          steamAppId: 892970,
+          name: "Valheim",
+          coverUrl: "",
+          releaseStage: "early_access",
+          genres: ["Survival"],
+          themes: [],
+          modes: ["coop"],
+          inGroup: false,
+          ownerCount: 0,
+        },
+      ].filter((hit) => {
+        if (q && !hit.name.toLowerCase().includes(q)) {
+          return false;
+        }
+        if (mode && !hit.modes.includes(mode)) {
+          return false;
+        }
+        if (
+          genre &&
+          ![...hit.genres, ...hit.themes].some((item) => item.toLowerCase().includes(genre))
+        ) {
+          return false;
+        }
+        if (stage && hit.releaseStage !== stage) {
+          return false;
+        }
+        if (playerCount > 0 && hit.name === "Among Us" && playerCount > 15) {
+          return false;
+        }
+        if (playerCount > 4 && hit.name === "HELLDIVERS 2") {
+          return false;
+        }
+        return true;
+      });
+      return jsonResponse(hits);
+    }
+
+    const trackMatch = path.match(/^\/api\/groups\/(\d+)\/discover\/track$/);
+    if (trackMatch && method === "POST") {
+      const body = JSON.parse(raw || "{}") as { igdbId?: number; status?: string };
+      if (body.igdbId === 1942 && body.status) {
+        groupStatus[20] = body.status;
+      }
+      return jsonResponse({
+        id: 20,
+        name: "Among Us",
+        coverUrl: "",
+        releaseStage: "released",
+        tags: ["Party"],
+        owners: [],
+        ownerCount: 0,
+        singlePlayerOnly: false,
+        freeToPlay: false,
+        cap: { value: 15, source: "PCGamingWiki", kind: "online" },
+        modes: ["multiplayer"],
+        enrichmentStatus: "ok",
+        ownedByMe: false,
+        groupStatus: body.status,
+        customTags: [],
+      });
+    }
+
     const refreshMatch = path.match(/^\/api\/games\/(\d+)\/refresh-metadata$/);
     if (refreshMatch && method === "POST") {
       const gameId = Number(refreshMatch[1]);
@@ -1476,6 +1575,49 @@ test("Upcoming and Early Access view lists Watching and pre-1.0 Games with dates
   await waitFor(() => {
     expect(screen.getByTestId("upcoming-row-1").textContent).toContain("Watching");
   });
+});
+
+test("Discover searches IGDB with filters, annotates Group pool rows, and Tracks a Game", async () => {
+  stubFetch({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-discover")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "helldivers" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-119133").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("discover-in-group-119133").textContent).toContain("In Group");
+  expect(screen.getByTestId("discover-owned-119133").textContent).toContain("Owned by 2");
+
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "among" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-1942").textContent).toContain("Among Us");
+  });
+  expect(screen.queryByTestId("discover-in-group-1942")).toBeNull();
+  fireEvent.click(screen.getByTestId("discover-track-watching-1942"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-in-group-1942").textContent).toContain("Watching");
+  });
+
+  fireEvent.click(screen.getByTestId("discover-mode-coop"));
+  fireEvent.change(screen.getByTestId("discover-player-count"), { target: { value: "4" } });
+  fireEvent.change(screen.getByTestId("discover-genre"), { target: { value: "Shooter" } });
+  fireEvent.click(screen.getByTestId("discover-stage-released"));
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-119133")).toBeDefined();
+  });
+  expect(screen.queryByTestId("discover-row-1942")).toBeNull();
 });
 
 test("returning from cross-User link conflict opens Profile Settings with a clear error alert", async () => {
