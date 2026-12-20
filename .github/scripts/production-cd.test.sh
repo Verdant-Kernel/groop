@@ -58,12 +58,16 @@ if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; 
     if [[ "${IGDB_CLIENT_ID_PRESENT:-}" == "1" ]]; then
       igdb_env=',{"name":"IGDB_CLIENT_ID","value":"igdb-prod-client"}'
     fi
+    pcgw_env=""
+    if [[ "${PCGW_BOT_USER_PRESENT:-}" == "1" ]]; then
+      pcgw_env=',{"name":"PCGW_BOT_USER","value":"Horv@Groop"}'
+    fi
     allowlist_env=""
     if [[ -n "${EMAIL_ALLOWLIST_VALUE+x}" ]]; then
       allowlist_env=',{"name":"EMAIL_ALLOWLIST","value":"'"${EMAIL_ALLOWLIST_VALUE}"'"}'
     fi
     cat <<JSON
-{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}${igdb_env}${allowlist_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
+{"template":{"containers":[{"env":[{"name":"OIDC_CLIENT_ID","value":"prod-client"},{"name":"OIDC_REDIRECT_URL","value":"https://groop.example/api/auth/google/callback"}${discord_env}${igdb_env}${pcgw_env}${allowlist_env}]}]},"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}
 JSON
     exit 0
   fi
@@ -215,6 +219,15 @@ expect_ok "present IGDB client ID enables IGDB" bash -c '
   out="$(IGDB_CLIENT_ID_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
   printf "%s\n" "$out" | grep -qx "TF_VAR_enable_igdb=true"
   printf "%s\n" "$out" | grep -qx "TF_VAR_igdb_client_id=igdb-prod-client"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "missing PCGW env leaves PCGW off" bash -c '
+  out="$(PCGW_BOT_USER_PRESENT= PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_pcgw=false"
+' "$WORKDIR" "$SCRIPT"
+expect_ok "present PCGW bot user enables PCGW" bash -c '
+  out="$(PCGW_BOT_USER_PRESENT=1 PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" discover-tofu-vars)"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_enable_pcgw=true"
+  printf "%s\n" "$out" | grep -qx "TF_VAR_pcgw_bot_user=Horv@Groop"
 ' "$WORKDIR" "$SCRIPT"
 
 write_planned_allowlist() {

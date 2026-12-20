@@ -289,6 +289,8 @@ load_tofu_vars() {
   ENABLE_STEAM=""
   ENABLE_IGDB=""
   IGDB_CLIENT_ID=""
+  ENABLE_PCGW=""
+  PCGW_BOT_USER=""
   LIVE_EMAIL_ALLOWLIST=""
   LIVE_EMAIL_ALLOWLIST_SET=0
   discovered="$(bash "$CD_SCRIPT" discover-tofu-vars)" \
@@ -302,6 +304,8 @@ load_tofu_vars() {
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
       TF_VAR_enable_igdb=*) ENABLE_IGDB="${line#TF_VAR_enable_igdb=}" ;;
       TF_VAR_igdb_client_id=*) IGDB_CLIENT_ID="${line#TF_VAR_igdb_client_id=}" ;;
+      TF_VAR_enable_pcgw=*) ENABLE_PCGW="${line#TF_VAR_enable_pcgw=}" ;;
+      TF_VAR_pcgw_bot_user=*) PCGW_BOT_USER="${line#TF_VAR_pcgw_bot_user=}" ;;
       TF_VAR_email_allowlist=*)
         LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
         LIVE_EMAIL_ALLOWLIST_SET=1
@@ -329,6 +333,12 @@ plan_and_apply() {
     vars+=(-var="enable_igdb=${ENABLE_IGDB}")
     if [[ "$ENABLE_IGDB" == "true" ]]; then
       vars+=(-var="igdb_client_id=${IGDB_CLIENT_ID}")
+    fi
+  fi
+  if tofu_has_var enable_pcgw && [[ -n "$ENABLE_PCGW" ]]; then
+    vars+=(-var="enable_pcgw=${ENABLE_PCGW}")
+    if [[ "$ENABLE_PCGW" == "true" ]]; then
+      vars+=(-var="pcgw_bot_user=${PCGW_BOT_USER}")
     fi
   fi
   if [[ "${LIVE_EMAIL_ALLOWLIST_SET:-0}" == "1" ]]; then
@@ -453,6 +463,9 @@ if [[ "$ENABLE_DISCORD_THIS_RUN" == "1" ]]; then
   fi
   if cloud_run_has_env IGDB_CLIENT_ID && ! tofu_has_var enable_igdb; then
     die "Cloud Run currently mounts IGDB, but this checkout's Tofu cannot keep IGDB. Merge or rebase onto the IGDB production Tofu first."
+  fi
+  if cloud_run_has_env PCGW_BOT_USER && ! tofu_has_var enable_pcgw; then
+    die "Cloud Run currently mounts PCGamingWiki, but this checkout's Tofu cannot keep PCGamingWiki. Merge or rebase onto the PCGamingWiki production Tofu first."
   fi
   say "CD keeps Discord on only after Cloud Run already has DISCORD_CLIENT_ID."
   say "This apply keeps the currently serving image digest and mounts Discord."

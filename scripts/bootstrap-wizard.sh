@@ -261,6 +261,8 @@ load_optional_login_vars() {
   ENABLE_STEAM="false"
   ENABLE_IGDB="false"
   IGDB_CLIENT_ID=""
+  ENABLE_PCGW="false"
+  PCGW_BOT_USER=""
   LIVE_EMAIL_ALLOWLIST=""
   LIVE_EMAIL_ALLOWLIST_SET=0
   local discovered line
@@ -276,6 +278,8 @@ load_optional_login_vars() {
       TF_VAR_enable_steam=*) ENABLE_STEAM="${line#TF_VAR_enable_steam=}" ;;
       TF_VAR_enable_igdb=*) ENABLE_IGDB="${line#TF_VAR_enable_igdb=}" ;;
       TF_VAR_igdb_client_id=*) IGDB_CLIENT_ID="${line#TF_VAR_igdb_client_id=}" ;;
+      TF_VAR_enable_pcgw=*) ENABLE_PCGW="${line#TF_VAR_enable_pcgw=}" ;;
+      TF_VAR_pcgw_bot_user=*) PCGW_BOT_USER="${line#TF_VAR_pcgw_bot_user=}" ;;
       TF_VAR_email_allowlist=*)
         LIVE_EMAIL_ALLOWLIST="${line#TF_VAR_email_allowlist=}"
         LIVE_EMAIL_ALLOWLIST_SET=1
@@ -293,12 +297,16 @@ tofu_var_args() {
     -var="enable_discord=${ENABLE_DISCORD}"
     -var="enable_steam=${ENABLE_STEAM}"
     -var="enable_igdb=${ENABLE_IGDB}"
+    -var="enable_pcgw=${ENABLE_PCGW}"
   )
   if [[ "$ENABLE_DISCORD" == "true" ]]; then
     TOFU_VARS+=(-var="discord_client_id=${DISCORD_CLIENT_ID}")
   fi
   if [[ "$ENABLE_IGDB" == "true" ]]; then
     TOFU_VARS+=(-var="igdb_client_id=${IGDB_CLIENT_ID}")
+  fi
+  if [[ "$ENABLE_PCGW" == "true" ]]; then
+    TOFU_VARS+=(-var="pcgw_bot_user=${PCGW_BOT_USER}")
   fi
   if [[ "${LIVE_EMAIL_ALLOWLIST_SET:-0}" == "1" ]]; then
     TOFU_VARS+=(-var="email_allowlist=${LIVE_EMAIL_ALLOWLIST}")

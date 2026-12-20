@@ -61,3 +61,10 @@ else
   echo "FAIL wizard would unmount Steam by omitting enable_steam" >&2
   exit 1
 fi
+
+if grep -q -- '-var="enable_pcgw=${ENABLE_PCGW}"' "$SCRIPT"; then
+  echo "ok wizard keeps PCGW Tofu vars while mounting IGDB"
+else
+  echo "FAIL wizard would unmount PCGW by omitting enable_pcgw" >&2
+  exit 1
+fi

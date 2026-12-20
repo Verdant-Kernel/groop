@@ -147,6 +147,24 @@ resource "google_secret_manager_secret_iam_member" "run_igdb_client_secret" {
   member    = "serviceAccount:${google_service_account.run.email}"
 }
 
+resource "google_secret_manager_secret" "pcgw_bot_password" {
+  secret_id = "${var.service_name}-pcgw-bot-password"
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+  depends_on = [google_project_service.services]
+}
+
+resource "google_secret_manager_secret_iam_member" "run_pcgw_bot_password" {
+  secret_id = google_secret_manager_secret.pcgw_bot_password.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.run.email}"
+}
+
 resource "google_secret_manager_secret" "internal_sync_token" {
   secret_id = "${var.service_name}-internal-sync-token"
   replication {
@@ -334,6 +352,25 @@ resource "google_cloud_run_v2_service" "app" {
           }
         }
       }
+      dynamic "env" {
+        for_each = var.enable_pcgw ? [var.pcgw_bot_user] : []
+        content {
+          name  = "PCGW_BOT_USER"
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = var.enable_pcgw ? [google_secret_manager_secret.pcgw_bot_password.secret_id] : []
+        content {
+          name = "PCGW_BOT_PASSWORD"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
+        }
+      }
       env {
         name  = "EMAIL_ALLOWLIST"
         value = var.email_allowlist
@@ -353,6 +390,7 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.run_discord_client_secret,
     google_secret_manager_secret_iam_member.run_steam_web_api_key,
     google_secret_manager_secret_iam_member.run_igdb_client_secret,
+    google_secret_manager_secret_iam_member.run_pcgw_bot_password,
     google_secret_manager_secret_version.session_secret,
     google_secret_manager_secret_version.internal_sync_token,
   ]

@@ -94,6 +94,15 @@ if igdb_id:
     print(f"TF_VAR_igdb_client_id={igdb_id}")
 else:
     print("TF_VAR_enable_igdb=false")
+
+pcgw_user = env.get("PCGW_BOT_USER", "").strip()
+if pcgw_user:
+    if "\n" in pcgw_user:
+        raise SystemExit("Cloud Run PCGW_BOT_USER must be a single-line value")
+    print("TF_VAR_enable_pcgw=true")
+    print(f"TF_VAR_pcgw_bot_user={pcgw_user}")
+else:
+    print("TF_VAR_enable_pcgw=false")
 ' || return 1
   if gcloud secrets versions access latest \
     --secret="${CLOUD_RUN_SERVICE}-steam-web-api-key" \

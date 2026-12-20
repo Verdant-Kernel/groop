@@ -98,7 +98,7 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := live.NewPCGamingWiki()
+	p := live.NewPCGamingWiki("", "")
 	p.ExportURL = srv.URL
 	p.HTTP = srv.Client()
 	got, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 7, SteamAppID: 548430, Name: "Deep Rock Galactic"}})
@@ -127,7 +127,7 @@ func TestPCGamingWikiLogsFetchFailureWithoutSuccessBodies(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := live.NewPCGamingWiki()
+	p := live.NewPCGamingWiki("", "")
 	p.ExportURL = srv.URL
 	p.HTTP = srv.Client()
 	if _, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}}); err == nil {
@@ -160,7 +160,7 @@ func TestPCGamingWikiFlagsSinglePlayerFromModes(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := live.NewPCGamingWiki()
+	p := live.NewPCGamingWiki("", "")
 	p.ExportURL = srv.URL
 	p.HTTP = srv.Client()
 	got, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 8, SteamAppID: 264710, Name: "Subnautica"}})
@@ -170,6 +170,168 @@ func TestPCGamingWikiFlagsSinglePlayerFromModes(t *testing.T) {
 	rec := got[8]
 	if rec.SinglePlayerOnly == nil || !*rec.SinglePlayerOnly {
 		t.Fatalf("record=%+v", rec)
+	}
+}
+
+func TestPCGamingWikiCargoQueryLogsInAndParsesStringFields(t *testing.T) {
+	var loginHits atomic.Int32
+	var queryHits atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") == "" {
+			t.Errorf("missing user agent")
+		}
+		action := r.URL.Query().Get("action")
+		if action == "" && r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil {
+				t.Fatal(err)
+			}
+			action = r.Form.Get("action")
+		}
+		switch action {
+		case "query":
+			if r.URL.Query().Get("meta") != "tokens" || r.URL.Query().Get("type") != "login" {
+				t.Errorf("token query=%s", r.URL.RawQuery)
+			}
+			http.SetCookie(w, &http.Cookie{Name: "pcgw_session", Value: "tok"})
+			_, _ = w.Write([]byte(`{"query":{"tokens":{"logintoken":"login-token"}}}`))
+		case "login":
+			loginHits.Add(1)
+			if r.Form.Get("lgname") != "Horv@Groop" || r.Form.Get("lgpassword") != "bot-pass" || r.Form.Get("lgtoken") != "login-token" {
+				t.Errorf("login form=%v", r.Form)
+			}
+			if c, err := r.Cookie("pcgw_session"); err != nil || c.Value != "tok" {
+				t.Errorf("login cookie missing")
+			}
+			_, _ = w.Write([]byte(`{"login":{"result":"Success"}}`))
+		case "cargoquery":
+			queryHits.Add(1)
+			if c, err := r.Cookie("pcgw_session"); err != nil || c.Value != "tok" {
+				t.Errorf("cargoquery cookie missing")
+			}
+			if !strings.Contains(r.URL.Query().Get("where"), "Steam_AppID") {
+				t.Errorf("query=%s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"cargoquery":[{"title":{"Page":"Among Us","Steam AppID":"945360","Modes":"Multiplayer","Online":"true","Online players":"15","LAN players":"15","Local players":"15","Cover URL":"https://images.pcgamingwiki.com/among-us.png","Genres":"Party, Social deduction","Released":"2018-11-16;2018-11-17"}}]}`))
+		default:
+			t.Errorf("unexpected action %q", action)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	p := live.NewPCGamingWiki("Horv@Groop", "bot-pass")
+	p.APIURL = srv.URL
+	p.HTTP = srv.Client()
+	got, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}}); err != nil {
+		t.Fatal(err)
+	}
+	if loginHits.Load() != 1 {
+		t.Fatalf("login hits=%d, want cached session", loginHits.Load())
+	}
+	if queryHits.Load() != 4 {
+		t.Fatalf("cargoquery hits=%d, want two queries per fetch", queryHits.Load())
+	}
+	rec := got[1]
+	if rec.OnlineMax == nil || *rec.OnlineMax != 15 || rec.CoverURL == "" {
+		t.Fatalf("record=%+v", rec)
+	}
+	if rec.ReleaseDate != "2018-11-16" {
+		t.Fatalf("release date=%q", rec.ReleaseDate)
+	}
+	if len(rec.Genres) != 2 || rec.Genres[0] != "Party" {
+		t.Fatalf("genres=%v", rec.Genres)
+	}
+}
+
+func TestPCGamingWikiCargoQueryRelogsInAfterExpiredSession(t *testing.T) {
+	var loginHits atomic.Int32
+	var queryHits atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		action := r.URL.Query().Get("action")
+		if action == "" && r.Method == http.MethodPost {
+			_ = r.ParseForm()
+			action = r.Form.Get("action")
+		}
+		switch action {
+		case "query":
+			_, _ = w.Write([]byte(`{"query":{"tokens":{"logintoken":"login-token"}}}`))
+		case "login":
+			loginHits.Add(1)
+			_, _ = w.Write([]byte(`{"login":{"result":"Success"}}`))
+		case "cargoquery":
+			n := queryHits.Add(1)
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"error":{"code":"notloggedin","info":"session expired"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"cargoquery":[{"title":{"Page":"Among Us","Steam AppID":"945360","Modes":"Multiplayer","Online players":"15"}}]}`))
+		default:
+			t.Errorf("unexpected action %q", action)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	p := live.NewPCGamingWiki("Horv@Groop", "bot-pass")
+	p.APIURL = srv.URL
+	p.HTTP = srv.Client()
+	got, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loginHits.Load() != 2 {
+		t.Fatalf("login hits=%d, want re-login after notloggedin", loginHits.Load())
+	}
+	rec := got[1]
+	if rec.OnlineMax == nil || *rec.OnlineMax != 15 {
+		t.Fatalf("record=%+v", rec)
+	}
+}
+
+func TestPCGamingWikiCargoQueryLogsForbiddenBodies(t *testing.T) {
+	var logs bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		action := r.URL.Query().Get("action")
+		if action == "" && r.Method == http.MethodPost {
+			_ = r.ParseForm()
+			action = r.Form.Get("action")
+		}
+		switch action {
+		case "query":
+			_, _ = w.Write([]byte(`{"query":{"tokens":{"logintoken":"login-token"}}}`))
+		case "login":
+			_, _ = w.Write([]byte(`{"login":{"result":"Success"}}`))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("<!DOCTYPE html><html><title>Just a moment...</title></html>"))
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	p := live.NewPCGamingWiki("Horv@Groop", "bot-pass")
+	p.APIURL = srv.URL
+	p.HTTP = srv.Client()
+	if _, err := p.Fetch(t.Context(), []ports.GameRef{{ID: 1, SteamAppID: 945360, Name: "Among Us"}}); err == nil {
+		t.Fatal("expected cargoquery failure")
+	}
+	got := logs.String()
+	if !strings.Contains(got, "pcgamingwiki cargo failed:") || !strings.Contains(got, "status=403") || !strings.Contains(got, "Just a moment") {
+		t.Fatalf("logs=%q", got)
 	}
 }
 
