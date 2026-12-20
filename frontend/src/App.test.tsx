@@ -529,11 +529,6 @@ test("opening a valid Invite Link previews and joins the Group", async () => {
   render(<App />);
 
   await waitFor(() => {
-    expect(screen.getByTestId("invite-join")).toBeDefined();
-  });
-  expect(screen.getByTestId("invite-group-name").textContent).toContain("Dev Group");
-  fireEvent.click(screen.getByTestId("invite-join-button"));
-  await waitFor(() => {
     expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
   });
 });
@@ -571,6 +566,44 @@ test("Owner Group Settings can rotate the Invite Link, toggle Member invites, an
   fireEvent.click(screen.getByTestId("promote-member-2"));
   await waitFor(() => {
     expect(screen.getByTestId("member-role-2").textContent).toContain("Owner");
+  });
+
+  fireEvent.change(screen.getByTestId("group-name"), { target: { value: "Renamed Group" } });
+  fireEvent.click(screen.getByTestId("rename-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Renamed Group");
+  });
+
+  fireEvent.click(screen.getByTestId("demote-member-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("member-role-2").textContent).toContain("Member");
+  });
+
+  fireEvent.click(screen.getByTestId("remove-member-3"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("member-3")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("delete-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings-empty")).toBeDefined();
+  });
+});
+
+test("Member can leave a Group from Group Settings", async () => {
+  stubFetch({ signedIn: blake });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Dev Group");
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("leave-group")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("leave-group"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-settings-empty")).toBeDefined();
   });
 });
 

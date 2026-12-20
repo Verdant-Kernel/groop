@@ -142,6 +142,31 @@ export function App() {
     }
   }, []);
 
+  const acceptInvite = useCallback(
+    async (token: string, signedIn: UserBody) => {
+      const preview = await previewInvite({ path: { token } });
+      if (!preview.data) {
+        setInvitePreview(null);
+        setInviteError(errorDetail(preview.error, "Invite Link is invalid or has been rotated"));
+        return;
+      }
+      setInvitePreview(preview.data);
+      setInviteError(null);
+      const joined = await joinInvite({ path: { token } });
+      if (!joined.data) {
+        setInviteError(errorDetail(joined.error, "Invite Link is invalid or has been rotated"));
+        return;
+      }
+      sessionStorage.removeItem("groop.pendingInvite");
+      window.history.replaceState({}, "", "/");
+      setInviteToken(null);
+      setInvitePreview(null);
+      await loadGroups(signedIn, joined.data.id);
+      await loadGroupDetail(joined.data.id);
+    },
+    [loadGroupDetail, loadGroups],
+  );
+
   const refresh = useCallback(async () => {
     setError(null);
     const meResult = await getMe();
@@ -161,14 +186,7 @@ export function App() {
         await loadGroupDetail(chosen.id);
       }
       if (pending) {
-        const preview = await previewInvite({ path: { token: pending } });
-        if (preview.data) {
-          setInvitePreview(preview.data);
-          setInviteError(null);
-        } else {
-          setInvitePreview(null);
-          setInviteError(errorDetail(preview.error, "Invite Link is invalid or has been rotated"));
-        }
+        await acceptInvite(pending, signedIn);
       }
     } else {
       setGroups([]);
@@ -176,7 +194,7 @@ export function App() {
       setGroupDetail(null);
     }
     setReady(true);
-  }, [loadGroupDetail, loadGroups]);
+  }, [acceptInvite, loadGroupDetail, loadGroups]);
 
   useEffect(() => {
     void refresh();
@@ -208,14 +226,7 @@ export function App() {
     setInviteToken(pending);
     const chosen = await loadGroups(result.data);
     if (pending) {
-      const preview = await previewInvite({ path: { token: pending } });
-      if (preview.data) {
-        setInvitePreview(preview.data);
-        setInviteError(null);
-      } else {
-        setInvitePreview(null);
-        setInviteError(errorDetail(preview.error, "Invite Link is invalid or has been rotated"));
-      }
+      await acceptInvite(pending, result.data);
     } else if (chosen) {
       await loadGroupDetail(chosen.id);
     }
@@ -647,7 +658,7 @@ export function App() {
                             >
                               Promote to Owner
                             </button>
-                          ) : member.id !== user.id ? (
+                          ) : (
                             <button
                               type="button"
                               className="btn"
@@ -656,7 +667,7 @@ export function App() {
                             >
                               Demote to Member
                             </button>
-                          ) : null}
+                          )}
                           {member.id !== user.id ? (
                             <button
                               type="button"

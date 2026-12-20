@@ -66,6 +66,14 @@ func TestCreateListAndIsolateGroups(t *testing.T) {
 		t.Fatalf("non-member get status %d, want 404", status)
 	}
 
+	drewGroup := createGroup(t, srv.URL, drew, "Drew Circle")
+	if status := getGroupStatus(t, srv.URL, ada, drewGroup.ID); status != http.StatusNotFound {
+		t.Fatalf("ada get drew group status %d, want 404", status)
+	}
+	if status := getGroupStatus(t, srv.URL, drew, created.ID); status != http.StatusNotFound {
+		t.Fatalf("drew get ada group status %d, want 404", status)
+	}
+
 	got := getGroup(t, srv.URL, ada, created.ID)
 	if got.Name != "Friday Night" || len(got.Members) != 1 || got.Members[0].Role != "owner" {
 		t.Fatalf("detail=%+v", got)
@@ -135,6 +143,11 @@ func TestOwnerPromoteDemoteRemoveAndDelete(t *testing.T) {
 
 	if status := setRoleStatus(t, srv.URL, blake, group.ID, meID(t, srv.URL, casey), "owner"); status != http.StatusForbidden {
 		t.Fatalf("member promote status %d, want 403", status)
+	}
+
+	patchGroup(t, srv.URL, ada, group.ID, map[string]any{"name": "Renamed"})
+	if got := getGroup(t, srv.URL, ada, group.ID); got.Name != "Renamed" {
+		t.Fatalf("renamed group=%q", got.Name)
 	}
 
 	setRole(t, srv.URL, ada, group.ID, meID(t, srv.URL, blake), "owner")
