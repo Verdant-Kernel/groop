@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   errorDetail,
   setOrClearGroupGameStatus,
@@ -97,15 +97,39 @@ export function GamePoolWorkspace({
   const [correctionFriendsPass, setCorrectionFriendsPass] = useState(false);
   const [correctionViaMod, setCorrectionViaMod] = useState(false);
   const [correctionModNote, setCorrectionModNote] = useState("");
+  const mountedRef = useRef(false);
+  const gamesGenRef = useRef(0);
+  const upcomingGenRef = useRef(0);
+  const needsInfoGenRef = useRef(0);
+  const detailGenRef = useRef(0);
+  const onErrorRef = useRef(onError);
+  const onNeedsInfoCountChangeRef = useRef(onNeedsInfoCountChange);
+  const onOpenGameRouteRef = useRef(onOpenGameRoute);
+  const onCloseGameRouteRef = useRef(onCloseGameRoute);
+  const viewRef = useRef(view);
+  const groupIdRef = useRef(activeGroup?.id ?? null);
+  onErrorRef.current = onError;
+  onNeedsInfoCountChangeRef.current = onNeedsInfoCountChange;
+  onOpenGameRouteRef.current = onOpenGameRoute;
+  onCloseGameRouteRef.current = onCloseGameRoute;
+  viewRef.current = view;
+  groupIdRef.current = activeGroup?.id ?? null;
+
+  const groupId = activeGroup?.id ?? null;
 
   const customTagChoices = [
     ...new Set(knownCustomTags.concat(tagFilter ? [tagFilter] : [])),
   ].sort();
 
+  function stale(genRef: { current: number }, gen: number) {
+    return !mountedRef.current || genRef.current !== gen;
+  }
+
   const loadGroupGames = useCallback(
-    async (groupId: number, cancelled?: () => boolean) => {
+    async (id: number) => {
+      const gen = ++gamesGenRef.current;
       const result = await listGroupGames({
-        path: { id: groupId },
+        path: { id },
         query: {
           q: gamesSearch || undefined,
           includeSinglePlayer: showSinglePlayer,
@@ -115,7 +139,7 @@ export function GamePoolWorkspace({
           showDismissed,
         },
       });
-      if (cancelled?.()) {
+      if (stale(gamesGenRef, gen)) {
         return;
       }
       if (result.data) {
@@ -130,125 +154,122 @@ export function GamePoolWorkspace({
       }
       setGroupGames([]);
       if (result.error) {
-        onError(errorDetail(result.error, "Could not load Games"));
+        onErrorRef.current(errorDetail(result.error, "Could not load Games"));
       }
     },
-    [
-      gamesSearch,
-      showSinglePlayer,
-      statusFilter,
-      interestFilter,
-      tagFilter,
-      showDismissed,
-      onError,
-    ],
+    [gamesSearch, showSinglePlayer, statusFilter, interestFilter, tagFilter, showDismissed],
   );
 
-  const loadUpcoming = useCallback(
-    async (groupId: number, cancelled?: () => boolean) => {
-      const result = await listGroupUpcoming({ path: { id: groupId } });
-      if (cancelled?.()) {
-        return;
-      }
-      if (result.data) {
-        setUpcomingGames(result.data);
-        return;
-      }
-      setUpcomingGames([]);
-      if (result.error) {
-        onError(errorDetail(result.error, "Could not load Upcoming & Early Access"));
-      }
-    },
-    [onError],
-  );
+  const loadUpcoming = useCallback(async (id: number) => {
+    const gen = ++upcomingGenRef.current;
+    const result = await listGroupUpcoming({ path: { id } });
+    if (stale(upcomingGenRef, gen)) {
+      return;
+    }
+    if (result.data) {
+      setUpcomingGames(result.data);
+      return;
+    }
+    setUpcomingGames([]);
+    if (result.error) {
+      onErrorRef.current(errorDetail(result.error, "Could not load Upcoming & Early Access"));
+    }
+  }, []);
 
-  const loadNeedsInfo = useCallback(
-    async (groupId: number, cancelled?: () => boolean) => {
-      const result = await listGroupGames({ path: { id: groupId }, query: { needsInfo: true } });
-      if (cancelled?.()) {
-        return;
-      }
-      if (result.data) {
-        setNeedsInfoGames(result.data);
-        onNeedsInfoCountChange(result.data.length);
-        return;
-      }
-      setNeedsInfoGames([]);
-      onNeedsInfoCountChange(0);
-      if (result.error) {
-        onError(errorDetail(result.error, "Could not load Needs Info"));
-      }
-    },
-    [onError, onNeedsInfoCountChange],
-  );
+  const loadNeedsInfo = useCallback(async (id: number) => {
+    const gen = ++needsInfoGenRef.current;
+    const result = await listGroupGames({ path: { id }, query: { needsInfo: true } });
+    if (stale(needsInfoGenRef, gen)) {
+      return;
+    }
+    if (result.data) {
+      setNeedsInfoGames(result.data);
+      onNeedsInfoCountChangeRef.current(result.data.length);
+      return;
+    }
+    setNeedsInfoGames([]);
+    onNeedsInfoCountChangeRef.current(0);
+    if (result.error) {
+      onErrorRef.current(errorDetail(result.error, "Could not load Needs Info"));
+    }
+  }, []);
 
-  const refreshOpenGame = useCallback(
-    async (gameId: number, cancelled?: () => boolean) => {
-      if (!activeGroup) {
-        return;
-      }
-      const detail = await getGroupGame({ path: { id: activeGroup.id, gameId } });
-      if (cancelled?.()) {
-        return;
-      }
-      if (detail.data) {
-        setSelectedGame(detail.data);
-      }
-    },
-    [activeGroup],
-  );
+  const refreshOpenGame = useCallback(async (id: number, gameId: number) => {
+    const gen = ++detailGenRef.current;
+    const detail = await getGroupGame({ path: { id, gameId } });
+    if (stale(detailGenRef, gen)) {
+      return;
+    }
+    if (detail.data) {
+      setSelectedGame(detail.data);
+    }
+  }, []);
 
   const reloadAfterChange = useCallback(
     async (gameId?: number) => {
-      if (!activeGroup) {
+      const id = groupIdRef.current;
+      if (id == null) {
         return;
       }
-      if (view === "games") {
-        await loadGroupGames(activeGroup.id);
+      if (viewRef.current === "games") {
+        await loadGroupGames(id);
+        if (!mountedRef.current) {
+          return;
+        }
       }
-      if (view === "upcoming") {
-        await loadUpcoming(activeGroup.id);
+      if (viewRef.current === "upcoming") {
+        await loadUpcoming(id);
+        if (!mountedRef.current) {
+          return;
+        }
       }
-      await loadNeedsInfo(activeGroup.id);
+      await loadNeedsInfo(id);
+      if (!mountedRef.current) {
+        return;
+      }
       if (gameId) {
-        await refreshOpenGame(gameId);
+        await refreshOpenGame(id, gameId);
       }
     },
-    [activeGroup, view, loadGroupGames, loadUpcoming, loadNeedsInfo, refreshOpenGame],
+    [loadGroupGames, loadUpcoming, loadNeedsInfo, refreshOpenGame],
   );
 
   useEffect(() => {
-    if (!activeGroup || view !== "games") {
-      return;
-    }
-    let cancelled = false;
-    void loadGroupGames(activeGroup.id, () => cancelled);
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
-  }, [activeGroup, view, loadGroupGames]);
+  }, []);
 
   useEffect(() => {
-    if (!activeGroup || view !== "upcoming") {
+    if (groupId == null || view !== "games") {
       return;
     }
-    let cancelled = false;
-    void loadUpcoming(activeGroup.id, () => cancelled);
+    void loadGroupGames(groupId);
     return () => {
-      cancelled = true;
+      gamesGenRef.current += 1;
     };
-  }, [activeGroup, view, loadUpcoming]);
+  }, [groupId, view, loadGroupGames]);
 
   useEffect(() => {
-    if (!activeGroup) {
+    if (groupId == null || view !== "upcoming") {
       return;
     }
-    let cancelled = false;
-    void loadNeedsInfo(activeGroup.id, () => cancelled);
+    void loadUpcoming(groupId);
     return () => {
-      cancelled = true;
+      upcomingGenRef.current += 1;
     };
-  }, [activeGroup, loadNeedsInfo]);
+  }, [groupId, view, loadUpcoming]);
+
+  useEffect(() => {
+    if (groupId == null) {
+      return;
+    }
+    void loadNeedsInfo(groupId);
+    return () => {
+      needsInfoGenRef.current += 1;
+    };
+  }, [groupId, loadNeedsInfo]);
 
   useEffect(() => {
     if (!selectedGame) {
@@ -270,58 +291,65 @@ export function GamePoolWorkspace({
       setSelectedGame(null);
       return;
     }
-    if (!activeGroup || view !== "games") {
+    if (groupId == null || view !== "games") {
       return;
     }
     if (selectedGame?.id === routedGameId) {
       return;
     }
-    let cancelled = false;
+    const gen = ++detailGenRef.current;
     void (async () => {
       const result = await getGroupGame({
-        path: { id: activeGroup.id, gameId: routedGameId },
+        path: { id: groupId, gameId: routedGameId },
       });
-      if (cancelled) {
+      if (stale(detailGenRef, gen)) {
         return;
       }
       if (!result.data) {
-        onError(errorDetail(result.error, "Could not load Game"));
+        onErrorRef.current(errorDetail(result.error, "Could not load Game"));
         return;
       }
       setSelectedGame(result.data);
     })();
     return () => {
-      cancelled = true;
+      detailGenRef.current += 1;
     };
-  }, [activeGroup, view, routedGameId, selectedGame?.id, onError]);
+  }, [groupId, view, routedGameId, selectedGame?.id]);
 
   async function openGame(gameId: number) {
-    if (!activeGroup) {
+    if (groupId == null) {
       return;
     }
-    onError(null);
-    const result = await getGroupGame({ path: { id: activeGroup.id, gameId } });
+    const gen = ++detailGenRef.current;
+    onErrorRef.current(null);
+    const result = await getGroupGame({ path: { id: groupId, gameId } });
+    if (stale(detailGenRef, gen)) {
+      return;
+    }
     if (!result.data) {
-      onError(errorDetail(result.error, "Could not load Game"));
+      onErrorRef.current(errorDetail(result.error, "Could not load Game"));
       return;
     }
     setSelectedGame(result.data);
-    onOpenGameRoute(activeGroup.id, result.data.id);
+    onOpenGameRouteRef.current(groupId, result.data.id);
   }
 
   function closeGame() {
     setSelectedGame(null);
-    onCloseGameRoute();
+    onCloseGameRouteRef.current();
   }
 
   async function handleGroupStatus(status: GroupStatusValue | null) {
-    if (!selectedGame || !activeGroup) {
+    if (!selectedGame || groupId == null) {
       return;
     }
-    onError(null);
-    const result = await setOrClearGroupGameStatus(activeGroup.id, selectedGame.id, status);
+    onErrorRef.current(null);
+    const result = await setOrClearGroupGameStatus(groupId, selectedGame.id, status);
+    if (!mountedRef.current) {
+      return;
+    }
     if (!result.data) {
-      onError(errorDetail(result.error, "Could not update Group Status"));
+      onErrorRef.current(errorDetail(result.error, "Could not update Group Status"));
       return;
     }
     setSelectedGame(result.data);
@@ -329,13 +357,16 @@ export function GamePoolWorkspace({
   }
 
   async function handleStandingInterest(interest: StandingInterestValue | null) {
-    if (!selectedGame || !activeGroup) {
+    if (!selectedGame || groupId == null) {
       return;
     }
-    onError(null);
-    const result = await setOrClearStandingInterest(activeGroup.id, selectedGame.id, interest);
+    onErrorRef.current(null);
+    const result = await setOrClearStandingInterest(groupId, selectedGame.id, interest);
+    if (!mountedRef.current) {
+      return;
+    }
     if (!result.data) {
-      onError(errorDetail(result.error, "Could not update Standing Interest"));
+      onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
       return;
     }
     setSelectedGame(result.data);
@@ -343,16 +374,19 @@ export function GamePoolWorkspace({
   }
 
   async function handleAddCustomTag() {
-    if (!selectedGame || !activeGroup) {
+    if (!selectedGame || groupId == null) {
       return;
     }
-    onError(null);
+    onErrorRef.current(null);
     const result = await addGroupGameTag({
-      path: { id: activeGroup.id, gameId: selectedGame.id },
+      path: { id: groupId, gameId: selectedGame.id },
       body: { tag: customTagDraft },
     });
+    if (!mountedRef.current) {
+      return;
+    }
     if (!result.data) {
-      onError(errorDetail(result.error, "Could not add Custom Tag"));
+      onErrorRef.current(errorDetail(result.error, "Could not add Custom Tag"));
       return;
     }
     setCustomTagDraft("");
@@ -361,35 +395,44 @@ export function GamePoolWorkspace({
   }
 
   async function handleRemoveCustomTag(tag: string) {
-    if (!selectedGame || !activeGroup) {
+    if (!selectedGame || groupId == null) {
       return;
     }
-    onError(null);
+    onErrorRef.current(null);
     const result = await removeGroupGameTag({
-      path: { id: activeGroup.id, gameId: selectedGame.id, tag },
+      path: { id: groupId, gameId: selectedGame.id, tag },
     });
+    if (!mountedRef.current) {
+      return;
+    }
     if (result.error) {
-      onError(errorDetail(result.error, "Could not remove Custom Tag"));
+      onErrorRef.current(errorDetail(result.error, "Could not remove Custom Tag"));
       return;
     }
     await reloadAfterChange(selectedGame.id);
   }
 
   async function handleToggleManualOwnership(gameId: number, currentlyManual: boolean) {
-    if (!activeGroup) {
+    if (groupId == null) {
       return;
     }
-    onError(null);
+    onErrorRef.current(null);
     if (currentlyManual) {
       const result = await removeManualOwnership({ path: { gameId } });
+      if (!mountedRef.current) {
+        return;
+      }
       if (result.error) {
-        onError(errorDetail(result.error, "Could not remove manual Ownership"));
+        onErrorRef.current(errorDetail(result.error, "Could not remove manual Ownership"));
         return;
       }
     } else {
       const result = await addManualOwnership({ path: { gameId } });
+      if (!mountedRef.current) {
+        return;
+      }
       if (result.error) {
-        onError(errorDetail(result.error, "Could not add manual Ownership"));
+        onErrorRef.current(errorDetail(result.error, "Could not add manual Ownership"));
         return;
       }
     }
@@ -397,20 +440,25 @@ export function GamePoolWorkspace({
   }
 
   async function handleRefreshMetadata() {
-    if (!selectedGame || !activeGroup) {
+    if (!selectedGame || groupId == null) {
       return;
     }
-    onError(null);
+    onErrorRef.current(null);
     setGamesBusy(true);
     try {
       const result = await refreshGameMetadata({ path: { gameId: selectedGame.id } });
+      if (!mountedRef.current) {
+        return;
+      }
       if (!result.data) {
-        onError(errorDetail(result.error, "Could not refresh metadata"));
+        onErrorRef.current(errorDetail(result.error, "Could not refresh metadata"));
         return;
       }
       await reloadAfterChange(selectedGame.id);
     } finally {
-      setGamesBusy(false);
+      if (mountedRef.current) {
+        setGamesBusy(false);
+      }
     }
   }
 
@@ -426,16 +474,19 @@ export function GamePoolWorkspace({
     body: Parameters<typeof upsertMetadataCorrection>[0]["body"],
     options?: { clearNeedsDrafts?: boolean },
   ) {
-    if (!activeGroup) {
+    if (groupId == null) {
       return;
     }
-    onError(null);
+    onErrorRef.current(null);
     const result = await upsertMetadataCorrection({
-      path: { id: activeGroup.id, gameId },
+      path: { id: groupId, gameId },
       body,
     });
+    if (!mountedRef.current) {
+      return;
+    }
     if (!result.data) {
-      onError(errorDetail(result.error, "Could not save Metadata Correction"));
+      onErrorRef.current(errorDetail(result.error, "Could not save Metadata Correction"));
       return;
     }
     if (options?.clearNeedsDrafts) {
@@ -467,15 +518,18 @@ export function GamePoolWorkspace({
   }
 
   async function handleResetCorrection() {
-    if (!selectedGame || !activeGroup) {
+    if (!selectedGame || groupId == null) {
       return;
     }
-    onError(null);
+    onErrorRef.current(null);
     const result = await resetMetadataCorrection({
-      path: { id: activeGroup.id, gameId: selectedGame.id },
+      path: { id: groupId, gameId: selectedGame.id },
     });
+    if (!mountedRef.current) {
+      return;
+    }
     if (!result.data) {
-      onError(errorDetail(result.error, "Could not reset Metadata Correction"));
+      onErrorRef.current(errorDetail(result.error, "Could not reset Metadata Correction"));
       return;
     }
     setSelectedGame(result.data);
@@ -625,7 +679,13 @@ export function GamePoolWorkspace({
                     type="button"
                     className="btn"
                     data-testid={`needs-info-single-player-${game.id}`}
-                    onClick={() => void saveCorrection(game.id, { singlePlayerOnly: true })}
+                    onClick={() =>
+                      void saveCorrection(
+                        game.id,
+                        { singlePlayerOnly: true },
+                        { clearNeedsDrafts: true },
+                      )
+                    }
                   >
                     Mark single-player
                   </button>

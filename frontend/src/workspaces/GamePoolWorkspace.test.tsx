@@ -635,6 +635,235 @@ test("Needs Info clears saved row drafts when a Game re-enters the queue after r
   expect((screen.getByTestId("needs-info-online-max-4") as HTMLInputElement).value).toBe("");
 });
 
+function wrapFetch(
+  installed: InstalledTestApiAdapter,
+  wrap: (request: Request, next: typeof fetch) => Promise<Response>,
+) {
+  const previous = client.getConfig().fetch ?? fetch;
+  client.setConfig({
+    fetch: (async (input, init) => {
+      const request =
+        input instanceof Request
+          ? input
+          : new Request(input instanceof URL ? input : String(input), init);
+      return wrap(request, previous);
+    }) as typeof fetch,
+  });
+  return installed;
+}
+
+test("late Group 1 Needs Info response does not overwrite Group 2 count after remount", async () => {
+  const installed = install({
+    groups: twoGroups,
+    initialGroupStatus: { 2: { 4: "dismissed" } },
+  });
+  let releaseGroupOne: (() => void) | undefined;
+  const groupOneGate = new Promise<void>((resolve) => {
+    releaseGroupOne = resolve;
+  });
+  let groupOneNeedsInfoCalls = 0;
+  let delayedReload = false;
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (url.pathname === "/api/groups/1/games" && url.searchParams.get("needsInfo") === "true") {
+      groupOneNeedsInfoCalls += 1;
+      if (groupOneNeedsInfoCalls > 1) {
+        delayedReload = true;
+        const response = await next(request);
+        await groupOneGate;
+        return response;
+      }
+    }
+    return next(request);
+  });
+
+  const counts: number[] = [];
+  const { rerender } = render(
+    <GamePoolWorkspace
+      key={1}
+      activeGroup={groupOne}
+      view="needs-info"
+      routedGameId={null}
+      onOpenGameRoute={() => undefined}
+      onCloseGameRoute={() => undefined}
+      onNeedsInfoCountChange={(count) => {
+        counts.push(count);
+      }}
+      onError={() => undefined}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("needs-info-free-to-play-4"));
+  fireEvent.click(screen.getByTestId("needs-info-save-4"));
+  await waitFor(() => {
+    expect(delayedReload).toBe(true);
+  });
+
+  rerender(
+    <GamePoolWorkspace
+      key={2}
+      activeGroup={groupTwo}
+      view="needs-info"
+      routedGameId={null}
+      onOpenGameRoute={() => undefined}
+      onCloseGameRoute={() => undefined}
+      onNeedsInfoCountChange={(count) => {
+        counts.push(count);
+      }}
+      onError={() => undefined}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-empty")).toBeDefined();
+  });
+  expect(counts.at(-1)).toBe(0);
+
+  releaseGroupOne?.();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 30);
+  });
+  expect(counts.at(-1)).toBe(0);
+  expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+});
+
+test("failed Game row click reports onError and does not open the Game route", async () => {
+  const installed = install();
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (request.method === "GET" && url.pathname === "/api/groups/1/games/1") {
+      return new Response(
+        JSON.stringify({ title: "Not Found", status: 404, detail: "game missing" }),
+        {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
+    return next(request);
+  });
+  const opened: Array<[number, number]> = [];
+  const errors: Array<string | null> = [];
+  render(
+    <GamePoolWorkspace
+      activeGroup={groupOne}
+      view="games"
+      routedGameId={null}
+      onOpenGameRoute={(groupId, gameId) => {
+        opened.push([groupId, gameId]);
+      }}
+      onCloseGameRoute={() => undefined}
+      onNeedsInfoCountChange={() => undefined}
+      onError={(message) => {
+        errors.push(message);
+      }}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(errors.at(-1)).toBe("game missing");
+  });
+  expect(opened).toEqual([]);
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+});
+
+test("failed Needs Info save keeps row drafts and mark single-player clears them on success", async () => {
+  const installed = install();
+  let failNextSave = true;
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (request.method === "PUT" && url.pathname === "/api/groups/1/games/4/correction") {
+      if (failNextSave) {
+        failNextSave = false;
+        return new Response(
+          JSON.stringify({ title: "Bad Request", status: 400, detail: "invalid correction" }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        );
+      }
+    }
+    return next(request);
+  });
+  const { rerender } = render(<Host activeGroup={groupOne} view="needs-info" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("needs-info-online-max-4"), { target: { value: "4" } });
+  fireEvent.click(screen.getByTestId("needs-info-save-4"));
+  await waitFor(() => {
+    expect(screen.getByTestId("workspace-error").textContent).toBe("invalid correction");
+  });
+  expect((screen.getByTestId("needs-info-online-max-4") as HTMLInputElement).value).toBe("4");
+
+  fireEvent.click(screen.getByTestId("needs-info-single-player-4"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+  });
+
+  rerender(<Host activeGroup={groupOne} view="games" />);
+  fireEvent.click(screen.getByTestId("show-single-player"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-4"));
+  await waitFor(() => {
+    expect(screen.getByTestId("reset-correction")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("reset-correction"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  });
+  rerender(<Host activeGroup={groupOne} view="needs-info" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-online-max-4")).toBeDefined();
+  });
+  expect((screen.getByTestId("needs-info-online-max-4") as HTMLInputElement).value).toBe("");
+});
+
+test("inline parent callbacks do not reload Games or Needs Info in a loop", async () => {
+  const installed = install();
+  function InlineParent() {
+    const [count, setCount] = useState<number | null>(null);
+    const [ticks, setTicks] = useState(0);
+    const [error, setError] = useState<string | null>(null);
+    return (
+      <>
+        <p data-testid="inline-count">{count === null ? "" : String(count)}</p>
+        <p data-testid="inline-ticks">{String(ticks)}</p>
+        {error ? <p data-testid="inline-error">{error}</p> : null}
+        <GamePoolWorkspace
+          activeGroup={groupOne}
+          view="games"
+          routedGameId={null}
+          onOpenGameRoute={() => undefined}
+          onCloseGameRoute={() => undefined}
+          onNeedsInfoCountChange={(next) => {
+            setCount(next);
+            setTicks((value) => value + 1);
+          }}
+          onError={(message) => {
+            setError(message);
+          }}
+        />
+      </>
+    );
+  }
+  render(<InlineParent />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.getByTestId("inline-count").textContent).toBe("1");
+  });
+  const afterLoad = installed.requests.length;
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
+  expect(installed.requests.length).toBe(afterLoad);
+});
+
 test("deep-linked routedGameId opens Game detail and null closes it", async () => {
   install();
   const { rerender } = render(
