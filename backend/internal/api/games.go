@@ -51,6 +51,7 @@ func (s *Server) registerGames(api huma.API) {
 
 	s.registerCuration(api)
 	s.registerCorrections(api)
+	s.registerSessionFinder(api)
 }
 
 // GameOwnerBody is a Member who owns a Game.
@@ -92,6 +93,14 @@ type GroupGameListItem struct {
 	StandingInterest      *string              `json:"standingInterest,omitempty"`
 	CustomTags            []string             `json:"customTags"`
 	RecentTransition      *StageTransitionBody `json:"recentTransition,omitempty"`
+	coopCap               *int
+	onlineCap             *int
+	lanCap                *int
+	localCap              *int
+	coopCapSource         string
+	onlineCapSource       string
+	lanCapSource          string
+	localCapSource        string
 }
 
 // StageTransitionBody is the latest automatic Release Stage change for a Game.
@@ -580,6 +589,14 @@ func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owne
 		EnrichmentStatus: row.EnrichmentStatus,
 		OwnedByMe:        ownedByMe,
 		ManualOwnedByMe:  manual,
+		coopCap:          resolved.OnlineCoopMax,
+		onlineCap:        resolved.OnlineMax,
+		lanCap:           resolved.LanMax,
+		localCap:         resolved.LocalMax,
+		coopCapSource:    resolved.OnlineCoopSource,
+		onlineCapSource:  resolved.OnlineMaxSource,
+		lanCapSource:     resolved.LanMaxSource,
+		localCapSource:   resolved.LocalMaxSource,
 	}
 	if item.CoverURL == "" {
 		item.CoverURL = row.CoverUrl

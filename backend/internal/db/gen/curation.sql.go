@@ -171,6 +171,41 @@ func (q *Queries) ListLatestStageTransitions(ctx context.Context) ([]ListLatestS
 	return items, nil
 }
 
+const listStandingInterestsForGroup = `-- name: ListStandingInterestsForGroup :many
+SELECT user_id, game_id, interest
+FROM group_member_interests
+WHERE group_id = ?
+`
+
+type ListStandingInterestsForGroupRow struct {
+	UserID   int64  `json:"user_id"`
+	GameID   int64  `json:"game_id"`
+	Interest string `json:"interest"`
+}
+
+func (q *Queries) ListStandingInterestsForGroup(ctx context.Context, groupID int64) ([]ListStandingInterestsForGroupRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStandingInterestsForGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStandingInterestsForGroupRow{}
+	for rows.Next() {
+		var i ListStandingInterestsForGroupRow
+		if err := rows.Scan(&i.UserID, &i.GameID, &i.Interest); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStandingInterestsForMember = `-- name: ListStandingInterestsForMember :many
 SELECT game_id, interest
 FROM group_member_interests

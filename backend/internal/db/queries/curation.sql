@@ -44,6 +44,11 @@ SELECT game_id, interest
 FROM group_member_interests
 WHERE group_id = ? AND user_id = ?;
 
+-- name: ListStandingInterestsForGroup :many
+SELECT user_id, game_id, interest
+FROM group_member_interests
+WHERE group_id = ?;
+
 -- name: ListLatestStageTransitions :many
 SELECT t.game_id, t.from_stage, t.to_stage, t.changed_at
 FROM game_stage_transitions t

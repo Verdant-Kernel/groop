@@ -35,6 +35,7 @@ import {
   listGroupDiscover,
   listGroupGames,
   listGroupUpcoming,
+  listSessionFinder,
   listGroups,
   listLoginProviders,
   listUserOwnership,
@@ -65,6 +66,7 @@ import type {
   InvitePreviewBody,
   PlatformAccountBody,
   PlatformStatusBody,
+  SessionFinderItem,
   SourceRecord,
   UserBody,
   UserGameOwnershipItem,
@@ -80,7 +82,16 @@ function parseCap(value: string): number | undefined {
   return parsed;
 }
 
-function GameBadges({ game, detail }: { game: GroupGameListItem; detail?: boolean }) {
+function GameBadges({
+  game,
+  detail,
+}: {
+  game: Pick<
+    GroupGameListItem,
+    "id" | "multiplayerViaMod" | "freeToPlay" | "singleCopyFriendsPass"
+  >;
+  detail?: boolean;
+}) {
   return (
     <span className="badge-row">
       {game.multiplayerViaMod ? (
@@ -407,6 +418,21 @@ export function App() {
   const [tagFilter, setTagFilter] = useState("");
   const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [finderGames, setFinderGames] = useState<SessionFinderItem[]>([]);
+  const [rosterIds, setRosterIds] = useState<number[]>([]);
+  const [rosterGroupId, setRosterGroupId] = useState<number | null>(null);
+  const [playerCountOverride, setPlayerCountOverride] = useState("");
+  const [finderMode, setFinderMode] = useState<"any" | "coop" | "pvp" | "singleplayer">("any");
+  const [finderOwnership, setFinderOwnership] = useState<
+    "everyone" | "at_most_one_missing" | "any"
+  >("any");
+  const [finderStatuses, setFinderStatuses] = useState<string[]>([]);
+  const [excludePlaying, setExcludePlaying] = useState(false);
+  const [excludePlayed, setExcludePlayed] = useState(false);
+  const [finderShowDismissed, setFinderShowDismissed] = useState(false);
+  const [finderTags, setFinderTags] = useState<string[]>([]);
+  const [knownFinderTags, setKnownFinderTags] = useState<string[]>([]);
+  const [includeUnknownPlayerCount, setIncludeUnknownPlayerCount] = useState(false);
   const [customTagDraft, setCustomTagDraft] = useState("");
   const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
   const [gamesBusy, setGamesBusy] = useState(false);
@@ -474,6 +500,54 @@ export function App() {
       setError(errorDetail(result.error, "Could not load Needs Info"));
     }
   }, []);
+
+  const loadSessionFinder = useCallback(
+    async (
+      groupId: number,
+      members: number[],
+      playerCount: string,
+      mode: string,
+      ownership: string,
+      statuses: string[],
+      playing: boolean,
+      played: boolean,
+      dismissed: boolean,
+      tags: string[],
+      unknown: boolean,
+    ) => {
+      const override = Number(playerCount);
+      const result = await listSessionFinder({
+        path: { id: groupId },
+        query: {
+          memberIds: members.join(",") || undefined,
+          playerCount: Number.isInteger(override) && override > 0 ? override : undefined,
+          mode,
+          ownership,
+          statuses: statuses.join(",") || undefined,
+          excludePlaying: playing,
+          excludePlayed: played,
+          showDismissed: dismissed,
+          tags: tags.join(",") || undefined,
+          includeUnknownPlayerCount: unknown,
+        },
+      });
+      if (result.data) {
+        setFinderGames(result.data);
+        const nextTags = [
+          ...new Set(
+            result.data.flatMap((game) => [...(game.tags ?? []), ...(game.customTags ?? [])]),
+          ),
+        ].sort();
+        setKnownFinderTags((prev) => [...new Set([...prev, ...nextTags])].sort());
+        return;
+      }
+      setFinderGames([]);
+      if (result.error) {
+        setError(errorDetail(result.error, "Could not load Session Finder"));
+      }
+    },
+    [],
+  );
 
   const loadDiscover = useCallback(
     async (groupId: number) => {
@@ -657,6 +731,55 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!groupDetail) {
+      setRosterIds([]);
+      setRosterGroupId(null);
+      return;
+    }
+    if (rosterGroupId !== groupDetail.id) {
+      setRosterIds((groupDetail.members ?? []).map((member) => member.id));
+      setRosterGroupId(groupDetail.id);
+      setPlayerCountOverride("");
+      setFinderTags([]);
+      setKnownFinderTags([]);
+    }
+  }, [groupDetail, rosterGroupId]);
+
+  useEffect(() => {
+    if (!user || !activeGroup || view !== "session-finder" || rosterIds.length === 0) {
+      return;
+    }
+    void loadSessionFinder(
+      activeGroup.id,
+      rosterIds,
+      playerCountOverride,
+      finderMode,
+      finderOwnership,
+      finderStatuses,
+      excludePlaying,
+      excludePlayed,
+      finderShowDismissed,
+      finderTags,
+      includeUnknownPlayerCount,
+    );
+  }, [
+    user,
+    activeGroup,
+    view,
+    rosterIds,
+    playerCountOverride,
+    finderMode,
+    finderOwnership,
+    finderStatuses,
+    excludePlaying,
+    excludePlayed,
+    finderShowDismissed,
+    finderTags,
+    includeUnknownPlayerCount,
+    loadSessionFinder,
+  ]);
 
   useEffect(() => {
     if (!user || !activeGroup || view !== "games") {
@@ -849,6 +972,7 @@ export function App() {
     setOwnershipGames([]);
     setGroupGames([]);
     setUpcomingGames([]);
+    setFinderGames([]);
     setKnownCustomTags([]);
     setSelectedGame(null);
     setNavOpen(false);
@@ -1404,7 +1528,6 @@ export function App() {
     );
   }
 
-  const current = NAV.find((item) => item.id === view) ?? NAV[0];
   const isOwner = groupDetail?.role === "owner";
   const members = groupDetail?.members ?? [];
   const ownerCount = members.filter((member) => member.role === "owner").length;
@@ -2772,13 +2895,247 @@ export function App() {
             )}
           </section>
         ) : (
-          <section className="card" data-testid={`view-${view}`}>
-            <h1>{current.label}</h1>
-            <p>
-              {activeGroup
-                ? `${activeGroup.name} is the active Group.`
-                : "Create or join a Group to get started."}
-            </p>
+          <section className="card wide" data-testid="view-session-finder">
+            <h1>Session Finder</h1>
+            {!activeGroup ? (
+              <p>Create or join a Group to pick tonight&apos;s Game.</p>
+            ) : (
+              <>
+                <div className="session-roster" data-testid="session-roster">
+                  {(groupDetail?.members ?? []).map((member) => {
+                    const selected = rosterIds.includes(member.id);
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        className={selected ? "chip roster-pill active" : "chip roster-pill"}
+                        aria-pressed={selected}
+                        data-testid={`roster-member-${member.id}`}
+                        onClick={() =>
+                          setRosterIds((prev) => {
+                            if (prev.includes(member.id)) {
+                              return prev.length === 1
+                                ? prev
+                                : prev.filter((id) => id !== member.id);
+                            }
+                            return [...prev, member.id];
+                          })
+                        }
+                      >
+                        <span className="owner-avatar">{member.displayName.slice(0, 1)}</span>
+                        {member.displayName}
+                      </button>
+                    );
+                  })}
+                  <p className="game-meta" data-testid="session-player-count">
+                    {playerCountOverride.trim() || String(rosterIds.length)} players
+                  </p>
+                  <label className="player-override">
+                    Player count
+                    <input
+                      data-testid="session-player-count-override"
+                      inputMode="numeric"
+                      value={playerCountOverride}
+                      placeholder={String(rosterIds.length)}
+                      onChange={(event) => setPlayerCountOverride(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <div className="filter-bar" data-testid="session-filters">
+                  <div className="filter-row">
+                    {(
+                      [
+                        ["any", "Any multiplayer"],
+                        ["coop", "Co-op"],
+                        ["pvp", "PvP / Competitive"],
+                        ["singleplayer", "Single-player"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={finderMode === mode ? "chip active" : "chip"}
+                        aria-pressed={finderMode === mode}
+                        data-testid={`session-mode-${mode}`}
+                        onClick={() => setFinderMode(mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="filter-row">
+                    {(
+                      [
+                        ["everyone", "Everyone owns"],
+                        ["at_most_one_missing", "At most 1 missing"],
+                        ["any", "Any"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={finderOwnership === value ? "chip active" : "chip"}
+                        aria-pressed={finderOwnership === value}
+                        data-testid={`session-ownership-${value}`}
+                        onClick={() => setFinderOwnership(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="filter-row">
+                    {GROUP_STATUSES.filter((status) => status !== "dismissed").map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        className={`${finderStatuses.includes(status) ? "chip active" : "chip"} status-${status}`}
+                        aria-pressed={finderStatuses.includes(status)}
+                        data-testid={`session-status-${status}`}
+                        onClick={() =>
+                          setFinderStatuses((prev) =>
+                            prev.includes(status)
+                              ? prev.filter((item) => item !== status)
+                              : [...prev, status],
+                          )
+                        }
+                      >
+                        {formatDomainLabel(status)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={finderStatuses.includes("unset") ? "chip active" : "chip"}
+                      aria-pressed={finderStatuses.includes("unset")}
+                      data-testid="session-status-unset"
+                      onClick={() =>
+                        setFinderStatuses((prev) =>
+                          prev.includes("unset")
+                            ? prev.filter((item) => item !== "unset")
+                            : [...prev, "unset"],
+                        )
+                      }
+                    >
+                      Untracked
+                    </button>
+                    <button
+                      type="button"
+                      className={excludePlaying ? "chip exclude active" : "chip exclude"}
+                      aria-pressed={excludePlaying}
+                      data-testid="session-exclude-playing"
+                      onClick={() => setExcludePlaying((open) => !open)}
+                    >
+                      Exclude Playing
+                    </button>
+                    <button
+                      type="button"
+                      className={excludePlayed ? "chip exclude active" : "chip exclude"}
+                      aria-pressed={excludePlayed}
+                      data-testid="session-exclude-played"
+                      onClick={() => setExcludePlayed((open) => !open)}
+                    >
+                      Exclude Played
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      role="switch"
+                      aria-checked={finderShowDismissed}
+                      data-testid="session-show-dismissed"
+                      onClick={() => setFinderShowDismissed((open) => !open)}
+                    >
+                      Show dismissed: {finderShowDismissed ? "on" : "off"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      role="switch"
+                      aria-checked={includeUnknownPlayerCount}
+                      data-testid="session-include-unknown"
+                      onClick={() => setIncludeUnknownPlayerCount((open) => !open)}
+                    >
+                      Include unknown player count: {includeUnknownPlayerCount ? "on" : "off"}
+                    </button>
+                  </div>
+                  <div className="filter-row">
+                    {knownFinderTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={finderTags.includes(tag) ? "chip active" : "chip"}
+                        aria-pressed={finderTags.includes(tag)}
+                        data-testid={`session-tag-${tag}`}
+                        onClick={() =>
+                          setFinderTags((prev) =>
+                            prev.includes(tag)
+                              ? prev.filter((item) => item !== tag)
+                              : [...prev, tag],
+                          )
+                        }
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {finderGames.length === 0 ? (
+                  <p className="lede" data-testid="session-finder-empty">
+                    No Games match tonight&apos;s roster and filters.
+                  </p>
+                ) : (
+                  <ul className="games-list" data-testid="session-finder-list">
+                    {finderGames.map((game) => (
+                      <li
+                        key={game.id}
+                        className="game-row session-row"
+                        data-testid={`session-row-${game.id}`}
+                      >
+                        <span className="session-rank" data-testid={`session-rank-${game.id}`}>
+                          {game.rank}
+                        </span>
+                        {game.coverUrl ? (
+                          <img className="game-cover" src={game.coverUrl} alt="" />
+                        ) : (
+                          <span className="game-cover placeholder" />
+                        )}
+                        <span className="game-row-body">
+                          <span className="game-title">
+                            {game.name}
+                            {game.groupStatus ? (
+                              <span className={`badge status-${game.groupStatus}`}>
+                                {formatDomainLabel(game.groupStatus)}
+                              </span>
+                            ) : null}
+                            <GameBadges game={game} />
+                          </span>
+                          <span className="game-meta" data-testid={`session-cap-${game.id}`}>
+                            {game.cap.value
+                              ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
+                              : "Player cap unknown"}
+                          </span>
+                          <span className="owner-row" data-testid={`session-coverage-${game.id}`}>
+                            {(game.owners ?? []).map((owner) => (
+                              <span
+                                key={owner.userId}
+                                className="owner-avatar"
+                                title={owner.displayName}
+                              >
+                                {owner.displayName.slice(0, 1)}
+                              </span>
+                            ))}
+                            <span>
+                              {game.rosterCoverage}/{game.rosterSize} own
+                            </span>
+                          </span>
+                          <span className="game-meta" data-testid={`session-consensus-${game.id}`}>
+                            {game.keenCount} Keen · {game.passCount} Pass
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
           </section>
         )}
       </main>

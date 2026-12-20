@@ -597,6 +597,51 @@ h2 {
   border-color: var(--violet-ring);
 }
 
+.session-roster,
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.roster-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.player-override {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.player-override input {
+  width: 64px;
+}
+
+.chip.exclude.active {
+  background: rgba(196, 84, 102, 0.16);
+  border-color: rgba(226, 141, 156, 0.55);
+}
+
+.session-row {
+  cursor: default;
+  align-items: center;
+}
+
+.session-rank {
+  width: 24px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+
 .chip.interest-keen,
 .interest-label.interest-keen {
   color: #8fc89b;
