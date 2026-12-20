@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
 	"github.com/Verdant-Kernel/groop/backend/internal/api"
 	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	"github.com/Verdant-Kernel/groop/backend/internal/db"
@@ -76,7 +75,7 @@ func startServerWithOptions(t *testing.T, cfg config.Config, google ports.AuthPr
 		t.Fatalf("db: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": google}, dev.DataProvider{}, opts...)
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": google}, opts...)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	return srv
@@ -405,7 +404,7 @@ func TestSteamPrivateLibraryDetectionAndDevModePersonas(t *testing.T) {
 		t.Fatalf("dev steam callback status=%d, want 302", cbResp.StatusCode)
 	}
 	blakeStatus := getPlatformStatus(t, srv.URL, blake)
-	if len(blakeStatus.Accounts) != 1 || blakeStatus.Accounts[0].SyncedGameCount != 4 {
+	if len(blakeStatus.Accounts) != 1 || blakeStatus.Accounts[0].SyncedGameCount != 5 {
 		t.Fatalf("blake status after dev openid=%+v", blakeStatus)
 	}
 

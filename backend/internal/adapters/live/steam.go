@@ -15,11 +15,11 @@ import (
 )
 
 const (
-	openIDNS              = "http://specs.openid.net/auth/2.0"
+	openIDNS               = "http://specs.openid.net/auth/2.0"
 	openIDIdentifierSelect = "http://specs.openid.net/auth/2.0/identifier_select"
-	steamOpenIDEndpoint   = "https://steamcommunity.com/openid/login"
-	steamClaimedIDPrefix  = "https://steamcommunity.com/openid/id/"
-	steamAPIBase          = "https://api.steampowered.com"
+	steamOpenIDEndpoint    = "https://steamcommunity.com/openid/login"
+	steamClaimedIDPrefix   = "https://steamcommunity.com/openid/id/"
+	steamAPIBase           = "https://api.steampowered.com"
 )
 
 // SteamProvider talks to Steam OpenID 2.0 and the Steam Web API.

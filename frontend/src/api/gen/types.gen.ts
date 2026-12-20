@@ -89,6 +89,17 @@ export type ErrorModel = {
   type?: string;
 };
 
+export type GameCapBody = {
+  kind?: string;
+  source?: string;
+  value?: number;
+};
+
+export type GameOwnerBody = {
+  displayName: string;
+  userId: number;
+};
+
 export type GroupDetailBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -99,6 +110,54 @@ export type GroupDetailBody = {
   membersCanInvite: boolean;
   name: string;
   role: string;
+};
+
+export type GroupGameDetailBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  attribution: {
+    [key: string]: string;
+  };
+  cap: GameCapBody;
+  coverUrl: string;
+  enrichmentStatus: string;
+  freeToPlay: boolean;
+  id: number;
+  manualOwnedByMe: boolean;
+  modes: Array<string> | null;
+  modesSource?: string;
+  name: string;
+  ownedByMe: boolean;
+  ownerCount: number;
+  owners: Array<GameOwnerBody> | null;
+  releaseDate?: string;
+  releaseStage: string;
+  singlePlayerOnly: boolean;
+  sources: Array<SourceBreakdownBody> | null;
+  steamAppId?: number;
+  tags: Array<string> | null;
+};
+
+export type GroupGameListItem = {
+  cap: GameCapBody;
+  coverUrl: string;
+  enrichmentStatus: string;
+  freeToPlay: boolean;
+  id: number;
+  manualOwnedByMe: boolean;
+  modes: Array<string> | null;
+  modesSource?: string;
+  name: string;
+  ownedByMe: boolean;
+  ownerCount: number;
+  owners: Array<GameOwnerBody> | null;
+  releaseDate?: string;
+  releaseStage: string;
+  singlePlayerOnly: boolean;
+  steamAppId?: number;
+  tags: Array<string> | null;
 };
 
 export type GroupListItem = {
@@ -140,8 +199,12 @@ export type InternalSyncOutputBody = {
    */
   readonly $schema?: string;
   count: number;
+  gamesEnriched: number;
   id: number;
+  stageTransitions: number;
+  stagesRefreshed: number;
   status: string;
+  steamAccountsRefreshed: number;
 };
 
 export type InviteBody = {
@@ -193,6 +256,27 @@ export type PlatformStatusBody = {
   readonly $schema?: string;
   accounts: Array<PlatformAccountBody> | null;
   steamConfigured: boolean;
+};
+
+export type SourceBreakdownBody = {
+  record: SourceRecord;
+  source: string;
+};
+
+export type SourceRecord = {
+  coverUrl?: string;
+  freeToPlay?: boolean;
+  genres?: Array<string> | null;
+  igdbId?: number;
+  lanMax?: number;
+  localMax?: number;
+  modes?: Array<string> | null;
+  onlineCoopMax?: number;
+  onlineMax?: number;
+  releaseDate?: string;
+  releaseStage?: string;
+  singlePlayerOnly?: boolean;
+  tags?: Array<string> | null;
 };
 
 export type UpdateGroupInputBody = {
@@ -278,6 +362,30 @@ export type GroupDetailBodyWritable = {
   role: string;
 };
 
+export type GroupGameDetailBodyWritable = {
+  attribution: {
+    [key: string]: string;
+  };
+  cap: GameCapBody;
+  coverUrl: string;
+  enrichmentStatus: string;
+  freeToPlay: boolean;
+  id: number;
+  manualOwnedByMe: boolean;
+  modes: Array<string> | null;
+  modesSource?: string;
+  name: string;
+  ownedByMe: boolean;
+  ownerCount: number;
+  owners: Array<GameOwnerBody> | null;
+  releaseDate?: string;
+  releaseStage: string;
+  singlePlayerOnly: boolean;
+  sources: Array<SourceBreakdownBody> | null;
+  steamAppId?: number;
+  tags: Array<string> | null;
+};
+
 export type GroupListItemWritable = {
   id: number;
   membersCanInvite: boolean;
@@ -298,8 +406,12 @@ export type HealthOutputBodyWritable = {
 
 export type InternalSyncOutputBodyWritable = {
   count: number;
+  gamesEnriched: number;
   id: number;
+  stageTransitions: number;
+  stagesRefreshed: number;
   status: string;
+  steamAccountsRefreshed: number;
 };
 
 export type InviteBodyWritable = {
@@ -567,6 +679,33 @@ export type ListDevUsersResponses = {
 
 export type ListDevUsersResponse = ListDevUsersResponses[keyof ListDevUsersResponses];
 
+export type RefreshGameMetadataData = {
+  body?: never;
+  path: {
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/games/{gameId}/refresh-metadata';
+};
+
+export type RefreshGameMetadataErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type RefreshGameMetadataError = RefreshGameMetadataErrors[keyof RefreshGameMetadataErrors];
+
+export type RefreshGameMetadataResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type RefreshGameMetadataResponse = RefreshGameMetadataResponses[keyof RefreshGameMetadataResponses];
+
 export type ListGroupsData = {
   body?: never;
   path?: never;
@@ -697,6 +836,64 @@ export type UpdateGroupResponses = {
 };
 
 export type UpdateGroupResponse = UpdateGroupResponses[keyof UpdateGroupResponses];
+
+export type ListGroupGamesData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: {
+    q?: string;
+    includeSinglePlayer?: boolean;
+  };
+  url: '/api/groups/{id}/games';
+};
+
+export type ListGroupGamesErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListGroupGamesError = ListGroupGamesErrors[keyof ListGroupGamesErrors];
+
+export type ListGroupGamesResponses = {
+  /**
+   * OK
+   */
+  200: Array<GroupGameListItem> | null;
+};
+
+export type ListGroupGamesResponse = ListGroupGamesResponses[keyof ListGroupGamesResponses];
+
+export type GetGroupGameData = {
+  body?: never;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/games/{gameId}';
+};
+
+export type GetGroupGameErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type GetGroupGameError = GetGroupGameErrors[keyof GetGroupGameErrors];
+
+export type GetGroupGameResponses = {
+  /**
+   * OK
+   */
+  200: GroupGameDetailBody;
+};
+
+export type GetGroupGameResponse = GetGroupGameResponses[keyof GetGroupGameResponses];
 
 export type GetGroupInviteData = {
   body?: never;

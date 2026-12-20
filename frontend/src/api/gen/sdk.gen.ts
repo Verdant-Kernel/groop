@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddManualOwnershipData, AddManualOwnershipErrors, AddManualOwnershipResponses, AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthLinkStartData, AuthLinkStartErrors, AuthLinkStartResponses, AuthStartData, AuthStartErrors, AuthStartResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DevConnectSteamData, DevConnectSteamErrors, DevConnectSteamResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetGroupData, GetGroupErrors, GetGroupInviteData, GetGroupInviteErrors, GetGroupInviteResponses, GetGroupResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, GetPlatformStatusData, GetPlatformStatusErrors, GetPlatformStatusResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LeaveGroupData, LeaveGroupErrors, LeaveGroupResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, ListUserOwnershipData, ListUserOwnershipErrors, ListUserOwnershipResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewInviteData, PreviewInviteErrors, PreviewInviteResponses, RemoveGroupMemberData, RemoveGroupMemberErrors, RemoveGroupMemberResponses, RemoveManualOwnershipData, RemoveManualOwnershipErrors, RemoveManualOwnershipResponses, RotateGroupInviteData, RotateGroupInviteErrors, RotateGroupInviteResponses, SteamConnectCallbackData, SteamConnectCallbackErrors, SteamConnectCallbackResponses, SteamConnectStartData, SteamConnectStartErrors, SteamConnectStartResponses, SyncSteamData, SyncSteamErrors, SyncSteamResponses, UnlinkPlatformAccountData, UnlinkPlatformAccountErrors, UnlinkPlatformAccountResponses, UpdateGroupData, UpdateGroupErrors, UpdateGroupMemberData, UpdateGroupMemberErrors, UpdateGroupMemberResponses, UpdateGroupResponses } from './types.gen';
+import type { AddManualOwnershipData, AddManualOwnershipErrors, AddManualOwnershipResponses, AuthCallbackData, AuthCallbackErrors, AuthCallbackResponses, AuthLinkStartData, AuthLinkStartErrors, AuthLinkStartResponses, AuthStartData, AuthStartErrors, AuthStartResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DevConnectSteamData, DevConnectSteamErrors, DevConnectSteamResponses, DevLoginData, DevLoginErrors, DevLoginResponses, GetGroupData, GetGroupErrors, GetGroupGameData, GetGroupGameErrors, GetGroupGameResponses, GetGroupInviteData, GetGroupInviteErrors, GetGroupInviteResponses, GetGroupResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMeData, GetMeErrors, GetMeResponses, GetPlatformStatusData, GetPlatformStatusErrors, GetPlatformStatusResponses, InternalSyncData, InternalSyncErrors, InternalSyncResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LeaveGroupData, LeaveGroupErrors, LeaveGroupResponses, ListDevUsersData, ListDevUsersErrors, ListDevUsersResponses, ListGroupGamesData, ListGroupGamesErrors, ListGroupGamesResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLoginProvidersData, ListLoginProvidersErrors, ListLoginProvidersResponses, ListUserOwnershipData, ListUserOwnershipErrors, ListUserOwnershipResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewInviteData, PreviewInviteErrors, PreviewInviteResponses, RefreshGameMetadataData, RefreshGameMetadataErrors, RefreshGameMetadataResponses, RemoveGroupMemberData, RemoveGroupMemberErrors, RemoveGroupMemberResponses, RemoveManualOwnershipData, RemoveManualOwnershipErrors, RemoveManualOwnershipResponses, RotateGroupInviteData, RotateGroupInviteErrors, RotateGroupInviteResponses, SteamConnectCallbackData, SteamConnectCallbackErrors, SteamConnectCallbackResponses, SteamConnectStartData, SteamConnectStartErrors, SteamConnectStartResponses, SyncSteamData, SyncSteamErrors, SyncSteamResponses, UnlinkPlatformAccountData, UnlinkPlatformAccountErrors, UnlinkPlatformAccountResponses, UpdateGroupData, UpdateGroupErrors, UpdateGroupMemberData, UpdateGroupMemberErrors, UpdateGroupMemberResponses, UpdateGroupResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
   /**
@@ -66,6 +66,11 @@ export const devConnectSteam = <ThrowOnError extends boolean = false>(options?: 
 export const listDevUsers = <ThrowOnError extends boolean = false>(options?: Options<ListDevUsersData, ThrowOnError>): RequestResult<ListDevUsersResponses, ListDevUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListDevUsersResponses, ListDevUsersErrors, ThrowOnError>({ url: '/api/dev/users', ...options });
 
 /**
+ * Refresh metadata for one Game from external sources
+ */
+export const refreshGameMetadata = <ThrowOnError extends boolean = false>(options: Options<RefreshGameMetadataData, ThrowOnError>): RequestResult<RefreshGameMetadataResponses, RefreshGameMetadataErrors, ThrowOnError> => (options.client ?? client).post<RefreshGameMetadataResponses, RefreshGameMetadataErrors, ThrowOnError>({ url: '/api/games/{gameId}/refresh-metadata', ...options });
+
+/**
  * List Groups for the current User
  */
 export const listGroups = <ThrowOnError extends boolean = false>(options?: Options<ListGroupsData, ThrowOnError>): RequestResult<ListGroupsResponses, ListGroupsErrors, ThrowOnError> => (options?.client ?? client).get<ListGroupsResponses, ListGroupsErrors, ThrowOnError>({ url: '/api/groups', ...options });
@@ -103,6 +108,16 @@ export const updateGroup = <ThrowOnError extends boolean = false>(options: Optio
     ...options.headers
   }
 });
+
+/**
+ * List Games owned by Members of a Group
+ */
+export const listGroupGames = <ThrowOnError extends boolean = false>(options: Options<ListGroupGamesData, ThrowOnError>): RequestResult<ListGroupGamesResponses, ListGroupGamesErrors, ThrowOnError> => (options.client ?? client).get<ListGroupGamesResponses, ListGroupGamesErrors, ThrowOnError>({ url: '/api/groups/{id}/games', ...options });
+
+/**
+ * Get a Group Game with source provenance
+ */
+export const getGroupGame = <ThrowOnError extends boolean = false>(options: Options<GetGroupGameData, ThrowOnError>): RequestResult<GetGroupGameResponses, GetGroupGameErrors, ThrowOnError> => (options.client ?? client).get<GetGroupGameResponses, GetGroupGameErrors, ThrowOnError>({ url: '/api/groups/{id}/games/{gameId}', ...options });
 
 /**
  * Retrieve a Group Invite Link

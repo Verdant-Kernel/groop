@@ -23,6 +23,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
+	"github.com/Verdant-Kernel/groop/backend/internal/adapters/live"
 	"github.com/Verdant-Kernel/groop/backend/internal/auth"
 	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	gendb "github.com/Verdant-Kernel/groop/backend/internal/db/gen"
@@ -36,8 +37,10 @@ type Server struct {
 	db           *sql.DB
 	q            *gendb.Queries
 	login        map[string]ports.AuthProvider
-	data         ports.ExternalDataProvider
 	steam        ports.SteamProvider
+	pcgw         ports.MetadataSource
+	igdb         ports.MetadataSource
+	steamStore   ports.MetadataSource
 	now          func() time.Time
 	steamSyncing sync.Map
 	secure       bool
@@ -62,8 +65,17 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithMetadata sets the PCGamingWiki, IGDB, and Steam Store metadata sources.
+func WithMetadata(pcgw, igdb, steamStore ports.MetadataSource) Option {
+	return func(s *Server) {
+		s.pcgw = pcgw
+		s.igdb = igdb
+		s.steamStore = steamStore
+	}
+}
+
 // New builds the chi router and Huma API. db may be nil only for OpenAPI export.
-func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, dataProvider ports.ExternalDataProvider, opts ...Option) (http.Handler, huma.API) {
+func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, opts ...Option) (http.Handler, huma.API) {
 	var q *gendb.Queries
 	if sqlDB != nil {
 		q = gendb.New(sqlDB)
@@ -76,12 +88,20 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 		db:     sqlDB,
 		q:      q,
 		login:  login,
-		data:   dataProvider,
 		now:    time.Now,
 		secure: !cfg.DevMode,
 	}
 	if cfg.DevMode {
 		s.steam = dev.SteamProvider{}
+		s.pcgw = dev.PCGWProvider{}
+		s.igdb = dev.IGDBProvider{}
+		s.steamStore = dev.SteamStoreProvider{}
+	} else {
+		s.pcgw = live.NewPCGamingWiki()
+		s.steamStore = live.NewSteamStore()
+		if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
+			s.igdb = live.NewIGDB(cfg.IGDBClientID, cfg.IGDBClientSecret)
+		}
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -101,6 +121,7 @@ func New(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProvider, 
 	s.register(api)
 	s.registerGroups(api)
 	s.registerPlatform(api)
+	s.registerGames(api)
 	if cfg.DevMode && sqlDB != nil {
 		if err := s.seedDevGroups(context.Background()); err != nil {
 			panic(err)
@@ -508,9 +529,13 @@ type InternalSyncInput struct {
 // InternalSyncOutput reports the finished sync run.
 type InternalSyncOutput struct {
 	Body struct {
-		ID     int64  `json:"id"`
-		Status string `json:"status"`
-		Count  int    `json:"count"`
+		ID                     int64  `json:"id"`
+		Status                 string `json:"status"`
+		Count                  int    `json:"count"`
+		SteamAccountsRefreshed int    `json:"steamAccountsRefreshed"`
+		GamesEnriched          int    `json:"gamesEnriched"`
+		StagesRefreshed        int    `json:"stagesRefreshed"`
+		StageTransitions       int    `json:"stageTransitions"`
 	}
 }
 
@@ -518,7 +543,7 @@ func (s *Server) internalSync(ctx context.Context, in *InternalSyncInput) (*Inte
 	if !tokenOK(in.Token, s.cfg.InternalSyncToken) {
 		return nil, huma.Error401Unauthorized("unauthorized")
 	}
-	if s.q == nil || (s.cfg.DevMode && s.data == nil) {
+	if s.q == nil {
 		return nil, huma.Error503ServiceUnavailable("sync unavailable")
 	}
 
@@ -527,16 +552,23 @@ func (s *Server) internalSync(ctx context.Context, in *InternalSyncInput) (*Inte
 		return nil, huma.Error500InternalServerError("sync start failed")
 	}
 
-	var records []ports.ExternalRecord
-	var fetchErr error
-	if s.cfg.DevMode {
-		records, fetchErr = s.data.Fetch(ctx)
-	}
+	steamN, steamErr := s.refreshDueSteamAccounts(ctx)
+	enriched, enrichErr := s.enrichUnenrichedBatch(ctx)
+	stages, transitions, stageErr := s.refreshPreReleaseBatch(ctx)
 	status := "ok"
 	var errText sql.NullString
-	if fetchErr != nil {
+	var syncErr error
+	switch {
+	case steamErr != nil:
+		syncErr = steamErr
+	case enrichErr != nil:
+		syncErr = enrichErr
+	case stageErr != nil:
+		syncErr = stageErr
+	}
+	if syncErr != nil {
 		status = "error"
-		errText = sql.NullString{String: fetchErr.Error(), Valid: true}
+		errText = sql.NullString{String: syncErr.Error(), Valid: true}
 	}
 	if err := s.q.FinishSyncRun(ctx, gendb.FinishSyncRunParams{
 		Status: status,
@@ -545,14 +577,18 @@ func (s *Server) internalSync(ctx context.Context, in *InternalSyncInput) (*Inte
 	}); err != nil {
 		return nil, huma.Error500InternalServerError("sync finish failed")
 	}
-	if fetchErr != nil {
+	if syncErr != nil {
 		return nil, huma.Error502BadGateway("sync failed")
 	}
 
 	out := &InternalSyncOutput{}
 	out.Body.ID = run.ID
 	out.Body.Status = status
-	out.Body.Count = len(records)
+	out.Body.SteamAccountsRefreshed = steamN
+	out.Body.GamesEnriched = enriched
+	out.Body.StagesRefreshed = stages
+	out.Body.StageTransitions = transitions
+	out.Body.Count = steamN + enriched + stages
 	return out, nil
 }
 

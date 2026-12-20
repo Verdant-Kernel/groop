@@ -31,7 +31,7 @@ func main() {
 				log.Fatal(err)
 			}
 			cfg := mustConfig(opts)
-			login, dataProvider, apiOpts := providers(cfg)
+			login, apiOpts := providers(cfg)
 
 			ctx := context.Background()
 			sqlDB, err := db.Open(ctx, cfg.DBPath)
@@ -40,7 +40,7 @@ func main() {
 			}
 			defer func() { _ = sqlDB.Close() }()
 
-			handler, _ := api.New(cfg, sqlDB, login, dataProvider, apiOpts...)
+			handler, _ := api.New(cfg, sqlDB, login, apiOpts...)
 			srv := &http.Server{
 				Addr:              api.ListenAddr(cfg.Port),
 				Handler:           handler,
@@ -58,8 +58,8 @@ func main() {
 		Short: "Print the OpenAPI 3.1 JSON spec without starting the listener",
 		Run: func(_ *cobra.Command, _ []string) {
 			cfg := mustConfig(&Options{})
-			login, dataProvider, apiOpts := providers(cfg)
-			_, apiInst := api.New(cfg, nil, login, dataProvider, apiOpts...)
+			login, apiOpts := providers(cfg)
+			_, apiInst := api.New(cfg, nil, login, apiOpts...)
 			spec, err := api.OpenAPIJSON(apiInst)
 			if err != nil {
 				log.Fatal(err)
@@ -85,12 +85,12 @@ func mustConfig(opts *Options) config.Config {
 	return cfg
 }
 
-func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.ExternalDataProvider, []api.Option) {
+func providers(cfg config.Config) (map[string]ports.AuthProvider, []api.Option) {
 	if cfg.DevMode {
 		return map[string]ports.AuthProvider{
 			"google":  dev.NewOAuthProvider("google"),
 			"discord": dev.NewOAuthProvider("discord"),
-		}, dev.DataProvider{}, []api.Option{api.WithSteam(dev.SteamProvider{})}
+		}, []api.Option{api.WithSteam(dev.SteamProvider{})}
 	}
 	login := map[string]ports.AuthProvider{}
 	if cfg.OIDCClientID != "" {
@@ -103,5 +103,5 @@ func providers(cfg config.Config) (map[string]ports.AuthProvider, ports.External
 	if cfg.SteamWebAPIKey != "" && cfg.SteamReturnURL != "" {
 		opts = append(opts, api.WithSteam(live.NewSteamProvider(cfg.SteamWebAPIKey, cfg.SteamReturnURL)))
 	}
-	return login, live.NewDataProvider(cfg.ExternalDataBaseURL, cfg.ExternalDataAPIKey), opts
+	return login, opts
 }

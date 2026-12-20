@@ -28,10 +28,10 @@ type Config struct {
 	SteamWebAPIKey string
 	SteamReturnURL string
 
-	EmailAllowlist []string
+	IGDBClientID     string
+	IGDBClientSecret string
 
-	ExternalDataBaseURL string
-	ExternalDataAPIKey  string
+	EmailAllowlist []string
 }
 
 // Load reads configuration from the environment, applying development defaults.
@@ -64,9 +64,9 @@ func Load() (Config, error) {
 		DiscordRedirectURL:  discordRedirectURL,
 		SteamWebAPIKey:      strings.TrimSpace(os.Getenv("STEAM_WEB_API_KEY")),
 		SteamReturnURL:      env("STEAM_RETURN_URL", steamReturnFallback),
+		IGDBClientID:        strings.TrimSpace(os.Getenv("IGDB_CLIENT_ID")),
+		IGDBClientSecret:    strings.TrimSpace(os.Getenv("IGDB_CLIENT_SECRET")),
 		EmailAllowlist:      parseAllowlist(os.Getenv("EMAIL_ALLOWLIST")),
-		ExternalDataBaseURL: os.Getenv("EXTERNAL_DATA_BASE_URL"),
-		ExternalDataAPIKey:  os.Getenv("EXTERNAL_DATA_API_KEY"),
 	}
 
 	if !cfg.DevMode {
