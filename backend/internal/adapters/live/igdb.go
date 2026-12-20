@@ -347,9 +347,9 @@ func discoverWhere(q ports.DiscoverQuery) string {
 	case "early_access":
 		parts = append(parts, `(game_status = 4 | status = 4)`)
 	case "upcoming":
-		parts = append(parts, `first_release_date > `+now)
+		parts = append(parts, `(first_release_date > `+now+` & (game_status != 4 | game_status = null) & (status != 4 | status = null))`)
 	case "released":
-		parts = append(parts, `(game_status != 4 & status != 4 & (first_release_date = null | first_release_date <= `+now+`))`)
+		parts = append(parts, `((game_status != 4 | game_status = null) & (status != 4 | status = null) & (first_release_date = null | first_release_date <= `+now+`))`)
 	}
 	return strings.Join(parts, " & ")
 }

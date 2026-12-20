@@ -27,6 +27,9 @@ type trackedGame struct {
 	Cap         struct {
 		Value *int `json:"value"`
 	} `json:"cap"`
+	Sources []struct {
+		Source string `json:"source"`
+	} `json:"sources"`
 }
 
 func TestDiscoverAnnotatesGroupPoolOwnershipAndFilters(t *testing.T) {
@@ -85,6 +88,15 @@ func TestTrackImportsEnrichesAndSetsGroupStatusIdempotently(t *testing.T) {
 	}
 	if tracked.Cap.Value == nil || *tracked.Cap.Value != 15 {
 		t.Fatalf("tracked cap=%v, want 15 after enrichment", tracked.Cap.Value)
+	}
+	gotSources := map[string]bool{}
+	for _, src := range tracked.Sources {
+		gotSources[src.Source] = true
+	}
+	for _, want := range []string{"PCGamingWiki", "IGDB", "Steam Store"} {
+		if !gotSources[want] {
+			t.Fatalf("tracked sources=%v, missing %s", tracked.Sources, want)
+		}
 	}
 
 	again := trackDiscover(t, srv.URL, ada, 1, among.IGDBID, "backlog")

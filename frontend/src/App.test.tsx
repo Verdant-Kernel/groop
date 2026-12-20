@@ -1607,6 +1607,10 @@ test("Discover searches IGDB with filters, annotates Group pool rows, and Tracks
   await waitFor(() => {
     expect(screen.getByTestId("discover-in-group-1942").textContent).toContain("Watching");
   });
+  fireEvent.click(screen.getByTestId("discover-track-backlog-1942"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-in-group-1942").textContent).toContain("Backlog");
+  });
 
   fireEvent.click(screen.getByTestId("discover-mode-coop"));
   fireEvent.change(screen.getByTestId("discover-player-count"), { target: { value: "4" } });

@@ -105,7 +105,7 @@ func (s *Server) listGroupDiscover(ctx context.Context, in *listGroupDiscoverInp
 	out := make([]DiscoverHitBody, 0, len(hits))
 	for _, hit := range hits {
 		item := discoverHitBody(hit)
-		game, found, lookupErr := s.localGameForHit(ctx, hit)
+		game, found, lookupErr := localGameForHit(ctx, s.q, hit)
 		if lookupErr != nil {
 			return nil, huma.Error500InternalServerError("game lookup failed")
 		}
@@ -146,14 +146,17 @@ func (s *Server) trackDiscoverGame(ctx context.Context, in *trackDiscoverInput) 
 		}
 		return nil, huma.Error502BadGateway("discover lookup failed")
 	}
-	game, err := s.importDiscoverHit(ctx, hit)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("game import failed")
 	}
-	if err := s.enrichGames(ctx, []gendb.Game{game}, true); err != nil {
-		return nil, huma.Error502BadGateway("metadata refresh failed")
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	game, err := importDiscoverHit(ctx, q, hit)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("game import failed")
 	}
-	if err := s.q.UpsertGroupGameStatus(ctx, gendb.UpsertGroupGameStatusParams{
+	if err := q.UpsertGroupGameStatus(ctx, gendb.UpsertGroupGameStatusParams{
 		GroupID:   in.ID,
 		GameID:    game.ID,
 		Status:    sql.NullString{String: status, Valid: true},
@@ -161,16 +164,22 @@ func (s *Server) trackDiscoverGame(ctx context.Context, in *trackDiscoverInput) 
 	}); err != nil {
 		return nil, huma.Error500InternalServerError("group status update failed")
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, huma.Error500InternalServerError("game import failed")
+	}
+	if err := s.enrichGames(ctx, []gendb.Game{game}, true); err != nil {
+		return nil, huma.Error502BadGateway("metadata refresh failed")
+	}
 	return s.getGroupGame(ctx, &groupGameInput{Session: in.Session, ID: in.ID, GameID: game.ID})
 }
 
-func (s *Server) importDiscoverHit(ctx context.Context, hit ports.DiscoverHit) (gendb.Game, error) {
-	game, found, err := s.localGameForHit(ctx, hit)
+func importDiscoverHit(ctx context.Context, q *gendb.Queries, hit ports.DiscoverHit) (gendb.Game, error) {
+	game, found, err := localGameForHit(ctx, q, hit)
 	if err != nil {
 		return gendb.Game{}, err
 	}
 	if found {
-		if err := s.q.AttachDiscoveredGameIDs(ctx, gendb.AttachDiscoveredGameIDsParams{
+		if err := q.AttachDiscoveredGameIDs(ctx, gendb.AttachDiscoveredGameIDsParams{
 			IgdbID:     sql.NullInt64{Int64: hit.IGDBID, Valid: hit.IGDBID > 0},
 			SteamAppID: sql.NullInt64{Int64: hit.SteamAppID, Valid: hit.SteamAppID > 0},
 			Name:       hit.Name,
@@ -179,9 +188,9 @@ func (s *Server) importDiscoverHit(ctx context.Context, hit ports.DiscoverHit) (
 		}); err != nil {
 			return gendb.Game{}, err
 		}
-		return s.q.GetGameMetadata(ctx, game.ID)
+		return q.GetGameMetadata(ctx, game.ID)
 	}
-	return s.q.InsertDiscoveredGame(ctx, gendb.InsertDiscoveredGameParams{
+	return q.InsertDiscoveredGame(ctx, gendb.InsertDiscoveredGameParams{
 		IgdbID:     sql.NullInt64{Int64: hit.IGDBID, Valid: hit.IGDBID > 0},
 		SteamAppID: sql.NullInt64{Int64: hit.SteamAppID, Valid: hit.SteamAppID > 0},
 		Name:       hit.Name,
@@ -189,9 +198,9 @@ func (s *Server) importDiscoverHit(ctx context.Context, hit ports.DiscoverHit) (
 	})
 }
 
-func (s *Server) localGameForHit(ctx context.Context, hit ports.DiscoverHit) (gendb.Game, bool, error) {
+func localGameForHit(ctx context.Context, q *gendb.Queries, hit ports.DiscoverHit) (gendb.Game, bool, error) {
 	if hit.IGDBID > 0 {
-		game, err := s.q.GetGameByIGDBID(ctx, sql.NullInt64{Int64: hit.IGDBID, Valid: true})
+		game, err := q.GetGameByIGDBID(ctx, sql.NullInt64{Int64: hit.IGDBID, Valid: true})
 		if err == nil {
 			return game, true, nil
 		}
@@ -200,7 +209,7 @@ func (s *Server) localGameForHit(ctx context.Context, hit ports.DiscoverHit) (ge
 		}
 	}
 	if hit.SteamAppID > 0 {
-		game, err := s.q.GetGameBySteamAppID(ctx, sql.NullInt64{Int64: hit.SteamAppID, Valid: true})
+		game, err := q.GetGameBySteamAppID(ctx, sql.NullInt64{Int64: hit.SteamAppID, Valid: true})
 		if err == nil {
 			return game, true, nil
 		}

@@ -2302,54 +2302,46 @@ export function App() {
                             </span>
                           </span>
                           <span className="discover-actions">
-                            <button
-                              type="button"
-                              className="btn"
-                              data-testid={`discover-track-watching-${hit.igdbId}`}
-                              disabled={discoverBusy}
-                              onClick={() => {
-                                setError(null);
-                                setDiscoverBusy(true);
-                                void trackDiscoverGame({
-                                  path: { id: activeGroup.id },
-                                  body: { igdbId: hit.igdbId, status: "watching" },
-                                })
-                                  .then((result) => {
-                                    if (!result.data) {
-                                      setError(errorDetail(result.error, "Could not Track Game"));
-                                      return;
-                                    }
-                                    return loadDiscover(activeGroup.id);
+                            {(
+                              [
+                                [
+                                  "watching",
+                                  "Track Watching",
+                                  `discover-track-watching-${hit.igdbId}`,
+                                ],
+                                [
+                                  "backlog",
+                                  "Track Backlog",
+                                  `discover-track-backlog-${hit.igdbId}`,
+                                ],
+                              ] as const
+                            ).map(([status, label, testId]) => (
+                              <button
+                                key={status}
+                                type="button"
+                                className="btn"
+                                data-testid={testId}
+                                disabled={discoverBusy}
+                                onClick={() => {
+                                  setError(null);
+                                  setDiscoverBusy(true);
+                                  void trackDiscoverGame({
+                                    path: { id: activeGroup.id },
+                                    body: { igdbId: hit.igdbId, status },
                                   })
-                                  .finally(() => setDiscoverBusy(false));
-                              }}
-                            >
-                              Track Watching
-                            </button>
-                            <button
-                              type="button"
-                              className="btn"
-                              data-testid={`discover-track-backlog-${hit.igdbId}`}
-                              disabled={discoverBusy}
-                              onClick={() => {
-                                setError(null);
-                                setDiscoverBusy(true);
-                                void trackDiscoverGame({
-                                  path: { id: activeGroup.id },
-                                  body: { igdbId: hit.igdbId, status: "backlog" },
-                                })
-                                  .then((result) => {
-                                    if (!result.data) {
-                                      setError(errorDetail(result.error, "Could not Track Game"));
-                                      return;
-                                    }
-                                    return loadDiscover(activeGroup.id);
-                                  })
-                                  .finally(() => setDiscoverBusy(false));
-                              }}
-                            >
-                              Track Backlog
-                            </button>
+                                    .then((result) => {
+                                      if (!result.data) {
+                                        setError(errorDetail(result.error, "Could not Track Game"));
+                                        return;
+                                      }
+                                      return loadDiscover(activeGroup.id);
+                                    })
+                                    .finally(() => setDiscoverBusy(false));
+                                }}
+                              >
+                                {label}
+                              </button>
+                            ))}
                           </span>
                         </div>
                       </li>

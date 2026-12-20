@@ -130,8 +130,11 @@ func TestIGDBStructuredSearchSerializesFiltersAndSteamIDs(t *testing.T) {
 	if !strings.Contains(gameQuery, `search "among"`) {
 		t.Fatalf("search query=%s", gameQuery)
 	}
-	if !strings.Contains(gameQuery, "multiplayer_modes") || !strings.Contains(gameQuery, "game_modes") {
+	if !strings.Contains(gameQuery, "multiplayer_modes") || !strings.Contains(gameQuery, "game_modes = (2,3,4,5,6)") {
 		t.Fatalf("structured fields missing: %s", gameQuery)
+	}
+	if !strings.Contains(gameQuery, "game_status") || !strings.Contains(gameQuery, "first_release_date") {
+		t.Fatalf("release stage filter missing: %s", gameQuery)
 	}
 	if !strings.Contains(gameQuery, "onlinemax") && !strings.Contains(gameQuery, "onlinecoopmax") {
 		t.Fatalf("player count filter missing: %s", gameQuery)
