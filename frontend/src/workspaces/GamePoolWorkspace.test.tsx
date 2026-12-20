@@ -864,6 +864,52 @@ test("inline parent callbacks do not reload Games or Needs Info in a loop", asyn
   expect(installed.requests.length).toBe(afterLoad);
 });
 
+test("late Metadata Correction reload keeps the newer Games search and stays on the list", async () => {
+  const installed = install();
+  let releaseSave: (() => void) | undefined;
+  const saveGate = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  let heldSave = false;
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (request.method === "PUT" && url.pathname === "/api/groups/1/games/4/correction") {
+      heldSave = true;
+      await saveGate;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-4"));
+  await waitFor(() => {
+    expect(screen.getByTestId("correction-form")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("correction-online-max"), { target: { value: "6" } });
+  fireEvent.click(screen.getByTestId("save-correction"));
+  await waitFor(() => {
+    expect(heldSave).toBe(true);
+  });
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-list")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("games-search"), { target: { value: "hell" } });
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+  });
+
+  releaseSave?.();
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).toContain("HELLDIVERS 2");
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+    expect(screen.queryByTestId("game-detail")).toBeNull();
+  });
+});
+
 test("deep-linked routedGameId opens Game detail and null closes it", async () => {
   install();
   const { rerender } = render(
