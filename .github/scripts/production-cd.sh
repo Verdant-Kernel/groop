@@ -544,35 +544,52 @@ cloud_run_log_filter() {
     "$CLOUD_RUN_SERVICE" "$GCP_REGION" "$1"
 }
 
-# 0 = running, 1 = not running, 2 = log read failed.
-cloud_run_instance_running() {
-  local start shut
-  start="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"Starting new instance"')")" || return 2
-  shut="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"litestream shut down"')")" || return 2
-  # Compare as RFC3339 datetimes; bash string order breaks when one side has fractional seconds.
-  if printf '%s\n%s\n' "$start" "$shut" | python3 -c '
-import sys
-from datetime import datetime
-
-def parse(raw: str):
-    raw = raw.strip()
-    if not raw:
-        return None
-    return datetime.fromisoformat(raw.replace("Z", "+00:00"))
-
-lines = (sys.stdin.read().splitlines() + ["", ""])[:2]
-start, shut = parse(lines[0]), parse(lines[1])
-sys.exit(0 if start is not None and (shut is None or start > shut) else 1)
-'; then
-    return 0
+# Prints the latest container instance count. Exit 2 = API failure, 3 = no metric points
+# (absence of data is not proof of zero instances).
+cloud_run_instance_count() {
+  local token end start raw
+  token="$(gcloud auth print-access-token)" || return 2
+  end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  start="$(date -u -d '15 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
+  if ! raw="$(curl -sS -f -G \
+    "https://monitoring.googleapis.com/v3/projects/${GCP_PROJECT_ID}/timeSeries" \
+    --data-urlencode "filter=metric.type=\"run.googleapis.com/container/instance_count\" AND resource.labels.service_name=\"${CLOUD_RUN_SERVICE}\" AND resource.labels.location=\"${GCP_REGION}\"" \
+    --data-urlencode "interval.startTime=${start}" \
+    --data-urlencode "interval.endTime=${end}" \
+    -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/json")"; then
+    echo "Could not read Cloud Run instance_count metric" >&2
+    return 2
   fi
-  return 1
+  printf '%s' "$raw" | python3 -c '
+import json, sys
+
+data = json.load(sys.stdin)
+series = data.get("timeSeries") or []
+latest = None
+for ts in series:
+    points = ts.get("points") or []
+    if not points:
+        continue
+    value = points[0].get("value") or {}
+    raw = value.get("int64Value")
+    if raw is None:
+        raw = value.get("doubleValue")
+    if raw is None:
+        continue
+    n = int(float(raw))
+    latest = n if latest is None else max(latest, n)
+if latest is None:
+    sys.exit(3)
+print(latest)
+'
 }
 
 # 0 = shutdown seen, 1 = not yet, 2 = log read failed.
 litestream_shutdown_since() {
   local since="$1" ts
-  ts="$(latest_log_timestamp "$(cloud_run_log_filter "timestamp>=\"${since}\" AND textPayload:\"litestream shut down\"")")" || return 2
+  # Exclusive lower bound so a prior shut in the same second cannot count as this drain.
+  ts="$(latest_log_timestamp "$(cloud_run_log_filter "timestamp>\"${since}\" AND textPayload:\"litestream shut down\"")")" || return 2
   [[ -n "$ts" ]]
 }
 
@@ -583,24 +600,30 @@ wait_for_cloud_run_drain() {
   local grace="${DRAIN_IDLE_GRACE_SECONDS:-15}"
   local deadline=$((SECONDS + timeout))
   local grace_at=$((SECONDS + grace))
-  local shut_rc running_rc
+  local shut_rc count_rc count saw_writer=0
   while (( SECONDS < deadline )); do
     shut_rc=0
-    running_rc=0
+    count_rc=0
+    count="$(cloud_run_instance_count)" || count_rc=$?
     litestream_shutdown_since "$started_at" || shut_rc=$?
-    cloud_run_instance_running || running_rc=$?
-    if [[ "$shut_rc" -eq 2 || "$running_rc" -eq 2 ]]; then
+    if [[ "$shut_rc" -eq 2 || "$count_rc" -eq 2 ]]; then
       echo "Could not tell whether Cloud Run is still running" >&2
       return 1
     fi
-    if [[ "$shut_rc" -eq 0 && "$running_rc" -eq 1 ]]; then
-      echo "Cloud Run drained after Litestream shutdown"
-      return 0
+    if [[ "$count_rc" -eq 0 && "$count" -gt 0 ]]; then
+      saw_writer=1
     fi
-    # Scale-to-zero often leaves no instance, so this drain produces no new shutdown log.
-    if (( SECONDS >= grace_at )) && [[ "$running_rc" -eq 1 ]]; then
-      echo "Cloud Run already had no running instance"
-      return 0
+    # Positive proof: metric point with value 0. Missing metric points are not idle.
+    if [[ "$count_rc" -eq 0 && "$count" -eq 0 ]]; then
+      if [[ "$shut_rc" -eq 0 ]]; then
+        echo "Cloud Run drained after Litestream shutdown"
+        return 0
+      fi
+      # Scale-to-zero already idle: no writer was observed, so no flush log is expected.
+      if (( SECONDS >= grace_at && saw_writer == 0 )); then
+        echo "Cloud Run already had no running instance"
+        return 0
+      fi
     fi
     sleep "$poll"
   done
@@ -609,26 +632,34 @@ wait_for_cloud_run_drain() {
 }
 
 ensure_drain_log_access() {
-  local perms
+  local perms missing=()
   if ! perms="$(gcloud iam roles describe "${CLOUD_RUN_SERVICE}Deploy" \
     --project="$GCP_PROJECT_ID" \
     --format='value(includedPermissions)' 2>/dev/null)"; then
     return 0
   fi
-  if printf '%s' "$perms" | grep -q 'logging.logEntries.list'; then
+  if ! printf '%s' "$perms" | grep -q 'logging.logEntries.list'; then
+    missing+=(logging.logEntries.list)
+  fi
+  if ! printf '%s' "$perms" | grep -q 'monitoring.timeSeries.list'; then
+    missing+=(monitoring.timeSeries.list)
+  fi
+  if [[ "${#missing[@]}" -eq 0 ]]; then
     return 0
   fi
+  local joined
+  joined="$(IFS=,; echo "${missing[*]}")"
   gcloud iam roles update "${CLOUD_RUN_SERVICE}Deploy" \
     --project="$GCP_PROJECT_ID" \
-    --add-permissions=logging.logEntries.list \
+    --add-permissions="$joined" \
     --quiet
-  # shortcut: custom-role grants can take a few seconds to apply; wait once after adding log read.
+  # shortcut: custom-role grants can take a few seconds to apply; wait once after adding drain reads.
   sleep "${DRAIN_IAM_WAIT_SECONDS:-5}"
 }
 
 drain_cloud_run() {
   local started_at
-  started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  started_at="$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
   gcloud run services update "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \

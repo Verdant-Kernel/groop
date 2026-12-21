@@ -102,11 +102,19 @@ fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update-traffic" ]]; then
   exit 0
 fi
+if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
+  echo "fake-token"
+  exit 0
+fi
 if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "describe" ]]; then
-  echo "logging.logEntries.list"
+  echo "logging.logEntries.list;monitoring.timeSeries.list"
   exit 0
 fi
 if [[ "${1:-}" == "logging" && "${2:-}" == "read" ]]; then
+  if [[ "$*" == *"litestream shut down"* ]]; then
+    printf '[{"timestamp":"2099-01-01T00:00:01Z"}]\n'
+    exit 0
+  fi
   printf '[]\n'
   exit 0
 fi
@@ -117,6 +125,10 @@ EOF
 cat > "$WORKDIR/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$*" == *"monitoring.googleapis.com"* ]]; then
+  printf '{"timeSeries":[{"points":[{"value":{"int64Value":"0"}}]}]}\n'
+  exit 0
+fi
 url="${!#}"
 digest="${url##*/}"
 file="${MANIFEST_DIR:?}/$digest"
@@ -402,11 +414,15 @@ write_plan_changes <<EOF
 EOF
 expect_summary "empty plan is no changes" "**No changes.**"
 
-# Drain helper: fake Cloud Run + logging so apply order can be asserted.
+# Drain helper: fake Cloud Run + logging + Monitoring so apply order can be asserted.
 cat > "$WORKDIR/bin/gcloud" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "${GCLOUD_LOG:?}"
+if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
+  echo "fake-token"
+  exit 0
+fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; then
   if [[ "${GCLOUD_SERVICE_MISSING:-}" == "1" ]]; then
     echo "Cannot find service" >&2
@@ -472,13 +488,32 @@ echo "unexpected gcloud invocation: $*" >&2
 exit 1
 EOF
 chmod +x "$WORKDIR/bin/gcloud"
+cat > "$WORKDIR/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "curl $*" >> "${GCLOUD_LOG:?}"
+if [[ "${GCLOUD_METRIC_MODE:-count}" == "error" ]]; then
+  echo "monitoring read denied" >&2
+  exit 22
+fi
+if [[ "${GCLOUD_METRIC_MODE:-count}" == "empty" ]]; then
+  printf '{}\n'
+  exit 0
+fi
+printf '{"timeSeries":[{"points":[{"value":{"int64Value":"%s"}}]}]}\n' \
+  "${GCLOUD_INSTANCE_COUNT:-0}"
+EOF
+chmod +x "$WORKDIR/bin/curl"
 export DRAIN_IAM_WAIT_SECONDS=0
 export DRAIN_RESTORE_RETRY_SECONDS=0
+export GCLOUD_INSTANCE_COUNT=0
+export GCLOUD_METRIC_MODE=count
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
 if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
-  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+  GCLOUD_LOGS_MODE=shutdown GCLOUD_INSTANCE_COUNT=0 GCLOUD_METRIC_MODE=count \
   bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
   echo "FAIL drain-before-apply helper failed" >&2
   cat "$WORKDIR/gcloud.log" >&2
@@ -501,7 +536,8 @@ echo "ok drain happens before apply and restores auto"
 : > "$WORKDIR/apply.log"
 set +e
 timeout_out="$(
-  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=running \
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+    GCLOUD_LOGS_MODE=running GCLOUD_INSTANCE_COUNT=1 GCLOUD_METRIC_MODE=count \
     bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
 )"
 timeout_status=$?
@@ -594,14 +630,61 @@ echo "ok restore exhaustion after success fails closed"
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
 if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
-  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=idle \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+  GCLOUD_LOGS_MODE=idle GCLOUD_INSTANCE_COUNT=0 GCLOUD_METRIC_MODE=count \
   bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
-  echo "FAIL idle scale-to-zero drain should apply" >&2
+  echo "FAIL idle scale-to-zero drain should apply when instance_count is 0" >&2
   cat "$WORKDIR/gcloud.log" >&2
   exit 1
 fi
 grep -q applied "$WORKDIR/apply.log" || { echo "FAIL idle drain did not apply" >&2; exit 1; }
 echo "ok idle scale-to-zero drain still applies"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+empty_metric_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+    GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=empty \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+empty_metric_status=$?
+set -e
+if [[ "$empty_metric_status" -eq 0 ]]; then
+  echo "FAIL empty instance_count metric must not count as idle, got: $empty_metric_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran without positive zero-instance proof" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$empty_metric_out" | grep -qi 'timed out'; then
+  echo "FAIL empty metric path did not time out: $empty_metric_out" >&2
+  exit 1
+fi
+echo "ok empty instance_count metric fails closed"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+writer_no_shut_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+    GCLOUD_LOGS_MODE=idle GCLOUD_INSTANCE_COUNT=1 GCLOUD_METRIC_MODE=count \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+writer_no_shut_status=$?
+set -e
+if [[ "$writer_no_shut_status" -eq 0 ]]; then
+  echo "FAIL writer without shut log must not apply, got: $writer_no_shut_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran while instance_count stayed > 0" >&2
+  exit 1
+fi
+echo "ok instance_count>0 without shut log aborts apply"
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
@@ -660,18 +743,29 @@ echo "ok describe permission error refuses to apply"
 : > "$WORKDIR/gcloud.log"
 PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_IAM_WAIT_SECONDS=0 \
   DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
-  GCLOUD_ROLE_HAS_LOGS=0 \
+  GCLOUD_ROLE_HAS_LOGS=0 GCLOUD_INSTANCE_COUNT=0 GCLOUD_METRIC_MODE=count \
   bash "$SCRIPT" with-drain bash -c "true"
 grep -q -- 'iam roles update groopDeploy' "$WORKDIR/gcloud.log" || {
-  echo "FAIL drain did not grant logging.logEntries.list before waiting on logs" >&2
+  echo "FAIL drain did not grant logging/monitoring read before waiting" >&2
   cat "$WORKDIR/gcloud.log" >&2
   exit 1
 }
-echo "ok drain grants deploy log read before waiting"
+grep -q 'logging.logEntries.list' "$WORKDIR/gcloud.log" || {
+  echo "FAIL drain IAM grant missed logging.logEntries.list" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+}
+grep -q 'monitoring.timeSeries.list' "$WORKDIR/gcloud.log" || {
+  echo "FAIL drain IAM grant missed monitoring.timeSeries.list" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+}
+echo "ok drain grants deploy log and metric read before waiting"
 
 : > "$WORKDIR/gcloud.log"
 PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_IAM_WAIT_SECONDS=0 \
-  DRAIN_WAIT_SECONDS=20 DRAIN_POLL_SECONDS=1 DRAIN_IDLE_GRACE_SECONDS=20 GCLOUD_LOGS_MODE=running \
+  DRAIN_WAIT_SECONDS=20 DRAIN_POLL_SECONDS=1 DRAIN_IDLE_GRACE_SECONDS=20 \
+  GCLOUD_LOGS_MODE=running GCLOUD_INSTANCE_COUNT=1 GCLOUD_METRIC_MODE=count \
   bash "$SCRIPT" with-drain bash -c "true" >/dev/null 2>&1 &
 drain_pid=$!
 for _ in $(seq 1 50); do
