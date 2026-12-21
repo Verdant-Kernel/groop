@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
+import { client } from "./api/client";
 import { upsertMetadataCorrection } from "./api/gen/sdk.gen";
+import { SESSION_POLL_MS } from "./workspaces/SessionFinderWorkspace";
 import {
   ada,
   blake,
@@ -21,6 +23,10 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
   localStorage.clear();
   sessionStorage.clear();
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => false,
+  });
 });
 
 function install(options?: TestApiSeedOptions) {
@@ -1154,6 +1160,118 @@ test("Session Finder polls remote roster, Signals, proposal, and closure", async
     },
     { timeout: 6000 },
   );
+}, 15000);
+
+function sessionPollRequests(requests: InstalledTestApiAdapter["requests"]) {
+  return requests.filter(
+    (request) =>
+      request.method === "GET" &&
+      (/\/api\/groups\/\d+\/session$/.test(request.path) ||
+        /\/api\/groups\/\d+\/session-finder$/.test(request.path)),
+  );
+}
+
+function unauthorizedPoll(api: InstalledTestApiAdapter, pathPattern: RegExp) {
+  const inner = client.getConfig().fetch;
+  if (!inner) {
+    throw new Error("expected test fetch");
+  }
+  client.setConfig({
+    fetch: (async (input, init) => {
+      const request =
+        input instanceof Request
+          ? input
+          : new Request(input instanceof URL ? input : String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (request.method === "GET" && pathPattern.test(url.pathname)) {
+        api.requests.push({ method: "GET", path: url.pathname, search: url.search });
+        return new Response(
+          JSON.stringify({ title: "Unauthorized", status: 401, detail: "Unauthorized" }),
+          { status: 401, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return inner(input, init);
+    }) as typeof fetch,
+  });
+}
+
+async function expectSignedOutWithNoFurtherPolls(api: InstalledTestApiAdapter) {
+  await waitFor(
+    () => {
+      expect(screen.getByTestId("sign-in-screen")).toBeDefined();
+    },
+    { timeout: 6000 },
+  );
+  expect(screen.queryByTestId("view-session-finder")).toBeNull();
+
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  });
+  const afterSignOut = sessionPollRequests(api.requests).length;
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, SESSION_POLL_MS + 500);
+    });
+  });
+  expect(sessionPollRequests(api.requests)).toHaveLength(afterSignOut);
+}
+
+test("Session poll 401 stops Session Finder polling and returns to sign-in", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  unauthorizedPoll(api, /\/api\/groups\/\d+\/session$/);
+  await expectSignedOutWithNoFurtherPolls(api);
+}, 15000);
+
+test("Session Finder poll 401 stops polling and returns to sign-in", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  unauthorizedPoll(api, /\/api\/groups\/\d+\/session-finder$/);
+  await expectSignedOutWithNoFurtherPolls(api);
+}, 15000);
+
+test("Session Finder stops polling while the browser tab is hidden", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  const beforeHidden = sessionPollRequests(api.requests).length;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, SESSION_POLL_MS + 500);
+    });
+  });
+  expect(sessionPollRequests(api.requests)).toHaveLength(beforeHidden);
+
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => {
+    expect(sessionPollRequests(api.requests).length).toBeGreaterThan(beforeHidden);
+  });
 }, 15000);
 
 test("sidebar persona switch on Settings reloads Ownership and Invite Link for the new User", async () => {
