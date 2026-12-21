@@ -271,7 +271,7 @@ trap 'rm -f "$PLAN_FILE"' EXIT
 tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${vars[@]}"
 read -r -p "Apply this Tofu plan? [y/N] " ans
 [[ "$ans" == [yY] || "$ans" == [yY][eE][sS] ]] || die "Allowlist update cancelled."
-bash "$CD_SCRIPT" with-drain tofu -chdir="$TOFU_DIR" apply -input=false -refresh=false "$PLAN_FILE"
+bash "$CD_SCRIPT" with-drain tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
 
 LIVE="$(
   bash "$CD_SCRIPT" discover-tofu-vars |

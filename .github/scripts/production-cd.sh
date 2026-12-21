@@ -474,14 +474,30 @@ route_latest() {
     --to-latest
 }
 
-cloud_run_exists() {
-  gcloud run services describe "$CLOUD_RUN_SERVICE" \
+# 0 = exists, 1 = missing, 2 = describe failed for another reason.
+cloud_run_presence() {
+  local err
+  if err="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
-    --region="$GCP_REGION" >/dev/null 2>&1
+    --region="$GCP_REGION" 2>&1)"; then
+    return 0
+  fi
+  if printf '%s\n' "$err" | grep -qiE 'cannot find service|NOT_FOUND'; then
+    return 1
+  fi
+  printf '%s\n' "$err" >&2
+  return 2
 }
 
 restore_cloud_run_scaling() {
-  cloud_run_exists || return 0
+  local presence=0
+  cloud_run_presence || presence=$?
+  if [[ "$presence" -eq 1 ]]; then
+    return 0
+  fi
+  if [[ "$presence" -ne 0 ]]; then
+    return 1
+  fi
   gcloud run services update "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
@@ -489,14 +505,17 @@ restore_cloud_run_scaling() {
 }
 
 latest_log_timestamp() {
-  local filter="$1"
-  gcloud logging read "$filter" \
+  local filter="$1" raw
+  if ! raw="$(gcloud logging read "$filter" \
     --project="$GCP_PROJECT_ID" \
     --limit=1 \
     --order=desc \
-    --freshness=1d \
-    --format=json |
-    python3 -c '
+    --freshness=30d \
+    --format=json)"; then
+    echo "Could not read Cloud Run logs" >&2
+    return 1
+  fi
+  printf '%s' "$raw" | python3 -c '
 import json, sys
 raw = sys.stdin.read().strip() or "[]"
 data = json.loads(raw)
@@ -509,16 +528,21 @@ cloud_run_log_filter() {
     "$CLOUD_RUN_SERVICE" "$GCP_REGION" "$1"
 }
 
+# 0 = running, 1 = not running, 2 = log read failed.
 cloud_run_instance_running() {
   local start shut
-  start="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"Starting new instance"')")"
-  shut="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"litestream shut down"')")"
-  [[ -n "$start" && ( -z "$shut" || "$start" > "$shut" ) ]]
+  start="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"Starting new instance"')")" || return 2
+  shut="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"litestream shut down"')")" || return 2
+  if [[ -n "$start" && ( -z "$shut" || "$start" > "$shut" ) ]]; then
+    return 0
+  fi
+  return 1
 }
 
+# 0 = shutdown seen, 1 = not yet, 2 = log read failed.
 litestream_shutdown_since() {
   local since="$1" ts
-  ts="$(latest_log_timestamp "$(cloud_run_log_filter "timestamp>=\"${since}\" AND textPayload:\"litestream shut down\"")")"
+  ts="$(latest_log_timestamp "$(cloud_run_log_filter "timestamp>=\"${since}\" AND textPayload:\"litestream shut down\"")")" || return 2
   [[ -n "$ts" ]]
 }
 
@@ -529,13 +553,22 @@ wait_for_cloud_run_drain() {
   local grace="${DRAIN_IDLE_GRACE_SECONDS:-15}"
   local deadline=$((SECONDS + timeout))
   local grace_at=$((SECONDS + grace))
+  local shut_rc running_rc
   while (( SECONDS < deadline )); do
-    if litestream_shutdown_since "$started_at" && ! cloud_run_instance_running; then
+    shut_rc=0
+    running_rc=0
+    litestream_shutdown_since "$started_at" || shut_rc=$?
+    cloud_run_instance_running || running_rc=$?
+    if [[ "$shut_rc" -eq 2 || "$running_rc" -eq 2 ]]; then
+      echo "Could not tell whether Cloud Run is still running" >&2
+      return 1
+    fi
+    if [[ "$shut_rc" -eq 0 && "$running_rc" -eq 1 ]]; then
       echo "Cloud Run drained after Litestream shutdown"
       return 0
     fi
     # Scale-to-zero often leaves no instance, so this drain produces no new shutdown log.
-    if (( SECONDS >= grace_at )) && ! cloud_run_instance_running; then
+    if (( SECONDS >= grace_at )) && [[ "$running_rc" -eq 1 ]]; then
       echo "Cloud Run already had no running instance"
       return 0
     fi
@@ -543,6 +576,24 @@ wait_for_cloud_run_drain() {
   done
   echo "Timed out waiting for Litestream shutdown and no running Cloud Run instance" >&2
   return 1
+}
+
+ensure_drain_log_access() {
+  local perms
+  if ! perms="$(gcloud iam roles describe "${CLOUD_RUN_SERVICE}Deploy" \
+    --project="$GCP_PROJECT_ID" \
+    --format='value(includedPermissions)' 2>/dev/null)"; then
+    return 0
+  fi
+  if printf '%s' "$perms" | grep -q 'logging.logEntries.list'; then
+    return 0
+  fi
+  gcloud iam roles update "${CLOUD_RUN_SERVICE}Deploy" \
+    --project="$GCP_PROJECT_ID" \
+    --add-permissions=logging.logEntries.list \
+    --quiet
+  # shortcut: custom-role grants can take a few seconds to apply; wait once after adding log read.
+  sleep "${DRAIN_IAM_WAIT_SECONDS:-5}"
 }
 
 drain_cloud_run() {
@@ -553,9 +604,13 @@ drain_cloud_run() {
     --region="$GCP_REGION" \
     --scaling=0
   if ! wait_for_cloud_run_drain "$started_at"; then
-    restore_cloud_run_scaling || true
+    restore_cloud_run_scaling
     return 1
   fi
+}
+
+restore_drain_on_exit() {
+  restore_cloud_run_scaling || true
 }
 
 with_drain() {
@@ -563,34 +618,44 @@ with_drain() {
     echo "usage: $0 with-drain COMMAND [ARG...]" >&2
     return 1
   fi
-  local drained=0 status=0
-  if cloud_run_exists; then
-    drain_cloud_run
-    drained=1
-  else
-    echo "Cloud Run service is missing; skip drain"
+  local presence=0 status=0
+  cloud_run_presence || presence=$?
+  if [[ "$presence" -eq 2 ]]; then
+    echo "Could not describe Cloud Run; refusing to apply while a writer may still be alive." >&2
+    return 1
   fi
+  if [[ "$presence" -eq 1 ]]; then
+    echo "Cloud Run service is missing; skip drain"
+    "$@"
+    return
+  fi
+  ensure_drain_log_access
+  trap restore_drain_on_exit EXIT
+  drain_cloud_run
   set +e
   "$@"
   status=$?
   set -e
-  if [[ "$drained" -eq 1 ]]; then
-    restore_cloud_run_scaling
-  fi
+  trap - EXIT
+  restore_cloud_run_scaling
   return "$status"
+}
+
+deploy_revision() {
+  local image="$1"
+  # Clear any named-revision pin only after the old writer is gone.
+  route_latest
+  gcloud run services update "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --image="$image"
 }
 
 deploy_digest() {
   local digest image
   digest="$(normalize_digest "$1")"
   image="$(image_repo)@${digest}"
-  # Clear any named-revision pin first so the new revision can become ready.
-  route_latest
-  # Drain first so the new Litestream writer cannot restore while the old one is alive.
-  with_drain gcloud run services update "$CLOUD_RUN_SERVICE" \
-    --project="$GCP_PROJECT_ID" \
-    --region="$GCP_REGION" \
-    --image="$image"
+  with_drain deploy_revision "$image"
   verify_serving_digest "$digest"
 }
 

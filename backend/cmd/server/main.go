@@ -66,6 +66,8 @@ func main() {
 			if sqlDB != nil {
 				if err := sqlDB.Close(); err != nil {
 					log.Printf("sqlite close: %v", err)
+				} else {
+					log.Print("sqlite closed")
 				}
 			}
 		})

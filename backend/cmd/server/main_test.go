@@ -85,6 +85,9 @@ func TestSIGTERMShutsDownHTTPAndClosesSQLite(t *testing.T) {
 	if !bytes.Contains(stderr.Bytes(), []byte("Gracefully shutting down the server...")) {
 		t.Fatalf("expected graceful shutdown log, got:\n%s", stderr.String())
 	}
+	if !bytes.Contains(stderr.Bytes(), []byte("sqlite closed")) {
+		t.Fatalf("expected SQLite close before process exit, got:\n%s", stderr.String())
+	}
 
 	sqlDB, err := sql.Open("sqlite", dbPath)
 	if err != nil {

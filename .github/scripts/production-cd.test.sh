@@ -102,6 +102,10 @@ fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update-traffic" ]]; then
   exit 0
 fi
+if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "describe" ]]; then
+  echo "logging.logEntries.list"
+  exit 0
+fi
 if [[ "${1:-}" == "logging" && "${2:-}" == "read" ]]; then
   printf '[]\n'
   exit 0
@@ -144,7 +148,7 @@ run_deploy() {
   : > "$WORKDIR/gcloud.log"
   SERVING_DIGEST="$1" MANIFEST_DIR="$WORKDIR/manifests" PATH="$WORKDIR/bin:$PATH" \
     GCLOUD_LOG="$WORKDIR/gcloud.log" \
-    DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+    DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 DRAIN_IAM_WAIT_SECONDS=0 \
     bash "$SCRIPT" deploy-digest "$2"
 }
 
@@ -193,10 +197,11 @@ python3 - "$WORKDIR/gcloud.log" <<'PY'
 import sys
 log = open(sys.argv[1], encoding="utf-8").read().splitlines()
 scale0 = next(i for i, line in enumerate(log) if "--scaling=0" in line)
+latest = next(i for i, line in enumerate(log) if "--to-latest" in line)
 image = next(i for i, line in enumerate(log) if "--image=" in line)
 scale_auto = next(i for i, line in enumerate(log) if "--scaling=auto" in line)
-if not (scale0 < image < scale_auto):
-    raise SystemExit(f"deploy order was drain/apply/restore, got {log}")
+if not (scale0 < latest < image < scale_auto):
+    raise SystemExit(f"deploy order was drain/route/apply/restore, got {log}")
 PY
 echo "ok deploy updates the image once and leaves traffic on latest"
 
@@ -407,13 +412,32 @@ if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; 
     echo "Cannot find service" >&2
     exit 1
   fi
+  if [[ "${GCLOUD_DESCRIBE_FAIL:-}" == "1" ]]; then
+    echo "Permission denied" >&2
+    exit 1
+  fi
   echo '{"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}'
   exit 0
 fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update" ]]; then
   exit 0
 fi
+if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "describe" ]]; then
+  if [[ "${GCLOUD_ROLE_HAS_LOGS:-1}" == "1" ]]; then
+    echo "logging.logEntries.list"
+  else
+    echo "run.services.get"
+  fi
+  exit 0
+fi
+if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "update" ]]; then
+  exit 0
+fi
 if [[ "${1:-}" == "logging" && "${2:-}" == "read" ]]; then
+  if [[ "${GCLOUD_LOGS_MODE:-idle}" == "error" ]]; then
+    echo "logging read denied" >&2
+    exit 1
+  fi
   if [[ "${GCLOUD_LOGS_MODE:-idle}" == "running" ]]; then
     if [[ "$*" == *"litestream shut down"* ]]; then
       exit 0
@@ -440,6 +464,7 @@ echo "unexpected gcloud invocation: $*" >&2
 exit 1
 EOF
 chmod +x "$WORKDIR/bin/gcloud"
+export DRAIN_IAM_WAIT_SECONDS=0
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
@@ -455,13 +480,11 @@ import sys
 log = open(sys.argv[1], encoding="utf-8").read().splitlines()
 applied = open(sys.argv[2], encoding="utf-8").read()
 scale0 = next(i for i, line in enumerate(log) if "--scaling=0" in line)
-applied_at = True
 scale_auto = next(i for i, line in enumerate(log) if "--scaling=auto" in line)
 if "applied" not in applied:
     raise SystemExit("apply command did not run")
 if not (scale0 < scale_auto):
     raise SystemExit("restore ran before drain")
-print("drain-before-apply order ok", applied_at)
 PY
 echo "ok drain happens before apply and restores auto"
 
@@ -512,6 +535,113 @@ expect_ok "success path restores automatic scaling" bash -c '
   grep -q -- "--scaling=0" "$0/gcloud.log"
   grep -q -- "--scaling=auto" "$0/gcloud.log"
 ' "$WORKDIR" "$SCRIPT"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=idle \
+  bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
+  echo "FAIL idle scale-to-zero drain should apply" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+grep -q applied "$WORKDIR/apply.log" || { echo "FAIL idle drain did not apply" >&2; exit 1; }
+echo "ok idle scale-to-zero drain still applies"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+log_fail_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=error \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+log_fail_status=$?
+set -e
+if [[ "$log_fail_status" -eq 0 ]]; then
+  echo "FAIL logging read error should abort drain, got: $log_fail_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran after logging read error" >&2
+  exit 1
+fi
+grep -q -- "--scaling=auto" "$WORKDIR/gcloud.log" || { echo "FAIL logging error did not restore scaling" >&2; exit 1; }
+echo "ok logging read failure aborts apply and restores auto"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" GCLOUD_SERVICE_MISSING=1 \
+  bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
+  echo "FAIL missing Cloud Run service should skip drain and apply" >&2
+  exit 1
+fi
+if grep -q -- "--scaling=0" "$WORKDIR/gcloud.log"; then
+  echo "FAIL missing service still drained" >&2
+  exit 1
+fi
+grep -q applied "$WORKDIR/apply.log" || { echo "FAIL missing service did not apply" >&2; exit 1; }
+echo "ok missing Cloud Run service skips drain"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+describe_fail_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" GCLOUD_DESCRIBE_FAIL=1 \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+describe_fail_status=$?
+set -e
+if [[ "$describe_fail_status" -eq 0 ]]; then
+  echo "FAIL describe permission error should abort apply, got: $describe_fail_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran after describe permission error" >&2
+  exit 1
+fi
+echo "ok describe permission error refuses to apply"
+
+: > "$WORKDIR/gcloud.log"
+PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_IAM_WAIT_SECONDS=0 \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+  GCLOUD_ROLE_HAS_LOGS=0 \
+  bash "$SCRIPT" with-drain bash -c "true"
+grep -q -- 'iam roles update groopDeploy' "$WORKDIR/gcloud.log" || {
+  echo "FAIL drain did not grant logging.logEntries.list before waiting on logs" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+}
+echo "ok drain grants deploy log read before waiting"
+
+: > "$WORKDIR/gcloud.log"
+PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_IAM_WAIT_SECONDS=0 \
+  DRAIN_WAIT_SECONDS=20 DRAIN_POLL_SECONDS=1 DRAIN_IDLE_GRACE_SECONDS=20 GCLOUD_LOGS_MODE=running \
+  bash "$SCRIPT" with-drain bash -c "true" >/dev/null 2>&1 &
+drain_pid=$!
+for _ in $(seq 1 50); do
+  grep -q -- '--scaling=0' "$WORKDIR/gcloud.log" && break
+  sleep 0.1
+done
+kill -TERM "$drain_pid" 2>/dev/null || true
+wait "$drain_pid" 2>/dev/null || true
+grep -q -- '--scaling=auto' "$WORKDIR/gcloud.log" || {
+  echo "FAIL interrupt during drain wait did not restore --scaling=auto" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+}
+echo "ok interrupt during drain wait restores automatic scaling"
+
+if ! grep -q 'route-latest' "$(cd "$ROOT/../.." && pwd)/.github/scripts/apply-drained-plan.sh"; then
+  echo "FAIL apply-drained-plan.sh does not route traffic after drain" >&2
+  exit 1
+fi
+echo "ok drained CD apply routes traffic to latest"
+if ! grep -q 'apply-drained-plan.sh' "$(cd "$ROOT/../.." && pwd)/.github/workflows/cd.yml"; then
+  echo "FAIL cd.yml does not apply through apply-drained-plan.sh" >&2
+  exit 1
+fi
+echo "ok cd.yml applies through the drained plan helper"
 
 ROOT_REPO="$(cd "$ROOT/../.." && pwd)"
 for path in \
