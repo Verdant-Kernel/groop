@@ -309,13 +309,7 @@ export function SessionFinderWorkspace({
 
     function poll() {
       if (pollStoppedRef.current) {
-        if (timer !== undefined) {
-          window.clearInterval(timer);
-          timer = undefined;
-        }
-        return;
-      }
-      if (document.hidden) {
+        stopTimer();
         return;
       }
       void loadSession(groupId);

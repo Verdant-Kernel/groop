@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { App } from "./App";
 import { client } from "./api/client";
 import { upsertMetadataCorrection } from "./api/gen/sdk.gen";
+import { SESSION_POLL_MS } from "./workspaces/SessionFinderWorkspace";
 import {
   ada,
   blake,
@@ -1211,7 +1212,7 @@ async function expectSignedOutWithNoFurtherPolls(api: InstalledTestApiAdapter) {
   const afterSignOut = sessionPollRequests(api.requests).length;
   await act(async () => {
     await new Promise((resolve) => {
-      setTimeout(resolve, 4500);
+      setTimeout(resolve, SESSION_POLL_MS + 500);
     });
   });
   expect(sessionPollRequests(api.requests)).toHaveLength(afterSignOut);
@@ -1259,7 +1260,7 @@ test("Session Finder stops polling while the browser tab is hidden", async () =>
   });
   await act(async () => {
     await new Promise((resolve) => {
-      setTimeout(resolve, 4500);
+      setTimeout(resolve, SESSION_POLL_MS + 500);
     });
   });
   expect(sessionPollRequests(api.requests)).toHaveLength(beforeHidden);
