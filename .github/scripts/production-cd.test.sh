@@ -631,6 +631,19 @@ echo "ok restore exhaustion after success fails closed"
 : > "$WORKDIR/apply.log"
 if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
   DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+  GCLOUD_LOGS_MODE=shutdown GCLOUD_INSTANCE_COUNT=1 GCLOUD_METRIC_MODE=count \
+  bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
+  echo "FAIL shut log should apply even when Monitoring still shows instance_count>0" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+grep -q applied "$WORKDIR/apply.log" || { echo "FAIL shut-without-zero-metric did not apply" >&2; exit 1; }
+echo "ok shut log applies without waiting for instance_count 0"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
   GCLOUD_LOGS_MODE=idle GCLOUD_INSTANCE_COUNT=0 GCLOUD_METRIC_MODE=count \
   bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
   echo "FAIL idle scale-to-zero drain should apply when instance_count is 0" >&2
@@ -642,28 +655,16 @@ echo "ok idle scale-to-zero drain still applies"
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
-set +e
-empty_metric_out="$(
-  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
-    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
-    GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=empty \
-    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
-)"
-empty_metric_status=$?
-set -e
-if [[ "$empty_metric_status" -eq 0 ]]; then
-  echo "FAIL empty instance_count metric must not count as idle, got: $empty_metric_out" >&2
+if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+  GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=empty \
+  bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
+  echo "FAIL empty instance_count series should still allow already-idle apply" >&2
+  cat "$WORKDIR/gcloud.log" >&2
   exit 1
 fi
-if grep -q applied "$WORKDIR/apply.log"; then
-  echo "FAIL apply ran without positive zero-instance proof" >&2
-  exit 1
-fi
-if ! printf '%s\n' "$empty_metric_out" | grep -qi 'timed out'; then
-  echo "FAIL empty metric path did not time out: $empty_metric_out" >&2
-  exit 1
-fi
-echo "ok empty instance_count metric fails closed"
+grep -q applied "$WORKDIR/apply.log" || { echo "FAIL empty-metric idle drain did not apply" >&2; exit 1; }
+echo "ok empty instance_count series allows already-idle apply"
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
@@ -685,6 +686,32 @@ if grep -q applied "$WORKDIR/apply.log"; then
   exit 1
 fi
 echo "ok instance_count>0 without shut log aborts apply"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+metric_fail_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
+    GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=error \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+metric_fail_status=$?
+set -e
+if [[ "$metric_fail_status" -eq 0 ]]; then
+  echo "FAIL Monitoring API error should abort drain, got: $metric_fail_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran after Monitoring API error" >&2
+  exit 1
+fi
+grep -q -- "--scaling=auto" "$WORKDIR/gcloud.log" || {
+  echo "FAIL Monitoring API error did not restore scaling" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+}
+echo "ok Monitoring API failure aborts apply and restores auto"
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"

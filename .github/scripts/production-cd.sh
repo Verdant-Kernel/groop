@@ -544,13 +544,20 @@ cloud_run_log_filter() {
     "$CLOUD_RUN_SERVICE" "$GCP_REGION" "$1"
 }
 
-# Prints the latest container instance count. Exit 2 = API failure, 3 = no metric points
-# (absence of data is not proof of zero instances).
+utc_now_rfc3339() {
+  python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z")'
+}
+
+utc_minutes_ago_rfc3339() {
+  python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"))'
+}
+
+# Prints the latest container instance count. Exit 2 = API failure, 3 = no metric points.
 cloud_run_instance_count() {
   local token end start raw
   token="$(gcloud auth print-access-token)" || return 2
-  end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  start="$(date -u -d '15 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
+  end="$(utc_now_rfc3339)"
+  start="$(utc_minutes_ago_rfc3339)"
   if ! raw="$(curl -sS -f -G \
     "https://monitoring.googleapis.com/v3/projects/${GCP_PROJECT_ID}/timeSeries" \
     --data-urlencode "filter=metric.type=\"run.googleapis.com/container/instance_count\" AND resource.labels.service_name=\"${CLOUD_RUN_SERVICE}\" AND resource.labels.location=\"${GCP_REGION}\"" \
@@ -604,23 +611,29 @@ wait_for_cloud_run_drain() {
   while (( SECONDS < deadline )); do
     shut_rc=0
     count_rc=0
-    count="$(cloud_run_instance_count)" || count_rc=$?
     litestream_shutdown_since "$started_at" || shut_rc=$?
-    if [[ "$shut_rc" -eq 2 || "$count_rc" -eq 2 ]]; then
+    if [[ "$shut_rc" -eq 2 ]]; then
+      echo "Could not tell whether Cloud Run is still running" >&2
+      return 1
+    fi
+    # Flush proved: the writer is gone. Do not wait on lagging Monitoring samples.
+    if [[ "$shut_rc" -eq 0 ]]; then
+      echo "Cloud Run drained after Litestream shutdown"
+      return 0
+    fi
+
+    count="$(cloud_run_instance_count)" || count_rc=$?
+    if [[ "$count_rc" -eq 2 ]]; then
       echo "Could not tell whether Cloud Run is still running" >&2
       return 1
     fi
     if [[ "$count_rc" -eq 0 && "$count" -gt 0 ]]; then
       saw_writer=1
     fi
-    # Positive proof: metric point with value 0. Missing metric points are not idle.
-    if [[ "$count_rc" -eq 0 && "$count" -eq 0 ]]; then
-      if [[ "$shut_rc" -eq 0 ]]; then
-        echo "Cloud Run drained after Litestream shutdown"
-        return 0
-      fi
-      # Scale-to-zero already idle: no writer was observed, so no flush log is expected.
-      if (( SECONDS >= grace_at && saw_writer == 0 )); then
+    # Already idle: never saw a writer. Explicit 0 or empty series after grace is enough;
+    # long-idle services often return no points, and requiring a 0 blocks safe applies.
+    if (( SECONDS >= grace_at && saw_writer == 0 )); then
+      if [[ "$count_rc" -eq 0 && "$count" -eq 0 ]] || [[ "$count_rc" -eq 3 ]]; then
         echo "Cloud Run already had no running instance"
         return 0
       fi
@@ -659,7 +672,7 @@ ensure_drain_log_access() {
 
 drain_cloud_run() {
   local started_at
-  started_at="$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
+  started_at="$(utc_now_rfc3339)"
   gcloud run services update "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
