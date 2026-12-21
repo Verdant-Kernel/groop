@@ -269,6 +269,132 @@ assert_plan_allowlist() {
   fi
 }
 
+summarize_plan() {
+  local plan="${1:-}"
+  if [ ! -f "$plan" ]; then
+    echo "Plan $plan is missing." >&2
+    exit 1
+  fi
+  # JSON keeps secret values, so classify here and print only the banner.
+  tofu show -json "$plan" | python3 -c '
+import json, sys
+
+CLOUD_RUN = "google_cloud_run_v2_service.app"
+IMAGE_PATH = "template[0].containers[0].image"
+# shortcut: provider 6.50 rewrites service scaling 0 to null on every plan; drop this ignore when that drift stops.
+IGNORED_SCALING = {
+    "scaling[0].manual_instance_count",
+    "scaling[0].min_instance_count",
+    "scaling.manual_instance_count",
+    "scaling.min_instance_count",
+}
+
+data = json.load(sys.stdin)
+
+def zero_or_unset(value):
+    return value in (0, None)
+
+def collect(before, after, unknown, path, out):
+    if unknown is True:
+        return
+    if isinstance(unknown, dict):
+        keys = set()
+        if isinstance(before, dict):
+            keys.update(before)
+        if isinstance(after, dict):
+            keys.update(after)
+        keys.update(unknown)
+        for key in keys:
+            next_path = f"{path}.{key}" if path else key
+            collect(
+                before.get(key) if isinstance(before, dict) else None,
+                after.get(key) if isinstance(after, dict) else None,
+                unknown.get(key),
+                next_path,
+                out,
+            )
+        return
+    if isinstance(unknown, list):
+        length = max(
+            len(before) if isinstance(before, list) else 0,
+            len(after) if isinstance(after, list) else 0,
+            len(unknown),
+        )
+        for index in range(length):
+            next_path = f"{path}[{index}]"
+            collect(
+                before[index] if isinstance(before, list) and index < len(before) else None,
+                after[index] if isinstance(after, list) and index < len(after) else None,
+                unknown[index] if index < len(unknown) else None,
+                next_path,
+                out,
+            )
+        return
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in set(before) | set(after):
+            next_path = f"{path}.{key}" if path else key
+            collect(before.get(key), after.get(key), None, next_path, out)
+        return
+    if isinstance(before, list) and isinstance(after, list):
+        if len(before) != len(after):
+            out.append((path, before, after))
+            return
+        for index, (left, right) in enumerate(zip(before, after)):
+            collect(left, right, None, f"{path}[{index}]", out)
+        return
+    if before != after:
+        out.append((path, before, after))
+
+def ignored_scaling(path, before, after):
+    return path in IGNORED_SCALING and zero_or_unset(before) and zero_or_unset(after)
+
+changed = []
+for resource in data.get("resource_changes") or []:
+    actions = ((resource.get("change") or {}).get("actions")) or []
+    if actions in (["no-op"], ["read"]):
+        continue
+    changed.append(resource)
+
+image_changed = False
+infra_changed = False
+scaling_drift = False
+if len(changed) != 1 or changed[0].get("address") != CLOUD_RUN:
+    infra_changed = bool(changed)
+else:
+    change = changed[0].get("change") or {}
+    if change.get("actions") != ["update"]:
+        infra_changed = True
+    else:
+        diffs = []
+        collect(change.get("before"), change.get("after"), change.get("after_unknown"), "", diffs)
+        for path, before, after in diffs:
+            if path == IMAGE_PATH and before != after:
+                image_changed = True
+                continue
+            if ignored_scaling(path, before, after):
+                scaling_drift = True
+                continue
+            infra_changed = True
+
+for output in (data.get("output_changes") or {}).values():
+    actions = (output or {}).get("actions") or []
+    if actions not in (["no-op"], ["read"], []):
+        infra_changed = True
+
+if image_changed and not infra_changed:
+    print("> [!NOTE]")
+    print("> **Image-only deploy.** No infrastructure changes besides the Cloud Run image.")
+    if scaling_drift:
+        print("> The plan still lists Cloud Run `scaling` `0 -> null`; that is provider drift.")
+elif not changed and not infra_changed:
+    print("> [!NOTE]")
+    print("> **No changes.** Nothing to apply.")
+else:
+    print("> [!WARNING]")
+    print("> **Review the full plan.** This deploy changes more than the Cloud Run image.")
+'
+}
+
 assert_plan_redacted() {
   local plan="${1:-}"
   local secret value
@@ -363,8 +489,9 @@ case "$cmd" in
   deploy-digest) deploy_digest "${1:-}" ;;
   assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
   assert-plan-allowlist) assert_plan_allowlist "${1:-}" ;;
+  summarize-plan) summarize_plan "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted|assert-plan-allowlist}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted|assert-plan-allowlist|summarize-plan}" >&2
     exit 1
     ;;
 esac
