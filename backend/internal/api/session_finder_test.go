@@ -10,22 +10,29 @@ import (
 )
 
 type finderItem struct {
-	ID                    int64  `json:"id"`
-	Name                  string `json:"name"`
-	Rank                  int    `json:"rank"`
-	SinglePlayerOnly      bool   `json:"singlePlayerOnly"`
-	FreeToPlay            bool   `json:"freeToPlay"`
-	SingleCopyFriendsPass bool   `json:"singleCopyFriendsPass"`
-	MultiplayerViaMod     bool   `json:"multiplayerViaMod"`
-	RosterOwnerCount      int    `json:"rosterOwnerCount"`
-	RosterCoverage        int    `json:"rosterCoverage"`
-	KeenCount             int    `json:"keenCount"`
-	PassCount             int    `json:"passCount"`
+	ID                    int64                  `json:"id"`
+	Name                  string                 `json:"name"`
+	Rank                  int                    `json:"rank"`
+	SinglePlayerOnly      bool                   `json:"singlePlayerOnly"`
+	FreeToPlay            bool                   `json:"freeToPlay"`
+	SingleCopyFriendsPass bool                   `json:"singleCopyFriendsPass"`
+	MultiplayerViaMod     bool                   `json:"multiplayerViaMod"`
+	RosterOwnerCount      int                    `json:"rosterOwnerCount"`
+	RosterCoverage        int                    `json:"rosterCoverage"`
+	KeenCount             int                    `json:"keenCount"`
+	OkayCount             int                    `json:"okayCount"`
+	PassCount             int                    `json:"passCount"`
+	RosterInterests       []finderRosterInterest `json:"rosterInterests"`
 	GroupStatus           *string
 	Cap                   struct {
 		Value  *int   `json:"value"`
 		Source string `json:"source"`
 	} `json:"cap"`
+}
+
+type finderRosterInterest struct {
+	UserID   int64  `json:"userId"`
+	Interest string `json:"interest"`
 }
 
 func TestSessionFinderFiltersOwnershipAndRanking(t *testing.T) {
@@ -338,6 +345,157 @@ func TestSessionFinderUsesModeCapsAndModCoop(t *testing.T) {
 	if indexOf(ranked, hell) > indexOf(ranked, bg3) {
 		t.Fatal("higher roster Ownership coverage should rank Helldivers ahead of Baldur's Gate 3")
 	}
+}
+
+func TestSessionFinderRanksOkayAsExpressedStandingInterest(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	roster := fmt.Sprintf("%d,%d", adaID, blakeID)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	drg := ownershipGameID(t, srv.URL, ada, "Deep Rock Galactic")
+	bg3 := ownershipGameID(t, srv.URL, ada, "Baldur's Gate 3")
+
+	before := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(before, drg) > indexOf(before, hell) {
+		t.Fatal("Deep Rock should rank ahead of Helldivers by name when Standing Interest is unset")
+	}
+
+	patchGameInterest(t, srv.URL, ada, 1, hell, "okay")
+	patchGameInterest(t, srv.URL, blake, 1, hell, "okay")
+	okayRanked := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(okayRanked, hell) > indexOf(okayRanked, drg) {
+		t.Fatal("more Okay should rank Helldivers ahead of Deep Rock when Keen count and coverage match")
+	}
+
+	patchGameInterest(t, srv.URL, ada, 1, drg, "keen")
+	keenBeatsOkay := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(keenBeatsOkay, drg) > indexOf(keenBeatsOkay, hell) {
+		t.Fatal("one Keen should rank Deep Rock ahead of any number of Okays with no Keen")
+	}
+
+	patchGameInterest(t, srv.URL, ada, 1, hell, "pass")
+	passSunk := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(passSunk, bg3) > indexOf(passSunk, hell) {
+		t.Fatal("standing Pass should sink Helldivers after unblocked Baldur's Gate 3")
+	}
+	if indexOf(passSunk, drg) > indexOf(passSunk, hell) {
+		t.Fatal("standing Pass should sink Helldivers after unblocked Deep Rock")
+	}
+}
+
+func TestSessionFinderKeenOutranksBoostAndOkayWhenScoreTies(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	roster := fmt.Sprintf("%d,%d", adaID, blakeID)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	drg := ownershipGameID(t, srv.URL, ada, "Deep Rock Galactic")
+
+	patchGameInterest(t, srv.URL, ada, 1, hell, "keen")
+	patchGameInterest(t, srv.URL, ada, 1, drg, "okay")
+	patchGameInterest(t, srv.URL, blake, 1, drg, "okay")
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	putSessionSignal(t, srv.URL, blake, drg, "boost")
+
+	ranked := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(ranked, hell) > indexOf(ranked, drg) {
+		t.Fatal("one Keen should rank Helldivers ahead of a Boost plus Okays when Boost+Keen scores tie")
+	}
+}
+
+func TestSessionFinderBoostStacksWithKeen(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	roster := fmt.Sprintf("%d,%d", adaID, blakeID)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	drg := ownershipGameID(t, srv.URL, ada, "Deep Rock Galactic")
+	bg3 := ownershipGameID(t, srv.URL, ada, "Baldur's Gate 3")
+
+	patchGameInterest(t, srv.URL, ada, 1, hell, "keen")
+	patchGameInterest(t, srv.URL, blake, 1, hell, "keen")
+	patchGameInterest(t, srv.URL, ada, 1, drg, "keen")
+	patchGameInterest(t, srv.URL, ada, 1, bg3, "keen")
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	putSessionSignal(t, srv.URL, blake, drg, "boost")
+
+	ranked := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	if indexOf(ranked, hell) > indexOf(ranked, bg3) || indexOf(ranked, drg) > indexOf(ranked, bg3) {
+		t.Fatal("two Keens and one Boost plus one Keen should both rank ahead of one Keen")
+	}
+	if indexOf(ranked, hell) > indexOf(ranked, drg) {
+		t.Fatal("two Keens should rank ahead of one Boost plus one Keen when scores tie")
+	}
+}
+
+func TestSessionFinderPayloadIncludesOkayAndOtherRosterStandingInterest(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	casey := devLogin(t, srv.URL, "casey")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	adaID, blakeID, caseyID := groupMemberIDs(t, srv.URL, ada)
+	roster := fmt.Sprintf("%d,%d", adaID, blakeID)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	drg := ownershipGameID(t, srv.URL, ada, "Deep Rock Galactic")
+
+	patchGameInterest(t, srv.URL, ada, 1, hell, "keen")
+	patchGameInterest(t, srv.URL, blake, 1, hell, "okay")
+	patchGameInterest(t, srv.URL, casey, 1, hell, "pass")
+	patchGameInterest(t, srv.URL, blake, 1, drg, "keen")
+
+	ranked := listFinder(t, srv.URL, ada, "memberIds="+roster+"&ownership=any")
+	hellItem := findFinder(ranked, hell)
+	if hellItem == nil {
+		t.Fatal("expected Helldivers on the finder")
+	}
+	if hellItem.OkayCount != 1 {
+		t.Fatalf("Helldivers okayCount=%d, want 1", hellItem.OkayCount)
+	}
+	if hellItem.PassCount != 0 {
+		t.Fatalf("off-roster Casey Pass counted: passCount=%d", hellItem.PassCount)
+	}
+	if !hasRosterInterest(hellItem.RosterInterests, blakeID, "okay") {
+		t.Fatalf("Helldivers rosterInterests=%+v, want Blake Okay", hellItem.RosterInterests)
+	}
+	if hasRosterInterest(hellItem.RosterInterests, adaID, "keen") {
+		t.Fatalf("rosterInterests should omit the current Member: %+v", hellItem.RosterInterests)
+	}
+	if hasRosterInterest(hellItem.RosterInterests, caseyID, "pass") {
+		t.Fatalf("off-roster Casey Pass should be omitted: %+v", hellItem.RosterInterests)
+	}
+
+	drgItem := findFinder(ranked, drg)
+	if drgItem == nil {
+		t.Fatal("expected Deep Rock on the finder")
+	}
+	if !hasRosterInterest(drgItem.RosterInterests, blakeID, "keen") {
+		t.Fatalf("Deep Rock rosterInterests=%+v, want Blake Keen", drgItem.RosterInterests)
+	}
+}
+
+func hasRosterInterest(marks []finderRosterInterest, userID int64, interest string) bool {
+	for _, mark := range marks {
+		if mark.UserID == userID && mark.Interest == interest {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSessionFinderDefaultRosterUsesGroupMembers(t *testing.T) {

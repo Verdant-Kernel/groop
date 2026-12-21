@@ -396,6 +396,150 @@ test("a shared Game URL opens Game detail", async () => {
   expect(window.location.pathname).toBe("/groups/1/games/1");
 });
 
+test("Games Game detail still says Back to Games", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Games");
+  expect(screen.queryByRole("heading", { name: "Games" })).toBeNull();
+  expect(screen.queryByTestId("games-search")).toBeNull();
+  expect(screen.queryByTestId("games-filters")).toBeNull();
+  expect(screen.queryByTestId("games-list")).toBeNull();
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-list")).toBeDefined();
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(window.location.pathname).toBe("/games");
+});
+
+test("Session Finder Game click opens Game detail and returns to the Session Finder list", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-open-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("game-detail")).toBeDefined();
+  expect(screen.getByTestId("standing-interest-keen")).toBeDefined();
+  expect(screen.queryByTestId("session-boost-1")).toBeNull();
+  expect(screen.queryByTestId("session-veto-1")).toBeNull();
+  expect(screen.queryByTestId("session-pick-1")).toBeNull();
+  expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Session Finder");
+  expect(screen.getByTestId("nav-session-finder").getAttribute("aria-current")).toBe("page");
+  expect(screen.getByTestId("nav-games").getAttribute("aria-current")).toBeNull();
+  expect(window.location.pathname).toBe("/groups/1/games/1");
+  expect(window.location.search).toBe("?from=session-finder");
+  expect(screen.queryByRole("heading", { name: "Games" })).toBeNull();
+  expect(screen.queryByTestId("games-search")).toBeNull();
+  expect(screen.queryByTestId("games-filters")).toBeNull();
+  expect(screen.queryByTestId("games-list")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("standing-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Keen");
+  });
+
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(screen.getByTestId("nav-session-finder").getAttribute("aria-current")).toBe("page");
+  expect(window.location.pathname).toBe("/");
+});
+
+test("Back from Session Finder Game detail restores the Member's filters and roster", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("roster-member-3"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-player-count").textContent).toContain("2");
+  });
+  fireEvent.click(screen.getByTestId("session-tag-TPS"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-9")).toBeNull();
+  });
+  expect(screen.getByTestId("session-tag-TPS").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("roster-member-3").getAttribute("aria-pressed")).toBe("false");
+
+  fireEvent.click(screen.getByTestId("session-open-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  expect(screen.getByTestId("session-tag-TPS").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByTestId("session-row-9")).toBeNull();
+  expect(screen.getByTestId("roster-member-3").getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByTestId("session-player-count").textContent).toContain("2");
+});
+
+test("Session Finder Boost, Veto, and Pick stay on Session Finder", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-boost-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(screen.getByTestId("view-session-finder")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("session-veto-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-veto-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("session-pick-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-proposal").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(window.location.pathname).toBe("/");
+});
+
 test("a non-Member Game URL shows a membership error without fetching the active Group Game", async () => {
   window.history.replaceState({}, "", "/groups/99/games/1");
   const api = install({ signedIn: ada });
@@ -610,9 +754,154 @@ test("Session Finder is the default landing view with roster pills and ranked ca
   expect(screen.getByTestId("session-rank-1").textContent).toContain("1");
   expect(screen.getByTestId("session-cap-1").textContent).toContain("PCGamingWiki");
   expect(screen.getByTestId("session-coverage-1").textContent).toContain("2/3");
-  expect(screen.getByTestId("session-consensus-1").textContent).toContain("Keen");
+  expect(screen.getByTestId("session-my-interest-1").textContent).toBe("Unset");
+  expect(screen.queryByTestId("session-consensus-1")).toBeNull();
+  expect(screen.queryByTestId("standing-interest-keen")).toBeNull();
   expect(screen.queryByTestId("session-row-8")).toBeNull();
   expect(screen.queryByTestId("session-row-4")).toBeNull();
+});
+
+test("Session Finder row shows Group Status, my Standing Interest, other roster chips, and hides zero summary counts", async () => {
+  install({
+    signedIn: ada,
+    initialGroupStatus: { 1: { 1: "backlog" } },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  expect(screen.getByTestId("session-row-1").textContent).toContain("Backlog");
+  expect(screen.getByTestId("session-row-1").querySelector(".game-title")).not.toBeNull();
+  expect(screen.getByTestId("session-my-interest-1").textContent).toBe("Unset");
+  expect(screen.queryByTestId("session-member-chip-1-2")).toBeNull();
+  expect(screen.queryByTestId("session-member-chip-1-3")).toBeNull();
+  expect(screen.queryByTestId("session-consensus-1")).toBeNull();
+  expect(screen.queryByTestId("standing-interest-keen")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  expect(screen.getByTestId("game-row-1").querySelector(".game-title")).not.toBeNull();
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("standing-interest-keen")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Keen");
+  });
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-blake"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Blake");
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("standing-interest-okay")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-okay"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Okay");
+  });
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-casey"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Casey");
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("standing-interest-pass")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-pass"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Pass");
+  });
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-ada"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Ada");
+  });
+  fireEvent.click(screen.getByTestId("nav-session-finder"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-my-interest-1").textContent).toBe("Keen");
+    expect(screen.getByTestId("session-member-chip-1-2").textContent).toContain("Blake");
+    expect(screen.getByTestId("session-member-chip-1-2").textContent).toContain("Okay");
+    expect(screen.getByTestId("session-member-chip-1-3").textContent).toContain("Casey");
+    expect(screen.getByTestId("session-member-chip-1-3").textContent).toContain("Pass");
+  });
+  expect(screen.queryByTestId("session-member-chip-1-1")).toBeNull();
+  expect(screen.getByTestId("session-consensus-1").textContent).toContain("1 Keen");
+  expect(screen.getByTestId("session-consensus-1").textContent).toContain("1 Okay");
+  expect(screen.getByTestId("session-consensus-1").textContent).toContain("1 Pass");
+  expect(screen.getByTestId("session-consensus-1").textContent).not.toContain("Boost");
+  expect(screen.getByTestId("session-consensus-1").textContent).not.toContain("Veto");
+  expect(screen.getByTestId("session-consensus-1").textContent).not.toContain("0 ");
+  expect(screen.getByTestId("session-row-1").className).toContain("vetoed");
+  expect(screen.queryByTestId("standing-interest-keen")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-blake"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Blake");
+    expect(screen.getByTestId("session-my-interest-1").textContent).toBe("Okay");
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("session-boost-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-ada"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Ada");
+    expect(screen.getByTestId("session-member-chip-1-2").textContent).toContain("Okay");
+    expect(screen.getByTestId("session-member-chip-1-2").textContent).toContain("Boost");
+    expect(screen.getByTestId("session-consensus-1").textContent).toContain("1 Boost");
+  });
+});
+
+test("Session Finder row shows other roster Marks for a four-Member roster", async () => {
+  install({
+    signedIn: ada,
+    groups: [
+      {
+        id: 1,
+        name: "Dev Group",
+        membersCanInvite: false,
+        inviteToken: "dev-invite",
+        members: [
+          { id: 1, email: "ada@localhost", displayName: "Ada", role: "owner" },
+          { id: 2, email: "blake@localhost", displayName: "Blake", role: "member" },
+          { id: 3, email: "casey@localhost", displayName: "Casey", role: "member" },
+          { id: 4, email: "drew@localhost", displayName: "Drew", role: "member" },
+        ],
+      },
+    ],
+    initialStandingInterest: { 1: { 1: "okay" } },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-player-count").textContent).toContain("4");
+    expect(screen.getByTestId("session-member-chip-1-2").textContent).toContain("Blake");
+    expect(screen.getByTestId("session-member-chip-1-3").textContent).toContain("Casey");
+    expect(screen.getByTestId("session-member-chip-1-4").textContent).toContain("Drew");
+  });
+  expect(screen.queryByTestId("session-member-chip-1-1")).toBeNull();
+  expect(screen.getByTestId("session-my-interest-1").textContent).toBe("Okay");
+  expect(screen.getByTestId("session-consensus-1").textContent).toBe("4 Okay");
 });
 
 test("Session Finder roster pills and composable filters update the candidate list", async () => {
@@ -756,6 +1045,13 @@ test("Session Finder Boost, Veto, and two-step pick confirmation", async () => {
     expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
     expect(screen.getByTestId("session-boost-1")).toBeDefined();
   });
+
+  expect(screen.getByTestId("session-boost-1").textContent).toContain("Boost");
+  expect(screen.getByTestId("session-veto-1").textContent).toContain("Veto");
+  expect(screen.getByTestId("session-pick-1").className).toContain("primary");
+  expect(screen.getByTestId("session-veto-1").nextElementSibling).toBe(
+    screen.getByTestId("session-pick-1"),
+  );
 
   fireEvent.click(screen.getByTestId("session-boost-1"));
   await waitFor(() => {

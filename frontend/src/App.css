@@ -433,6 +433,10 @@ h2 {
 
 .game-title {
   flex: 1;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   color: var(--ink-bright);
   font-weight: 500;
 }
@@ -473,6 +477,51 @@ h2 {
 .badge.friends {
   background: rgba(100, 135, 176, 0.18);
   color: #8fb4de;
+}
+
+.badge.status-watching {
+  background: rgba(100, 135, 176, 0.18);
+  color: #8fb4de;
+}
+
+.badge.status-backlog {
+  background: #322740;
+  color: #a996d0;
+}
+
+.badge.status-playing {
+  background: #2b3a31;
+  color: #8fc89b;
+}
+
+.badge.status-played {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-muted);
+}
+
+.badge.status-dismissed {
+  background: rgba(196, 84, 102, 0.16);
+  color: #e28d9c;
+}
+
+.badge.interest-keen {
+  background: #2b3a31;
+  color: #8fc89b;
+}
+
+.badge.interest-okay {
+  background: rgba(212, 196, 138, 0.16);
+  color: #d4c48a;
+}
+
+.badge.interest-pass {
+  background: rgba(196, 84, 102, 0.16);
+  color: #e28d9c;
+}
+
+.badge.interest-unset {
+  background: var(--bg-surface);
+  color: var(--ink-muted);
 }
 
 .nav-count {
@@ -641,6 +690,20 @@ h2 {
   align-items: center;
 }
 
+.session-open {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
 .session-row.vetoed {
   opacity: 0.52;
   border-color: rgba(226, 141, 156, 0.45);
@@ -662,11 +725,57 @@ h2 {
   border-radius: var(--radius-card);
 }
 
-.session-actions {
+.session-member-strip,
+.session-summary {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.session-member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--rule-12);
+  border-radius: 999px;
+  background: var(--bg-surface);
+}
+
+.session-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
   margin-left: auto;
+}
+
+.session-boost {
+  background: rgba(80, 150, 104, 0.16);
+  border-color: rgba(143, 200, 155, 0.45);
+  color: #8fc89b;
+}
+
+.session-boost.active,
+.session-boost[aria-pressed="true"] {
+  background: #2b3a31;
+  border-color: #8fc89b;
+}
+
+.session-veto {
+  background: rgba(196, 84, 102, 0.12);
+  border-color: rgba(226, 141, 156, 0.4);
+  color: #e28d9c;
+}
+
+.session-veto.active,
+.session-veto[aria-pressed="true"] {
+  background: rgba(196, 84, 102, 0.28);
+  border-color: #e28d9c;
+}
+
+.session-actions .btn.primary {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .play-log {

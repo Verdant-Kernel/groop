@@ -41,6 +41,8 @@ export interface GamePoolWorkspaceProps {
   routedGameId: number | null;
   onOpenGameRoute: (groupId: number, gameId: number) => void;
   onCloseGameRoute: () => void;
+  gameDetailBackLabel?: string;
+  detailOnly?: boolean;
   onNeedsInfoCountChange: (count: number) => void;
   onError: (message: string | null) => void;
 }
@@ -71,6 +73,8 @@ export function GamePoolWorkspace({
   routedGameId,
   onOpenGameRoute,
   onCloseGameRoute,
+  gameDetailBackLabel = "Back to Games",
+  detailOnly = false,
   onNeedsInfoCountChange,
   onError,
 }: GamePoolWorkspaceProps) {
@@ -708,122 +712,128 @@ export function GamePoolWorkspace({
 
   return (
     <section className="card wide" data-testid="view-games">
-      <h1>Games</h1>
+      {detailOnly ? null : <h1>Games</h1>}
       {!activeGroup ? (
-        <p>Create or join a Group to browse Games owned by Members.</p>
+        detailOnly ? null : (
+          <p>Create or join a Group to browse Games owned by Members.</p>
+        )
       ) : (
         <>
-          <div className="settings-row games-toolbar">
-            <SearchField
-              testId="games-search"
-              value={gamesSearch}
-              placeholder="Search Games…"
-              onChange={setGamesSearch}
-            />
-            <button
-              type="button"
-              className="btn"
-              role="switch"
-              aria-checked={showSinglePlayer}
-              data-testid="show-single-player"
-              onClick={() => setShowSinglePlayer((open) => !open)}
-            >
-              Show single-player games: {showSinglePlayer ? "on" : "off"}
-            </button>
-            <button
-              type="button"
-              className="btn"
-              role="switch"
-              aria-checked={showDismissed}
-              data-testid="show-dismissed"
-              onClick={() => setShowDismissed((open) => !open)}
-            >
-              Show dismissed: {showDismissed ? "on" : "off"}
-            </button>
-          </div>
-          <div className="filter-row" data-testid="games-filters">
-            <button
-              type="button"
-              className={statusFilter === "" ? "chip active" : "chip"}
-              aria-pressed={statusFilter === ""}
-              data-testid="filter-status-all"
-              onClick={() => setStatusFilter("")}
-            >
-              All statuses
-            </button>
-            {GROUP_STATUSES.map((status) => (
-              <button
-                key={status}
-                type="button"
-                className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
-                aria-pressed={statusFilter === status}
-                data-testid={`filter-status-${status}`}
-                onClick={() => setStatusFilter(status)}
-              >
-                {formatDomainLabel(status)}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={statusFilter === "unset" ? "chip active" : "chip"}
-              aria-pressed={statusFilter === "unset"}
-              data-testid="filter-status-unset"
-              onClick={() => setStatusFilter("unset")}
-            >
-              Untracked
-            </button>
-            <button
-              type="button"
-              className={interestFilter === "" ? "chip active" : "chip"}
-              aria-pressed={interestFilter === ""}
-              data-testid="filter-interest-all"
-              onClick={() => setInterestFilter("")}
-            >
-              All Standing Interest
-            </button>
-            {STANDING_INTERESTS.map((interest) => (
-              <button
-                key={interest}
-                type="button"
-                className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
-                aria-pressed={interestFilter === interest}
-                data-testid={`filter-interest-${interest}`}
-                onClick={() => setInterestFilter(interest)}
-              >
-                {formatDomainLabel(interest)}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={interestFilter === "unset" ? "chip active" : "chip"}
-              aria-pressed={interestFilter === "unset"}
-              data-testid="filter-interest-unset"
-              onClick={() => setInterestFilter("unset")}
-            >
-              Unset
-            </button>
-            <button
-              type="button"
-              className={tagFilter === "" ? "chip active" : "chip"}
-              aria-pressed={tagFilter === ""}
-              data-testid="filter-tag-all"
-              onClick={() => setTagFilter("")}
-            >
-              All tags
-            </button>
-            {customTagChoices.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                className={tagFilter === tag ? "chip active" : "chip"}
-                aria-pressed={tagFilter === tag}
-                data-testid={`filter-tag-${tag}`}
-                onClick={() => setTagFilter(tag)}
-              >
-                {tag}
-              </button>
-            ))}
-          </div>
+          {detailOnly ? null : (
+            <>
+              <div className="settings-row games-toolbar">
+                <SearchField
+                  testId="games-search"
+                  value={gamesSearch}
+                  placeholder="Search Games…"
+                  onChange={setGamesSearch}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  role="switch"
+                  aria-checked={showSinglePlayer}
+                  data-testid="show-single-player"
+                  onClick={() => setShowSinglePlayer((open) => !open)}
+                >
+                  Show single-player games: {showSinglePlayer ? "on" : "off"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  role="switch"
+                  aria-checked={showDismissed}
+                  data-testid="show-dismissed"
+                  onClick={() => setShowDismissed((open) => !open)}
+                >
+                  Show dismissed: {showDismissed ? "on" : "off"}
+                </button>
+              </div>
+              <div className="filter-row" data-testid="games-filters">
+                <button
+                  type="button"
+                  className={statusFilter === "" ? "chip active" : "chip"}
+                  aria-pressed={statusFilter === ""}
+                  data-testid="filter-status-all"
+                  onClick={() => setStatusFilter("")}
+                >
+                  All statuses
+                </button>
+                {GROUP_STATUSES.map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
+                    aria-pressed={statusFilter === status}
+                    data-testid={`filter-status-${status}`}
+                    onClick={() => setStatusFilter(status)}
+                  >
+                    {formatDomainLabel(status)}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={statusFilter === "unset" ? "chip active" : "chip"}
+                  aria-pressed={statusFilter === "unset"}
+                  data-testid="filter-status-unset"
+                  onClick={() => setStatusFilter("unset")}
+                >
+                  Untracked
+                </button>
+                <button
+                  type="button"
+                  className={interestFilter === "" ? "chip active" : "chip"}
+                  aria-pressed={interestFilter === ""}
+                  data-testid="filter-interest-all"
+                  onClick={() => setInterestFilter("")}
+                >
+                  All Standing Interest
+                </button>
+                {STANDING_INTERESTS.map((interest) => (
+                  <button
+                    key={interest}
+                    type="button"
+                    className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
+                    aria-pressed={interestFilter === interest}
+                    data-testid={`filter-interest-${interest}`}
+                    onClick={() => setInterestFilter(interest)}
+                  >
+                    {formatDomainLabel(interest)}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={interestFilter === "unset" ? "chip active" : "chip"}
+                  aria-pressed={interestFilter === "unset"}
+                  data-testid="filter-interest-unset"
+                  onClick={() => setInterestFilter("unset")}
+                >
+                  Unset
+                </button>
+                <button
+                  type="button"
+                  className={tagFilter === "" ? "chip active" : "chip"}
+                  aria-pressed={tagFilter === ""}
+                  data-testid="filter-tag-all"
+                  onClick={() => setTagFilter("")}
+                >
+                  All tags
+                </button>
+                {customTagChoices.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={tagFilter === tag ? "chip active" : "chip"}
+                    aria-pressed={tagFilter === tag}
+                    data-testid={`filter-tag-${tag}`}
+                    onClick={() => setTagFilter(tag)}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {selectedGame ? (
             <div className="game-detail" data-testid="game-detail">
               <button
@@ -832,7 +842,7 @@ export function GamePoolWorkspace({
                 data-testid="game-detail-back"
                 onClick={() => closeGame()}
               >
-                Back to Games
+                {gameDetailBackLabel}
               </button>
               <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
               <GameBadges game={selectedGame} detail />
@@ -1052,7 +1062,16 @@ export function GamePoolWorkspace({
                 </button>
               </div>
             </div>
-          ) : groupGames.length === 0 ? (
+          ) : detailOnly && routedGameId !== null ? (
+            <button
+              type="button"
+              className="btn"
+              data-testid="game-detail-back"
+              onClick={() => closeGame()}
+            >
+              {gameDetailBackLabel}
+            </button>
+          ) : detailOnly ? null : groupGames.length === 0 ? (
             <p className="lede" data-testid="games-empty">
               No Games in this Group pool yet. Connect Steam or mark Ownership.
             </p>

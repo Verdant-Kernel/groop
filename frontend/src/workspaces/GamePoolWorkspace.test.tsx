@@ -910,6 +910,57 @@ test("late Metadata Correction reload keeps the newer Games search and stays on 
   });
 });
 
+test("detailOnly failed Game load still shows Back to Session Finder", async () => {
+  install();
+  const previous = client.getConfig().fetch;
+  client.setConfig({
+    fetch: (async (input, init) => {
+      const request =
+        input instanceof Request
+          ? input
+          : new Request(input instanceof URL ? input : String(input), init);
+      if (request.method === "GET" && request.url.includes("/api/groups/1/games/999")) {
+        return new Response(JSON.stringify({ title: "Not Found", detail: "game not found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return (previous ?? fetch)(input, init);
+    }) as typeof fetch,
+  });
+  const errors: Array<string | null> = [];
+  let closed = false;
+  try {
+    render(
+      <GamePoolWorkspace
+        activeGroup={groupOne}
+        view="games"
+        detailOnly
+        gameDetailBackLabel="Back to Session Finder"
+        routedGameId={999}
+        onOpenGameRoute={() => undefined}
+        onCloseGameRoute={() => {
+          closed = true;
+        }}
+        onNeedsInfoCountChange={() => undefined}
+        onError={(message) => {
+          errors.push(message);
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(errors.at(-1)).toMatch(/not found|Could not load Game/i);
+    });
+    expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Session Finder");
+    expect(screen.queryByRole("heading", { name: "Games" })).toBeNull();
+    expect(screen.queryByTestId("games-list")).toBeNull();
+    fireEvent.click(screen.getByTestId("game-detail-back"));
+    expect(closed).toBe(true);
+  } finally {
+    client.setConfig({ fetch: previous });
+  }
+});
+
 test("deep-linked routedGameId opens Game detail and null closes it", async () => {
   install();
   const { rerender } = render(
