@@ -1166,15 +1166,7 @@ function sessionPollRequests(requests: InstalledTestApiAdapter["requests"]) {
   );
 }
 
-test("Session poll 401 stops Session Finder polling and returns to sign-in", async () => {
-  const api = install({ signedIn: ada });
-  render(<App />);
-
-  await waitFor(() => {
-    expect(screen.getByTestId("view-session-finder")).toBeDefined();
-    expect(screen.getByTestId("session-finder-list")).toBeDefined();
-  });
-
+function unauthorizedPoll(api: InstalledTestApiAdapter, pathPattern: RegExp) {
   const inner = client.getConfig().fetch;
   if (!inner) {
     throw new Error("expected test fetch");
@@ -1185,13 +1177,9 @@ test("Session poll 401 stops Session Finder polling and returns to sign-in", asy
         input instanceof Request
           ? input
           : new Request(input instanceof URL ? input : String(input), init);
-      const path = new URL(request.url, "http://localhost").pathname;
-      if (request.method === "GET" && /\/api\/groups\/\d+\/session$/.test(path)) {
-        api.requests.push({
-          method: "GET",
-          path,
-          search: new URL(request.url, "http://localhost").search,
-        });
+      const url = new URL(request.url, "http://localhost");
+      if (request.method === "GET" && pathPattern.test(url.pathname)) {
+        api.requests.push({ method: "GET", path: url.pathname, search: url.search });
         return new Response(
           JSON.stringify({ title: "Unauthorized", status: 401, detail: "Unauthorized" }),
           { status: 401, headers: { "Content-Type": "application/json" } },
@@ -1200,7 +1188,9 @@ test("Session poll 401 stops Session Finder polling and returns to sign-in", asy
       return inner(input, init);
     }) as typeof fetch,
   });
+}
 
+async function expectSignedOutWithNoFurtherPolls(api: InstalledTestApiAdapter) {
   await waitFor(
     () => {
       expect(screen.getByTestId("sign-in-screen")).toBeDefined();
@@ -1209,6 +1199,11 @@ test("Session poll 401 stops Session Finder polling and returns to sign-in", asy
   );
   expect(screen.queryByTestId("view-session-finder")).toBeNull();
 
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  });
   const afterSignOut = sessionPollRequests(api.requests).length;
   await act(async () => {
     await new Promise((resolve) => {
@@ -1216,6 +1211,32 @@ test("Session poll 401 stops Session Finder polling and returns to sign-in", asy
     });
   });
   expect(sessionPollRequests(api.requests)).toHaveLength(afterSignOut);
+}
+
+test("Session poll 401 stops Session Finder polling and returns to sign-in", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  unauthorizedPoll(api, /\/api\/groups\/\d+\/session$/);
+  await expectSignedOutWithNoFurtherPolls(api);
+}, 15000);
+
+test("Session Finder poll 401 stops polling and returns to sign-in", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  unauthorizedPoll(api, /\/api\/groups\/\d+\/session-finder$/);
+  await expectSignedOutWithNoFurtherPolls(api);
 }, 15000);
 
 test("sidebar persona switch on Settings reloads Ownership and Invite Link for the new User", async () => {

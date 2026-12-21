@@ -29,7 +29,7 @@ export interface SessionFinderWorkspaceProps {
   onOpenGame?: (gameId: number) => void;
   hidden?: boolean;
   onError: (message: string | null) => void;
-  onUnauthorized?: () => void;
+  onUnauthorized: () => void;
 }
 
 function mySignal(
@@ -153,7 +153,7 @@ export function SessionFinderWorkspace({
       const result = await getGroupSession({ path: { id: groupId } });
       if (result.response?.status === 401) {
         pollStoppedRef.current = true;
-        onUnauthorized?.();
+        onUnauthorized();
         return null;
       }
       if (
@@ -216,7 +216,7 @@ export function SessionFinderWorkspace({
       });
       if (result.response?.status === 401) {
         pollStoppedRef.current = true;
-        onUnauthorized?.();
+        onUnauthorized();
         return;
       }
       if (!mountedRef.current || groupIdRef.current !== groupId || finderGenRef.current !== gen) {
