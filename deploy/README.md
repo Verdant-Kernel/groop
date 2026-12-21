@@ -2,19 +2,31 @@
 
 One Cloud Run service `groop` in GCP project `vk-groop`, region `europe-north1`. The daily Cloud Scheduler sync job runs in `europe-central2` because Scheduler has no `europe-north1` location. Local development keeps the offline `DEV_MODE=true` defaults in `.env.example`. A local live-API run uses `.env.live` and `make dev-live`. Production sets `DEV_MODE=false` in the Tofu Cloud Run template.
 
-After the first Tofu apply, record the canonical HTTPS origin as described below. Google sign-in, `/docs`, and `/openapi` all use that origin.
+After the first Tofu apply, record the canonical HTTPS origin as described below. Google sign-in, `/docs`, and `/openapi` all use that origin. After the custom-domain wizard, that origin is `https://groop.verdantkernel.se`.
 
 ## Live URL
 
-After the first apply, read the canonical Cloud Run HTTPS URL from Tofu:
+After the first apply, read the default Cloud Run HTTPS URL from Tofu:
 
 ```bash
 tofu -chdir=deploy/tofu output -raw cloud_run_uri
 ```
 
-`scripts/bootstrap-wizard.sh` records that value as `CLOUD_RUN_URI` and `PUBLIC_BASE_URL` in gitignored `.env.bootstrap`, then matches Google authorized origin and redirect `https://<canonical-host>/api/auth/google/callback` to it. Re-running the same Tofu output is how to find the URL later. Cloud Run console for service `groop` shows the same origin.
+`scripts/bootstrap-wizard.sh` records that value as `CLOUD_RUN_URI` in gitignored `.env.bootstrap`. Until a custom domain is live, it also records the same value as `PUBLIC_BASE_URL` and matches Google authorized origin and redirect `https://<canonical-host>/api/auth/google/callback` to it. Re-running the same Tofu output is how to find the Cloud Run URL later. Cloud Run console for service `groop` shows the same origin.
 
 Until that apply has happened, `public_base_url` is a first-apply guess (`https://groop-<project-number>.europe-north1.run.app`). The wizard re-applies if the guess and the canonical URL differ.
+
+Keep the default `run.app` URL enabled. Cloud Scheduler calls `/api/internal/sync` on that URL.
+
+## Custom domain
+
+Map `groop.verdantkernel.se` with Cloud Run domain mapping, then switch `public_base_url` to that origin:
+
+```bash
+./scripts/custom-domain-wizard.sh
+```
+
+The wizard verifies `verdantkernel.se`, maps the subdomain, walks the Loopia DNS records Cloud Run prints, waits until HTTPS serves Groop, adds Google, Discord, and Steam callbacks on the custom origin, and applies Tofu with `public_base_url=https://groop.verdantkernel.se`. Discord redirects must match exactly, with no leading or trailing spaces, and Save Changes must be clicked. Keep the existing `run.app` Google and Discord callbacks until sign-in works on the custom host. Later credential wizards read `public_base_url` from live Cloud Run, so they keep the custom origin.
 
 ## Bootstrap wizard
 
@@ -42,7 +54,7 @@ Cloud Run mounts `STEAM_WEB_API_KEY` only when Tofu `enable_steam` is true. CD s
 ./scripts/steam-key-wizard.sh
 ```
 
-The Steam wizard captures the Steam Web API key, sets its Domain Name to the live Cloud Run host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
+The Steam wizard captures the Steam Web API key, sets its Domain Name to the live public host, writes a `groop-steam-web-api-key` version, and applies Tofu with the currently serving image so Cloud Run mounts the key. The next CD apply also mounts the key if you only write the Secret Manager version.
 
 Cloud Run mounts IGDB only when Tofu `enable_igdb` is true. After IGDB Tofu is on `main`, the next apply creates `groop-igdb-client-secret` with IGDB still off. Then add Twitch/IGDB credentials with:
 

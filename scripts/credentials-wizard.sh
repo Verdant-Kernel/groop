@@ -254,6 +254,24 @@ cloud_run_host() {
   python3 -c 'from urllib.parse import urlparse; import sys; print(urlparse(sys.argv[1]).hostname or "")' "$1"
 }
 
+live_public_base_url() {
+  bash "$CD_SCRIPT" discover-tofu-vars | sed -n 's/^TF_VAR_public_base_url=//p' | tail -n1
+}
+
+record_public_origin() {
+  local live_public
+  CLOUD_RUN_URI="$(strip_slash "$(cloud_run_uri)")"
+  [[ -n "$CLOUD_RUN_URI" ]] || die "Could not read the Cloud Run HTTPS URL."
+  live_public="$(live_public_base_url || true)"
+  if [[ -n "$live_public" ]]; then
+    PUBLIC_BASE_URL="$(strip_slash "$live_public")"
+  else
+    PUBLIC_BASE_URL="$CLOUD_RUN_URI"
+  fi
+  PUBLIC_HOST="$(cloud_run_host "$PUBLIC_BASE_URL")"
+  [[ -n "$PUBLIC_HOST" ]] || die "Could not read the public Groop host."
+}
+
 cloud_run_has_env() {
   gcloud run services describe "$SERVICE_NAME" \
     --project="$PROJECT_ID" \
@@ -392,19 +410,17 @@ if ! secret_exists "$DISCORD_SECRET_ID"; then
 fi
 say "Cloud Run ${SERVICE_NAME} and secret ${DISCORD_SECRET_ID} are present."
 
-# ── 2. Canonical Cloud Run host ───────────────────────────────────────────
-stage "Read the live Cloud Run host"
-CLOUD_RUN_URI="$(strip_slash "$(cloud_run_uri)")"
-[[ -n "$CLOUD_RUN_URI" ]] || die "Could not read the Cloud Run HTTPS URL."
-CLOUD_RUN_HOST="$(cloud_run_host "$CLOUD_RUN_URI")"
-[[ -n "$CLOUD_RUN_HOST" ]] || die "Could not read the Cloud Run host."
-DISCORD_REDIRECT_URI="${CLOUD_RUN_URI}${DISCORD_CALLBACK_PATH}"
-say "Canonical Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
+# ── 2. Live public origin ─────────────────────────────────────────────────
+stage "Read the live public origin"
+record_public_origin
+DISCORD_REDIRECT_URI="${PUBLIC_BASE_URL}${DISCORD_CALLBACK_PATH}"
+say "Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
+say "Public Groop origin: ${PUBLIC_BASE_URL}"
 say "Discord redirect must be: ${DISCORD_REDIRECT_URI}"
-say "Steam Web API key Domain Name must be: ${CLOUD_RUN_HOST}"
+say "Steam Web API key Domain Name must be: ${PUBLIC_HOST}"
 write_env CLOUD_RUN_URI "$CLOUD_RUN_URI"
-write_env PUBLIC_BASE_URL "$CLOUD_RUN_URI"
-open_url "$CLOUD_RUN_URI"
+write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
+open_url "$PUBLIC_BASE_URL"
 pause "Press Enter after you have confirmed this is the live Groop origin."
 
 # ── 3. Discord application ────────────────────────────────────────────────
@@ -415,7 +431,7 @@ if confirm "Set up Discord production credentials now?"; then
   step "Sign in, then press New Application, or open the existing Groop application."
   step "Give it a name such as Groop and accept Discord's terms."
   step "Open OAuth2 in the left sidebar."
-  step "Under Redirects, add ${DISCORD_REDIRECT_URI} and Save Changes. The URL must match exactly."
+  step "Under Redirects, add ${DISCORD_REDIRECT_URI} with no leading or trailing spaces, then Save Changes. The URL must match exactly."
   step "Copy the Client ID."
   step "Press Reset Secret if needed, then copy the Client Secret. Discord shows it once."
   ask DISCORD_CLIENT_ID "Paste the Discord client ID:"
@@ -430,8 +446,8 @@ if confirm "Set up Discord production credentials now?"; then
   write_env DISCORD_CLIENT_SECRET "$DISCORD_CLIENT_SECRET"
   write_env DISCORD_REDIRECT_URI "$DISCORD_REDIRECT_URI"
   note "The client secret stays in ${ENV_FILE} and Secret Manager. It is never written to GitHub or Tofu variables."
-  confirm "Discord redirect is ${DISCORD_REDIRECT_URI}?" \
-    || die "Discord sign-in needs the canonical callback on the application."
+  confirm "Discord redirect is exactly ${DISCORD_REDIRECT_URI}, with no extra spaces?" \
+    || die "Discord sign-in needs the exact callback saved on the application."
   ENABLE_DISCORD_THIS_RUN=1
 else
   say "Skipping Discord credential capture."
@@ -489,9 +505,9 @@ if secret_exists "$STEAM_SECRET_ID"; then
   open_url "$STEAM_KEY_URL"
   step "Sign in with the Steam account that will own the key."
   step "If the page says the account is restricted, spend \$5.00 USD on Steam, then reopen this page."
-  step "If a registration form appears, set Domain Name to ${CLOUD_RUN_HOST}, accept the terms, and Register."
+  step "If a registration form appears, set Domain Name to ${PUBLIC_HOST}, accept the terms, and Register."
   step "Confirm in Steam Guard if Steam asks."
-  step "If a key is already shown, copy that key. Then set Domain Name to ${CLOUD_RUN_HOST} if the page lets you update it."
+  step "If a key is already shown, copy that key. Then set Domain Name to ${PUBLIC_HOST} if the page lets you update it."
   ask_secret STEAM_WEB_API_KEY "Paste the Steam Web API key:"
   [[ -n "$STEAM_WEB_API_KEY" ]] || die "Steam Web API key is required."
   if [[ ! "$STEAM_WEB_API_KEY" =~ ^[[:xdigit:]]{32}$ ]]; then
@@ -500,8 +516,8 @@ if secret_exists "$STEAM_SECRET_ID"; then
   fi
   write_env STEAM_WEB_API_KEY "$STEAM_WEB_API_KEY"
   note "The Steam Web API key stays in ${ENV_FILE} and Secret Manager. It is never written to GitHub or Tofu variables."
-  confirm "Steam Web API key domain matches ${CLOUD_RUN_HOST}?" \
-    || die "Set the Steam key Domain Name to ${CLOUD_RUN_HOST}, then re-run."
+  confirm "Steam Web API key domain matches ${PUBLIC_HOST}?" \
+    || die "Set the Steam key Domain Name to ${PUBLIC_HOST}, then re-run."
 else
   say "Secret ${STEAM_SECRET_ID} is not in this project yet."
   say "After a production apply has created that secret, re-run this wizard or the Steam-only wizard."
@@ -533,7 +549,7 @@ fi
 
 # ── 8. Verify ─────────────────────────────────────────────────────────────
 stage "Verify production Discord and Steam"
-open_url "$CLOUD_RUN_URI"
+open_url "$PUBLIC_BASE_URL"
 if [[ "$ENABLE_DISCORD_THIS_RUN" == "1" ]]; then
   cloud_run_has_env DISCORD_CLIENT_ID || die "Cloud Run is not mounting Discord yet."
   step "Sign in as an allowlisted User with Discord."

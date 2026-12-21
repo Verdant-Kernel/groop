@@ -68,3 +68,9 @@ else
   echo "FAIL wizard would unmount IGDB by omitting enable_igdb" >&2
   exit 1
 fi
+
+if grep -q 'write_env PUBLIC_BASE_URL "$CLOUD_RUN_URI"' "$SCRIPT"; then
+  echo "FAIL PCGW wizard overwrites PUBLIC_BASE_URL with the Cloud Run URL" >&2
+  exit 1
+fi
+echo "ok wizard keeps the live public origin"
