@@ -8,11 +8,12 @@ import {
   getHealth,
   getMe,
   listGroupGames,
+  listSessionFinder,
   refreshGameMetadata,
   syncSteam,
   upsertMetadataCorrection,
 } from "../api/gen/sdk.gen";
-import { ada, installTestApiAdapter, type InstalledTestApiAdapter } from "./api-adapter";
+import { ada, blake, installTestApiAdapter, type InstalledTestApiAdapter } from "./api-adapter";
 
 let adapter: InstalledTestApiAdapter | undefined;
 
@@ -199,6 +200,40 @@ test("now option drives Steam sync cooldown timestamps", async () => {
   expect(synced.data?.lastSyncedAt).toBe(new Date(clock).toISOString());
   expect(synced.data?.nextSyncAt).toBe(new Date(clock + 10 * 60_000).toISOString());
   expect(synced.data?.syncedGameCount).toBe(3);
+});
+
+test("Session Finder mock ranks Okay and returns other roster Standing Interest", async () => {
+  adapter = installTestApiAdapter({ signedIn: ada });
+
+  const before = await listSessionFinder({
+    path: { id: 1 },
+    query: { memberIds: "1,2", ownership: "any" },
+  });
+  expect(before.data?.[0]?.id).toBe(1);
+
+  const marked = await setOrClearStandingInterest(1, 9, "okay");
+  expect(marked.data?.standingInterest).toBe("okay");
+
+  const ranked = await listSessionFinder({
+    path: { id: 1 },
+    query: { memberIds: "1,2", ownership: "any" },
+  });
+  expect(ranked.data?.[0]?.id).toBe(9);
+  expect(ranked.data?.[0]?.okayCount).toBe(1);
+  expect(ranked.data?.find((game) => game.id === 1)?.okayCount).toBe(0);
+
+  adapter.restore();
+  adapter = installTestApiAdapter({
+    signedIn: ada,
+    initialStandingInterest: { 1: { 1: "okay" } },
+  });
+  const payload = await listSessionFinder({
+    path: { id: 1 },
+    query: { memberIds: "1,2", ownership: "any" },
+  });
+  const helldivers = payload.data?.find((game) => game.id === 1);
+  expect(helldivers?.okayCount).toBe(2);
+  expect(helldivers?.rosterInterests).toEqual([{ userId: blake.id, interest: "okay" }]);
 });
 
 test("refresh metadata returns the signed-in User's lowest sharing Group curation", async () => {

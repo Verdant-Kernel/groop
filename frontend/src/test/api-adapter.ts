@@ -1297,13 +1297,32 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
           const signals = session.active
             ? (session.signals ?? []).filter((signal) => rosterIds.includes(signal.userId))
             : [];
+          let keenCount = 0;
+          let okayCount = 0;
+          let passCount = 0;
+          const rosterInterests = [];
+          for (const memberId of roster) {
+            const interest = standingInterest.get(standingInterestKey(memberId, groupId, game.id));
+            if (interest === "keen") {
+              keenCount += 1;
+            } else if (interest === "okay") {
+              okayCount += 1;
+            } else if (interest === "pass") {
+              passCount += 1;
+            }
+            if (interest && memberId !== currentUser.id) {
+              rosterInterests.push({ userId: memberId, interest });
+            }
+          }
           const item: SessionFinderItem = {
             ...game,
             rosterSize: roster.length,
             rosterOwnerCount,
             rosterCoverage,
-            keenCount: game.standingInterest === "keen" ? 1 : 0,
-            passCount: game.standingInterest === "pass" ? 1 : 0,
+            keenCount,
+            okayCount,
+            passCount,
+            rosterInterests,
             boostCount: signals.filter(
               (signal) => signal.gameId === game.id && signal.signal === "boost",
             ).length,
@@ -1336,7 +1355,28 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
           if (leftScore !== rightScore) {
             return rightScore - leftScore;
           }
-          return right.rosterCoverage - left.rosterCoverage;
+          if (left.keenCount !== right.keenCount) {
+            return right.keenCount - left.keenCount;
+          }
+          if (left.okayCount !== right.okayCount) {
+            return right.okayCount - left.okayCount;
+          }
+          if (left.rosterCoverage !== right.rosterCoverage) {
+            return right.rosterCoverage - left.rosterCoverage;
+          }
+          const leftTracked =
+            left.groupStatus === "playing" || left.groupStatus === "backlog" ? 1 : 0;
+          const rightTracked =
+            right.groupStatus === "playing" || right.groupStatus === "backlog" ? 1 : 0;
+          if (leftTracked !== rightTracked) {
+            return rightTracked - leftTracked;
+          }
+          const leftName = left.name.toLowerCase();
+          const rightName = right.name.toLowerCase();
+          if (leftName !== rightName) {
+            return leftName < rightName ? -1 : 1;
+          }
+          return left.id - right.id;
         })
         .map((game, index) => ({ ...game, rank: index + 1 }));
       const body: ListSessionFinderResponses[200] = games;
