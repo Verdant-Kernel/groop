@@ -39,6 +39,53 @@ function mySignal(
   )?.signal;
 }
 
+function standingInterestLabel(interest?: string): string {
+  return interest ? formatDomainLabel(interest) : "Unset";
+}
+
+function summaryCounts(
+  game: SessionFinderItem,
+): { count: number; label: string; className: string }[] {
+  return [
+    { count: game.boostCount, label: "Boost", className: "badge" },
+    { count: game.keenCount, label: "Keen", className: "badge interest-keen" },
+    { count: game.okayCount, label: "Okay", className: "badge interest-okay" },
+    { count: game.vetoCount, label: "Veto", className: "badge interest-pass" },
+    { count: game.passCount, label: "Pass", className: "badge interest-pass" },
+  ].filter((item) => item.count > 0);
+}
+
+function memberName(groupDetail: GroupDetailBody | null, memberId: number): string {
+  return (
+    (groupDetail?.members ?? []).find((member) => member.id === memberId)?.displayName ?? "Member"
+  );
+}
+
+function otherRosterMarks(
+  game: SessionFinderItem,
+  userId: number,
+  session: GroupSessionBody | null,
+  groupDetail: GroupDetailBody | null,
+  rosterIds: number[],
+): { userId: number; name: string; interest?: string; signal?: string }[] {
+  const interests = new Map((game.rosterInterests ?? []).map((row) => [row.userId, row.interest]));
+  const signals = new Map(
+    (session?.active ? (session.signals ?? []) : [])
+      .filter((row) => row.gameId === game.id)
+      .map((row) => [row.userId, row.signal]),
+  );
+  const roster = session?.active ? (session.roster ?? rosterIds) : rosterIds;
+  return roster
+    .filter((id) => id !== userId)
+    .map((id) => ({
+      userId: id,
+      name: memberName(groupDetail, id),
+      interest: interests.get(id),
+      signal: signals.get(id),
+    }))
+    .filter((mark) => mark.interest || mark.signal);
+}
+
 export function SessionFinderWorkspace({
   userId,
   activeGroup,
@@ -686,11 +733,14 @@ export function SessionFinderWorkspace({
                 const rowClass = [
                   "game-row",
                   "session-row",
-                  game.vetoCount > 0 ? "vetoed" : "",
+                  game.vetoCount > 0 || game.passCount > 0 ? "vetoed" : "",
                   proposedId === game.id ? "proposed" : "",
                 ]
                   .filter(Boolean)
                   .join(" ");
+                const myInterest = game.standingInterest ?? "unset";
+                const summary = summaryCounts(game);
+                const marks = otherRosterMarks(game, userId, session, groupDetail, rosterIds);
                 return (
                   <li key={game.id} className={rowClass} data-testid={`session-row-${game.id}`}>
                     <span className="session-rank" data-testid={`session-rank-${game.id}`}>
@@ -709,6 +759,12 @@ export function SessionFinderWorkspace({
                             {formatDomainLabel(game.groupStatus)}
                           </span>
                         ) : null}
+                        <span
+                          className={`badge interest-${myInterest}`}
+                          data-testid={`session-my-interest-${game.id}`}
+                        >
+                          {standingInterestLabel(game.standingInterest)}
+                        </span>
                         <GameBadges game={game} />
                       </span>
                       <span className="game-meta" data-testid={`session-cap-${game.id}`}>
@@ -735,16 +791,44 @@ export function SessionFinderWorkspace({
                           {game.rosterCoverage}/{game.rosterSize} own
                         </span>
                       </span>
-                      <span className="game-meta" data-testid={`session-consensus-${game.id}`}>
-                        {game.boostCount} Boost · {game.keenCount} Keen · {game.vetoCount} Veto ·{" "}
-                        {game.passCount} Pass
-                      </span>
+                      {marks.length > 0 ? (
+                        <span className="session-member-strip">
+                          {marks.map((mark) => (
+                            <span
+                              key={mark.userId}
+                              className="session-member-chip"
+                              data-testid={`session-member-chip-${game.id}-${mark.userId}`}
+                            >
+                              <span className="owner-avatar">{mark.name.slice(0, 1)}</span>
+                              {mark.name}
+                              {mark.interest ? (
+                                <span className={`interest-label interest-${mark.interest}`}>
+                                  {formatDomainLabel(mark.interest)}
+                                </span>
+                              ) : null}
+                              {mark.signal ? <span>{formatDomainLabel(mark.signal)}</span> : null}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                      {summary.length > 0 ? (
+                        <span
+                          className="session-summary"
+                          data-testid={`session-consensus-${game.id}`}
+                        >
+                          {summary.map((item) => (
+                            <span key={item.label} className={item.className}>
+                              {item.count} {item.label}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
                     </span>
                     {onRoster ? (
                       <span className="session-actions">
                         <button
                           type="button"
-                          className={signal === "boost" ? "chip active" : "chip"}
+                          className={`chip session-boost${signal === "boost" ? " active" : ""}`}
                           aria-pressed={signal === "boost"}
                           data-testid={`session-boost-${game.id}`}
                           onClick={() => void toggleSignal(game.id, "boost")}
@@ -753,7 +837,7 @@ export function SessionFinderWorkspace({
                         </button>
                         <button
                           type="button"
-                          className={signal === "veto" ? "chip exclude active" : "chip"}
+                          className={`chip session-veto${signal === "veto" ? " active" : ""}`}
                           aria-pressed={signal === "veto"}
                           data-testid={`session-veto-${game.id}`}
                           onClick={() => void toggleSignal(game.id, "veto")}
@@ -762,7 +846,7 @@ export function SessionFinderWorkspace({
                         </button>
                         <button
                           type="button"
-                          className="btn"
+                          className="btn primary"
                           data-testid={`session-pick-${game.id}`}
                           onClick={() => void pickGame(game.id)}
                         >
