@@ -395,14 +395,7 @@ export function App() {
     }
   }
 
-  async function signOut() {
-    setError(null);
-    nav.clearLinkFlash();
-    const result = await logout();
-    if (result.error) {
-      setError("Sign out failed");
-      return;
-    }
+  const clearSignedInState = useCallback(() => {
     userRef.current = null;
     setUser(null);
     setGroups([]);
@@ -414,6 +407,26 @@ export function App() {
     setDiscoverSearched(false);
     setNeedsInfoCount(0);
     setNavOpen(false);
+  }, [applyActiveGroup]);
+
+  const handleUnauthorized = useCallback(() => {
+    if (!userRef.current) {
+      return;
+    }
+    setError(null);
+    navRef.current.clearLinkFlash();
+    clearSignedInState();
+  }, [clearSignedInState]);
+
+  async function signOut() {
+    setError(null);
+    nav.clearLinkFlash();
+    const result = await logout();
+    if (result.error) {
+      setError("Sign out failed");
+      return;
+    }
+    clearSignedInState();
   }
 
   async function selectGroup(group: GroupListItem) {
@@ -992,6 +1005,7 @@ export function App() {
                   }
                 }}
                 onError={setError}
+                onUnauthorized={handleUnauthorized}
               />
             )}
           </>
