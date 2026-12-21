@@ -1,7 +1,11 @@
 import type { LucideIcon } from "lucide-react";
 import { Search } from "lucide-react";
-import type { GroupStatusValue, StandingInterestValue } from "./api/client";
-import type { DevUserBody, GroupGameListItem } from "./api/gen/types.gen";
+import type {
+  DevUserBody,
+  GroupGameListItem,
+  UpdateGroupGameStatusInputBodyWritable,
+  UpdateStandingInterestInputBodyWritable,
+} from "./api/gen/types.gen";
 
 export function GameBadges({
   game,
@@ -134,12 +138,12 @@ export const GROUP_STATUSES = [
   "playing",
   "played",
   "dismissed",
-] as const satisfies readonly GroupStatusValue[];
+] as const satisfies readonly UpdateGroupGameStatusInputBodyWritable["status"][];
 export const STANDING_INTERESTS = [
   "keen",
   "okay",
   "pass",
-] as const satisfies readonly StandingInterestValue[];
+] as const satisfies readonly UpdateStandingInterestInputBodyWritable["interest"][];
 
 export function formatDomainLabel(value: string): string {
   return value

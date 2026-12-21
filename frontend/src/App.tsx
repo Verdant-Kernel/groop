@@ -481,11 +481,11 @@ export function App() {
       setNeedsInfoCount(0);
       return;
     }
-    if (isGamePoolView(nav.view)) {
+    if (!nav.inviteToken) {
       return;
     }
     void refreshNeedsInfoCount(activeGroup.id);
-  }, [user, activeGroup, nav.view, refreshNeedsInfoCount]);
+  }, [user, activeGroup, nav.view, nav.inviteToken, refreshNeedsInfoCount]);
 
   async function signInDev(subject: string) {
     setError(null);
@@ -879,462 +879,476 @@ export function App() {
               </button>
             ) : null}
           </section>
-        ) : nav.view === "settings" ? (
-          <SettingsWorkspace
-            key={activeGroup?.id ?? "no-group"}
-            user={user}
-            providers={providers}
-            devMode={devUsers.length > 0}
-            activeGroup={activeGroup}
-            groupDetail={visibleGroupDetail}
-            platformStatus={platformStatus}
-            linkStatus={nav.linkStatus}
-            linkError={nav.linkError}
-            onGroupUpdated={handleGroupUpdated}
-            onGroupRemoved={handleGroupRemoved}
-            onPlatformChanged={handlePlatformChanged}
-            onOwnershipChanged={handleOwnershipChanged}
-            onError={setError}
-          />
-        ) : isGamePoolView(nav.view) ? (
-          <GamePoolWorkspace
-            key={activeGroup?.id ?? "no-group"}
-            activeGroup={activeGroup}
-            view={nav.view}
-            routedGameId={routedGameId}
-            onOpenGameRoute={nav.openGameRoute}
-            onCloseGameRoute={nav.closeGameRoute}
-            onNeedsInfoCountChange={setNeedsInfoCount}
-            onError={setError}
-          />
-        ) : nav.view === "discover" ? (
-          <section className="card wide" data-testid="view-discover">
-            <h1>Discover</h1>
-            {!activeGroup ? (
-              <p>Create or join a Group to search IGDB.</p>
-            ) : (
-              <>
-                <div className="settings-row games-toolbar">
-                  <SearchField
-                    testId="discover-q"
-                    value={discoverQ}
-                    placeholder="Search IGDB…"
-                    onChange={setDiscoverQ}
-                  />
-                  <input
-                    data-testid="discover-player-count"
-                    type="number"
-                    min={1}
-                    placeholder="Players"
-                    value={discoverPlayerCount}
-                    onChange={(event) => setDiscoverPlayerCount(event.target.value)}
-                  />
-                  <input
-                    data-testid="discover-genre"
-                    placeholder="Genre or theme"
-                    value={discoverGenre}
-                    onChange={(event) => setDiscoverGenre(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn"
-                    data-testid="discover-search"
-                    disabled={discoverBusy}
-                    onClick={() => {
-                      setError(null);
-                      setDiscoverBusy(true);
-                      void loadDiscover(activeGroup.id).finally(() => setDiscoverBusy(false));
-                    }}
-                  >
-                    Search
-                  </button>
-                </div>
-                <div className="filter-row" data-testid="discover-filters">
-                  <button
-                    type="button"
-                    className={discoverMode === "" ? "chip active" : "chip"}
-                    aria-pressed={discoverMode === ""}
-                    data-testid="discover-mode-any"
-                    onClick={() => setDiscoverMode("")}
-                  >
-                    Any mode
-                  </button>
-                  <button
-                    type="button"
-                    className={discoverMode === "multiplayer" ? "chip active" : "chip"}
-                    aria-pressed={discoverMode === "multiplayer"}
-                    data-testid="discover-mode-multiplayer"
-                    onClick={() => setDiscoverMode("multiplayer")}
-                  >
-                    Multiplayer
-                  </button>
-                  <button
-                    type="button"
-                    className={discoverMode === "coop" ? "chip active" : "chip"}
-                    aria-pressed={discoverMode === "coop"}
-                    data-testid="discover-mode-coop"
-                    onClick={() => setDiscoverMode("coop")}
-                  >
-                    Co-op
-                  </button>
-                  {(
-                    [
-                      ["", "Any Release Stage"],
-                      ["upcoming", "Upcoming"],
-                      ["early_access", "Early Access"],
-                      ["released", "Released"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value || "any-stage"}
-                      type="button"
-                      className={discoverStage === value ? "chip active" : "chip"}
-                      aria-pressed={discoverStage === value}
-                      data-testid={value ? `discover-stage-${value}` : "discover-stage-any"}
-                      onClick={() => setDiscoverStage(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {!discoverSearched ? (
-                  <p className="lede" data-testid="discover-empty">
-                    Search IGDB to discover Games for this Group.
-                  </p>
-                ) : discoverHits.length === 0 ? (
-                  <p className="lede" data-testid="discover-no-results">
-                    No Discover results matched those filters.
-                  </p>
-                ) : (
-                  <ul className="games-list" data-testid="discover-list">
-                    {discoverHits.map((hit) => (
-                      <li key={hit.igdbId}>
-                        <div
-                          className="game-row discover-row"
-                          data-testid={`discover-row-${hit.igdbId}`}
-                        >
-                          {hit.coverUrl ? (
-                            <img className="game-cover" src={hit.coverUrl} alt="" />
-                          ) : (
-                            <span className="game-cover placeholder" />
-                          )}
-                          <span className="game-row-body">
-                            <span className="game-title">{hit.name}</span>
-                            <span className="game-meta">
-                              {formatDomainLabel(hit.releaseStage)}
-                              {hit.modes?.length ? ` · ${hit.modes.join(", ")}` : ""}
-                            </span>
-                            <span className="badge-row">
-                              {hit.inGroup ? (
-                                <span
-                                  className="badge"
-                                  data-testid={`discover-in-group-${hit.igdbId}`}
-                                >
-                                  In Group
-                                  {hit.groupStatus
-                                    ? ` · ${formatDomainLabel(hit.groupStatus)}`
-                                    : ""}
-                                </span>
-                              ) : null}
-                              <span data-testid={`discover-owned-${hit.igdbId}`}>
-                                Owned by {hit.ownerCount}
-                              </span>
-                            </span>
-                          </span>
-                          <span className="discover-actions">
-                            {(
-                              [
-                                [
-                                  "watching",
-                                  "Track Watching",
-                                  `discover-track-watching-${hit.igdbId}`,
-                                ],
-                                [
-                                  "backlog",
-                                  "Track Backlog",
-                                  `discover-track-backlog-${hit.igdbId}`,
-                                ],
-                              ] as const
-                            ).map(([status, label, testId]) => (
-                              <button
-                                key={status}
-                                type="button"
-                                className="btn"
-                                data-testid={testId}
-                                disabled={discoverBusy}
-                                onClick={() => {
-                                  setError(null);
-                                  setDiscoverBusy(true);
-                                  void trackDiscoverGame({
-                                    path: { id: activeGroup.id },
-                                    body: { igdbId: hit.igdbId, status },
-                                  })
-                                    .then((result) => {
-                                      if (!result.data) {
-                                        setError(errorDetail(result.error, "Could not Track Game"));
-                                        return;
-                                      }
-                                      void refreshNeedsInfoCount(activeGroup.id);
-                                      return loadDiscover(activeGroup.id);
-                                    })
-                                    .finally(() => setDiscoverBusy(false));
-                                }}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </section>
         ) : (
-          <section className="card wide" data-testid="view-session-finder">
-            <h1>Session Finder</h1>
-            {!activeGroup ? (
-              <p>Create or join a Group to pick tonight&apos;s Game.</p>
-            ) : (
+          <>
+            <GamePoolWorkspace
+              key={`pool:${user.id}:${activeGroup?.id ?? "no-group"}`}
+              activeGroup={activeGroup}
+              view={isGamePoolView(nav.view) ? nav.view : "games"}
+              hidden={!isGamePoolView(nav.view)}
+              routedGameId={routedGameId}
+              onOpenGameRoute={nav.openGameRoute}
+              onCloseGameRoute={nav.closeGameRoute}
+              onNeedsInfoCountChange={setNeedsInfoCount}
+              onError={setError}
+            />
+            {nav.view === "settings" ? (
+              <SettingsWorkspace
+                key={`settings:${user.id}:${activeGroup?.id ?? "no-group"}`}
+                user={user}
+                providers={providers}
+                devMode={devUsers.length > 0}
+                activeGroup={activeGroup}
+                groupDetail={visibleGroupDetail}
+                platformStatus={platformStatus}
+                linkStatus={nav.linkStatus}
+                linkError={nav.linkError}
+                onGroupUpdated={handleGroupUpdated}
+                onGroupRemoved={handleGroupRemoved}
+                onPlatformChanged={handlePlatformChanged}
+                onOwnershipChanged={handleOwnershipChanged}
+                onError={setError}
+              />
+            ) : isGamePoolView(nav.view) ? null : nav.view === "discover" ? (
               <>
-                <div className="session-roster" data-testid="session-roster">
-                  {(visibleGroupDetail?.members ?? []).map((member) => {
-                    const selected = rosterIds.includes(member.id);
-                    return (
-                      <button
-                        key={member.id}
-                        type="button"
-                        className={selected ? "chip roster-pill active" : "chip roster-pill"}
-                        aria-pressed={selected}
-                        data-testid={`roster-member-${member.id}`}
-                        onClick={() =>
-                          setRosterIds((prev) => {
-                            if (prev.includes(member.id)) {
-                              return prev.length === 1
-                                ? prev
-                                : prev.filter((id) => id !== member.id);
-                            }
-                            return [...prev, member.id];
-                          })
-                        }
-                      >
-                        <span className="owner-avatar">{member.displayName.slice(0, 1)}</span>
-                        {member.displayName}
-                      </button>
-                    );
-                  })}
-                  <p className="game-meta" data-testid="session-player-count">
-                    {playerCountOverride.trim() || String(rosterIds.length)} players
-                  </p>
-                  <label className="player-override">
-                    Player count
-                    <input
-                      data-testid="session-player-count-override"
-                      inputMode="numeric"
-                      value={playerCountOverride}
-                      placeholder={String(rosterIds.length)}
-                      onChange={(event) => setPlayerCountOverride(event.target.value)}
-                    />
-                  </label>
-                </div>
-                <div className="filter-bar" data-testid="session-filters">
-                  <div className="filter-row">
-                    {(
-                      [
-                        ["any", "Any multiplayer"],
-                        ["coop", "Co-op"],
-                        ["pvp", "PvP / Competitive"],
-                        ["singleplayer", "Single-player"],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={finderMode === mode ? "chip active" : "chip"}
-                        aria-pressed={finderMode === mode}
-                        data-testid={`session-mode-${mode}`}
-                        onClick={() => setFinderMode(mode)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="filter-row">
-                    {(
-                      [
-                        ["everyone", "Everyone owns"],
-                        ["at_most_one_missing", "At most 1 missing"],
-                        ["any", "Any"],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={finderOwnership === value ? "chip active" : "chip"}
-                        aria-pressed={finderOwnership === value}
-                        data-testid={`session-ownership-${value}`}
-                        onClick={() => setFinderOwnership(value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="filter-row">
-                    {GROUP_STATUSES.filter((status) => status !== "dismissed").map((status) => (
-                      <button
-                        key={status}
-                        type="button"
-                        className={`${finderStatuses.includes(status) ? "chip active" : "chip"} status-${status}`}
-                        aria-pressed={finderStatuses.includes(status)}
-                        data-testid={`session-status-${status}`}
-                        onClick={() =>
-                          setFinderStatuses((prev) =>
-                            prev.includes(status)
-                              ? prev.filter((item) => item !== status)
-                              : [...prev, status],
-                          )
-                        }
-                      >
-                        {formatDomainLabel(status)}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className={finderStatuses.includes("unset") ? "chip active" : "chip"}
-                      aria-pressed={finderStatuses.includes("unset")}
-                      data-testid="session-status-unset"
-                      onClick={() =>
-                        setFinderStatuses((prev) =>
-                          prev.includes("unset")
-                            ? prev.filter((item) => item !== "unset")
-                            : [...prev, "unset"],
-                        )
-                      }
-                    >
-                      Untracked
-                    </button>
-                    <button
-                      type="button"
-                      className={excludePlaying ? "chip exclude active" : "chip exclude"}
-                      aria-pressed={excludePlaying}
-                      data-testid="session-exclude-playing"
-                      onClick={() => setExcludePlaying((open) => !open)}
-                    >
-                      Exclude Playing
-                    </button>
-                    <button
-                      type="button"
-                      className={excludePlayed ? "chip exclude active" : "chip exclude"}
-                      aria-pressed={excludePlayed}
-                      data-testid="session-exclude-played"
-                      onClick={() => setExcludePlayed((open) => !open)}
-                    >
-                      Exclude Played
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      role="switch"
-                      aria-checked={finderShowDismissed}
-                      data-testid="session-show-dismissed"
-                      onClick={() => setFinderShowDismissed((open) => !open)}
-                    >
-                      Show dismissed: {finderShowDismissed ? "on" : "off"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      role="switch"
-                      aria-checked={includeUnknownPlayerCount}
-                      data-testid="session-include-unknown"
-                      onClick={() => setIncludeUnknownPlayerCount((open) => !open)}
-                    >
-                      Include unknown player count: {includeUnknownPlayerCount ? "on" : "off"}
-                    </button>
-                  </div>
-                  <div className="filter-row">
-                    {knownFinderTags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className={finderTags.includes(tag) ? "chip active" : "chip"}
-                        aria-pressed={finderTags.includes(tag)}
-                        data-testid={`session-tag-${tag}`}
-                        onClick={() =>
-                          setFinderTags((prev) =>
-                            prev.includes(tag)
-                              ? prev.filter((item) => item !== tag)
-                              : [...prev, tag],
-                          )
-                        }
-                      >
-                        {tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {finderGames.length === 0 ? (
-                  <p className="lede" data-testid="session-finder-empty">
-                    No Games match tonight&apos;s roster and filters.
-                  </p>
-                ) : (
-                  <ul className="games-list" data-testid="session-finder-list">
-                    {finderGames.map((game) => (
-                      <li
-                        key={game.id}
-                        className="game-row session-row"
-                        data-testid={`session-row-${game.id}`}
-                      >
-                        <span className="session-rank" data-testid={`session-rank-${game.id}`}>
-                          {game.rank}
-                        </span>
-                        {game.coverUrl ? (
-                          <img className="game-cover" src={game.coverUrl} alt="" />
-                        ) : (
-                          <span className="game-cover placeholder" />
-                        )}
-                        <span className="game-row-body">
-                          <span className="game-title">
-                            {game.name}
-                            {game.groupStatus ? (
-                              <span className={`badge status-${game.groupStatus}`}>
-                                {formatDomainLabel(game.groupStatus)}
-                              </span>
-                            ) : null}
-                            <GameBadges game={game} />
-                          </span>
-                          <span className="game-meta" data-testid={`session-cap-${game.id}`}>
-                            {game.cap.value
-                              ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
-                              : "Player cap unknown"}
-                          </span>
-                          <span className="owner-row" data-testid={`session-coverage-${game.id}`}>
-                            {(game.owners ?? []).map((owner) => (
-                              <span
-                                key={owner.userId}
-                                className="owner-avatar"
-                                title={owner.displayName}
+                <section className="card wide" data-testid="view-discover">
+                  <h1>Discover</h1>
+                  {!activeGroup ? (
+                    <p>Create or join a Group to search IGDB.</p>
+                  ) : (
+                    <>
+                      <div className="settings-row games-toolbar">
+                        <SearchField
+                          testId="discover-q"
+                          value={discoverQ}
+                          placeholder="Search IGDB…"
+                          onChange={setDiscoverQ}
+                        />
+                        <input
+                          data-testid="discover-player-count"
+                          type="number"
+                          min={1}
+                          placeholder="Players"
+                          value={discoverPlayerCount}
+                          onChange={(event) => setDiscoverPlayerCount(event.target.value)}
+                        />
+                        <input
+                          data-testid="discover-genre"
+                          placeholder="Genre or theme"
+                          value={discoverGenre}
+                          onChange={(event) => setDiscoverGenre(event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          data-testid="discover-search"
+                          disabled={discoverBusy}
+                          onClick={() => {
+                            setError(null);
+                            setDiscoverBusy(true);
+                            void loadDiscover(activeGroup.id).finally(() => setDiscoverBusy(false));
+                          }}
+                        >
+                          Search
+                        </button>
+                      </div>
+                      <div className="filter-row" data-testid="discover-filters">
+                        <button
+                          type="button"
+                          className={discoverMode === "" ? "chip active" : "chip"}
+                          aria-pressed={discoverMode === ""}
+                          data-testid="discover-mode-any"
+                          onClick={() => setDiscoverMode("")}
+                        >
+                          Any mode
+                        </button>
+                        <button
+                          type="button"
+                          className={discoverMode === "multiplayer" ? "chip active" : "chip"}
+                          aria-pressed={discoverMode === "multiplayer"}
+                          data-testid="discover-mode-multiplayer"
+                          onClick={() => setDiscoverMode("multiplayer")}
+                        >
+                          Multiplayer
+                        </button>
+                        <button
+                          type="button"
+                          className={discoverMode === "coop" ? "chip active" : "chip"}
+                          aria-pressed={discoverMode === "coop"}
+                          data-testid="discover-mode-coop"
+                          onClick={() => setDiscoverMode("coop")}
+                        >
+                          Co-op
+                        </button>
+                        {(
+                          [
+                            ["", "Any Release Stage"],
+                            ["upcoming", "Upcoming"],
+                            ["early_access", "Early Access"],
+                            ["released", "Released"],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value || "any-stage"}
+                            type="button"
+                            className={discoverStage === value ? "chip active" : "chip"}
+                            aria-pressed={discoverStage === value}
+                            data-testid={value ? `discover-stage-${value}` : "discover-stage-any"}
+                            onClick={() => setDiscoverStage(value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {!discoverSearched ? (
+                        <p className="lede" data-testid="discover-empty">
+                          Search IGDB to discover Games for this Group.
+                        </p>
+                      ) : discoverHits.length === 0 ? (
+                        <p className="lede" data-testid="discover-no-results">
+                          No Discover results matched those filters.
+                        </p>
+                      ) : (
+                        <ul className="games-list" data-testid="discover-list">
+                          {discoverHits.map((hit) => (
+                            <li key={hit.igdbId}>
+                              <div
+                                className="game-row discover-row"
+                                data-testid={`discover-row-${hit.igdbId}`}
                               >
-                                {owner.displayName.slice(0, 1)}
-                              </span>
-                            ))}
-                            <span>
-                              {game.rosterCoverage}/{game.rosterSize} own
-                            </span>
-                          </span>
-                          <span className="game-meta" data-testid={`session-consensus-${game.id}`}>
-                            {game.keenCount} Keen · {game.passCount} Pass
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                                {hit.coverUrl ? (
+                                  <img className="game-cover" src={hit.coverUrl} alt="" />
+                                ) : (
+                                  <span className="game-cover placeholder" />
+                                )}
+                                <span className="game-row-body">
+                                  <span className="game-title">{hit.name}</span>
+                                  <span className="game-meta">
+                                    {formatDomainLabel(hit.releaseStage)}
+                                    {hit.modes?.length ? ` · ${hit.modes.join(", ")}` : ""}
+                                  </span>
+                                  <span className="badge-row">
+                                    {hit.inGroup ? (
+                                      <span
+                                        className="badge"
+                                        data-testid={`discover-in-group-${hit.igdbId}`}
+                                      >
+                                        In Group
+                                        {hit.groupStatus
+                                          ? ` · ${formatDomainLabel(hit.groupStatus)}`
+                                          : ""}
+                                      </span>
+                                    ) : null}
+                                    <span data-testid={`discover-owned-${hit.igdbId}`}>
+                                      Owned by {hit.ownerCount}
+                                    </span>
+                                  </span>
+                                </span>
+                                <span className="discover-actions">
+                                  {(
+                                    [
+                                      [
+                                        "watching",
+                                        "Track Watching",
+                                        `discover-track-watching-${hit.igdbId}`,
+                                      ],
+                                      [
+                                        "backlog",
+                                        "Track Backlog",
+                                        `discover-track-backlog-${hit.igdbId}`,
+                                      ],
+                                    ] as const
+                                  ).map(([status, label, testId]) => (
+                                    <button
+                                      key={status}
+                                      type="button"
+                                      className="btn"
+                                      data-testid={testId}
+                                      disabled={discoverBusy}
+                                      onClick={() => {
+                                        setError(null);
+                                        setDiscoverBusy(true);
+                                        void trackDiscoverGame({
+                                          path: { id: activeGroup.id },
+                                          body: { igdbId: hit.igdbId, status },
+                                        })
+                                          .then((result) => {
+                                            if (!result.data) {
+                                              setError(
+                                                errorDetail(result.error, "Could not Track Game"),
+                                              );
+                                              return;
+                                            }
+                                            void refreshNeedsInfoCount(activeGroup.id);
+                                            return loadDiscover(activeGroup.id);
+                                          })
+                                          .finally(() => setDiscoverBusy(false));
+                                      }}
+                                    >
+                                      {label}
+                                    </button>
+                                  ))}
+                                </span>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  )}
+                </section>
               </>
+            ) : (
+              <section className="card wide" data-testid="view-session-finder">
+                <h1>Session Finder</h1>
+                {!activeGroup ? (
+                  <p>Create or join a Group to pick tonight&apos;s Game.</p>
+                ) : (
+                  <>
+                    <div className="session-roster" data-testid="session-roster">
+                      {(visibleGroupDetail?.members ?? []).map((member) => {
+                        const selected = rosterIds.includes(member.id);
+                        return (
+                          <button
+                            key={member.id}
+                            type="button"
+                            className={selected ? "chip roster-pill active" : "chip roster-pill"}
+                            aria-pressed={selected}
+                            data-testid={`roster-member-${member.id}`}
+                            onClick={() =>
+                              setRosterIds((prev) => {
+                                if (prev.includes(member.id)) {
+                                  return prev.length === 1
+                                    ? prev
+                                    : prev.filter((id) => id !== member.id);
+                                }
+                                return [...prev, member.id];
+                              })
+                            }
+                          >
+                            <span className="owner-avatar">{member.displayName.slice(0, 1)}</span>
+                            {member.displayName}
+                          </button>
+                        );
+                      })}
+                      <p className="game-meta" data-testid="session-player-count">
+                        {playerCountOverride.trim() || String(rosterIds.length)} players
+                      </p>
+                      <label className="player-override">
+                        Player count
+                        <input
+                          data-testid="session-player-count-override"
+                          inputMode="numeric"
+                          value={playerCountOverride}
+                          placeholder={String(rosterIds.length)}
+                          onChange={(event) => setPlayerCountOverride(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <div className="filter-bar" data-testid="session-filters">
+                      <div className="filter-row">
+                        {(
+                          [
+                            ["any", "Any multiplayer"],
+                            ["coop", "Co-op"],
+                            ["pvp", "PvP / Competitive"],
+                            ["singleplayer", "Single-player"],
+                          ] as const
+                        ).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            className={finderMode === mode ? "chip active" : "chip"}
+                            aria-pressed={finderMode === mode}
+                            data-testid={`session-mode-${mode}`}
+                            onClick={() => setFinderMode(mode)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="filter-row">
+                        {(
+                          [
+                            ["everyone", "Everyone owns"],
+                            ["at_most_one_missing", "At most 1 missing"],
+                            ["any", "Any"],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className={finderOwnership === value ? "chip active" : "chip"}
+                            aria-pressed={finderOwnership === value}
+                            data-testid={`session-ownership-${value}`}
+                            onClick={() => setFinderOwnership(value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="filter-row">
+                        {GROUP_STATUSES.filter((status) => status !== "dismissed").map((status) => (
+                          <button
+                            key={status}
+                            type="button"
+                            className={`${finderStatuses.includes(status) ? "chip active" : "chip"} status-${status}`}
+                            aria-pressed={finderStatuses.includes(status)}
+                            data-testid={`session-status-${status}`}
+                            onClick={() =>
+                              setFinderStatuses((prev) =>
+                                prev.includes(status)
+                                  ? prev.filter((item) => item !== status)
+                                  : [...prev, status],
+                              )
+                            }
+                          >
+                            {formatDomainLabel(status)}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className={finderStatuses.includes("unset") ? "chip active" : "chip"}
+                          aria-pressed={finderStatuses.includes("unset")}
+                          data-testid="session-status-unset"
+                          onClick={() =>
+                            setFinderStatuses((prev) =>
+                              prev.includes("unset")
+                                ? prev.filter((item) => item !== "unset")
+                                : [...prev, "unset"],
+                            )
+                          }
+                        >
+                          Untracked
+                        </button>
+                        <button
+                          type="button"
+                          className={excludePlaying ? "chip exclude active" : "chip exclude"}
+                          aria-pressed={excludePlaying}
+                          data-testid="session-exclude-playing"
+                          onClick={() => setExcludePlaying((open) => !open)}
+                        >
+                          Exclude Playing
+                        </button>
+                        <button
+                          type="button"
+                          className={excludePlayed ? "chip exclude active" : "chip exclude"}
+                          aria-pressed={excludePlayed}
+                          data-testid="session-exclude-played"
+                          onClick={() => setExcludePlayed((open) => !open)}
+                        >
+                          Exclude Played
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          role="switch"
+                          aria-checked={finderShowDismissed}
+                          data-testid="session-show-dismissed"
+                          onClick={() => setFinderShowDismissed((open) => !open)}
+                        >
+                          Show dismissed: {finderShowDismissed ? "on" : "off"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          role="switch"
+                          aria-checked={includeUnknownPlayerCount}
+                          data-testid="session-include-unknown"
+                          onClick={() => setIncludeUnknownPlayerCount((open) => !open)}
+                        >
+                          Include unknown player count: {includeUnknownPlayerCount ? "on" : "off"}
+                        </button>
+                      </div>
+                      <div className="filter-row">
+                        {knownFinderTags.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className={finderTags.includes(tag) ? "chip active" : "chip"}
+                            aria-pressed={finderTags.includes(tag)}
+                            data-testid={`session-tag-${tag}`}
+                            onClick={() =>
+                              setFinderTags((prev) =>
+                                prev.includes(tag)
+                                  ? prev.filter((item) => item !== tag)
+                                  : [...prev, tag],
+                              )
+                            }
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {finderGames.length === 0 ? (
+                      <p className="lede" data-testid="session-finder-empty">
+                        No Games match tonight&apos;s roster and filters.
+                      </p>
+                    ) : (
+                      <ul className="games-list" data-testid="session-finder-list">
+                        {finderGames.map((game) => (
+                          <li
+                            key={game.id}
+                            className="game-row session-row"
+                            data-testid={`session-row-${game.id}`}
+                          >
+                            <span className="session-rank" data-testid={`session-rank-${game.id}`}>
+                              {game.rank}
+                            </span>
+                            {game.coverUrl ? (
+                              <img className="game-cover" src={game.coverUrl} alt="" />
+                            ) : (
+                              <span className="game-cover placeholder" />
+                            )}
+                            <span className="game-row-body">
+                              <span className="game-title">
+                                {game.name}
+                                {game.groupStatus ? (
+                                  <span className={`badge status-${game.groupStatus}`}>
+                                    {formatDomainLabel(game.groupStatus)}
+                                  </span>
+                                ) : null}
+                                <GameBadges game={game} />
+                              </span>
+                              <span className="game-meta" data-testid={`session-cap-${game.id}`}>
+                                {game.cap.value
+                                  ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
+                                  : "Player cap unknown"}
+                              </span>
+                              <span
+                                className="owner-row"
+                                data-testid={`session-coverage-${game.id}`}
+                              >
+                                {(game.owners ?? []).map((owner) => (
+                                  <span
+                                    key={owner.userId}
+                                    className="owner-avatar"
+                                    title={owner.displayName}
+                                  >
+                                    {owner.displayName.slice(0, 1)}
+                                  </span>
+                                ))}
+                                <span>
+                                  {game.rosterCoverage}/{game.rosterSize} own
+                                </span>
+                              </span>
+                              <span
+                                className="game-meta"
+                                data-testid={`session-consensus-${game.id}`}
+                              >
+                                {game.keenCount} Keen · {game.passCount} Pass
+                              </span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </section>
             )}
-          </section>
+          </>
         )}
       </main>
     </div>
