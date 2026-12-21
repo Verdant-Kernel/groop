@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,7 +51,7 @@ func TestGroupHasAtMostOneActiveSessionWithSharedRosterAndClose(t *testing.T) {
 	blake := devLogin(t, srv.URL, "blake")
 	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
 
-	started := startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	started := startSession(t, srv.URL, ada, []int64{adaID})
 	if !started.Active || started.ID == 0 || started.Status != "active" {
 		t.Fatalf("start session: %+v", started)
 	}
@@ -59,7 +60,7 @@ func TestGroupHasAtMostOneActiveSessionWithSharedRosterAndClose(t *testing.T) {
 		t.Fatalf("join created a second Session: first=%d second=%d", started.ID, joined.ID)
 	}
 	if !containsID(joined.Roster, adaID) || !containsID(joined.Roster, blakeID) {
-		t.Fatalf("shared roster=%v, want Ada and Blake", joined.Roster)
+		t.Fatalf("join should add Blake to the shared roster, got %v", joined.Roster)
 	}
 
 	updated := patchSessionRoster(t, srv.URL, blake, []int64{adaID, blakeID})
@@ -233,6 +234,55 @@ func TestTwoStepPickClearVsConfirmWritesPlayLog(t *testing.T) {
 	if listed == nil || listed.LastPlayedAt == nil || *listed.LastPlayedAt != now.Format(time.RFC3339) {
 		t.Fatalf("last-played timestamp missing: %+v", listed)
 	}
+}
+
+func TestConcurrentSessionStartsShareOneActiveSession(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+
+	type result struct {
+		session groupSession
+		status  int
+	}
+	out := make(chan result, 2)
+	postStart := func(session *http.Cookie, roster []int64) {
+		raw, err := json.Marshal(map[string]any{"memberIds": roster})
+		if err != nil {
+			out <- result{status: 0}
+			return
+		}
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/groups/1/session", bytes.NewReader(raw))
+		if err != nil {
+			out <- result{status: 0}
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(session)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			out <- result{status: 0}
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		out <- result{session: decodeSessionAllowError(resp), status: resp.StatusCode}
+	}
+	go postStart(ada, []int64{adaID})
+	go postStart(blake, []int64{blakeID})
+	first, second := <-out, <-out
+	if first.status != http.StatusCreated || second.status != http.StatusCreated {
+		t.Fatalf("concurrent start statuses %d and %d, want 201", first.status, second.status)
+	}
+	if first.session.ID == 0 || first.session.ID != second.session.ID {
+		t.Fatalf("concurrent starts created Sessions %d and %d", first.session.ID, second.session.ID)
+	}
+}
+
+func decodeSessionAllowError(resp *http.Response) groupSession {
+	var body groupSession
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	return body
 }
 
 func startSession(t *testing.T, base string, session *http.Cookie, roster []int64) groupSession {

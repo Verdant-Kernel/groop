@@ -27,7 +27,6 @@ export interface SessionFinderWorkspaceProps {
   activeGroup: GroupListItem | null;
   groupDetail: GroupDetailBody | null;
   onError: (message: string | null) => void;
-  pollMs?: number;
 }
 
 function mySignal(
@@ -45,7 +44,6 @@ export function SessionFinderWorkspace({
   activeGroup,
   groupDetail,
   onError,
-  pollMs = SESSION_POLL_MS,
 }: SessionFinderWorkspaceProps) {
   const [finderGames, setFinderGames] = useState<SessionFinderItem[]>([]);
   const [rosterIds, setRosterIds] = useState<number[]>([]);
@@ -228,7 +226,7 @@ export function SessionFinderWorkspace({
           includeUnknownPlayerCount,
         );
       }
-    }, pollMs);
+    }, SESSION_POLL_MS);
     return () => {
       window.clearInterval(timer);
     };
@@ -246,7 +244,6 @@ export function SessionFinderWorkspace({
     includeUnknownPlayerCount,
     loadSession,
     loadSessionFinder,
-    pollMs,
   ]);
 
   async function refreshFinder() {
@@ -428,7 +425,7 @@ export function SessionFinderWorkspace({
                 onChange={(event) => setPlayerCountOverride(event.target.value)}
               />
             </label>
-            {session?.active ? (
+            {session?.active && (session.roster ?? []).includes(userId) ? (
               <button
                 type="button"
                 className="btn"
@@ -441,10 +438,10 @@ export function SessionFinderWorkspace({
               <button
                 type="button"
                 className="btn primary"
-                data-testid="start-session"
+                data-testid={session?.active ? "join-session" : "start-session"}
                 onClick={() => void startSession()}
               >
-                Start Session
+                {session?.active ? "Join Session" : "Start Session"}
               </button>
             )}
           </div>

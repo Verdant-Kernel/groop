@@ -219,10 +219,23 @@ func (s *Server) startGroupSession(ctx context.Context, in *startGroupSessionInp
 			CreatedAt:       now.Format(time.RFC3339),
 		})
 		if insertErr != nil {
-			return nil, huma.Error500InternalServerError("session start failed")
-		}
-		if err := replaceSessionRoster(ctx, q, created.ID, roster); err != nil {
+			existing, err = s.activeSession(ctx, q, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if existing == nil {
+				return nil, huma.Error500InternalServerError("session start failed")
+			}
+		} else if err := replaceSessionRoster(ctx, q, created.ID, roster); err != nil {
 			return nil, err
+		}
+	}
+	if existing != nil {
+		if err := q.InsertGroupSessionRosterMember(ctx, gendb.InsertGroupSessionRosterMemberParams{
+			SessionID: existing.ID,
+			UserID:    user.ID,
+		}); err != nil {
+			return nil, huma.Error500InternalServerError("session start failed")
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -506,11 +519,11 @@ func (s *Server) currentSessionBody(ctx context.Context, q *gendb.Queries, group
 	if session.ProposedGameID.Valid {
 		id := session.ProposedGameID.Int64
 		body.ProposedGameID = &id
-		name, nameErr := q.GetGameName(ctx, id)
+		game, nameErr := q.GetGame(ctx, id)
 		if nameErr != nil {
 			return GroupSessionBody{}, huma.Error500InternalServerError("session lookup failed")
 		}
-		body.ProposedGameName = name
+		body.ProposedGameName = game.Name
 	}
 	if session.ProposedByUserID.Valid {
 		id := session.ProposedByUserID.Int64

@@ -103,7 +103,7 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 		}
 		byGame[row.GameID][row.UserID] = row.Interest
 	}
-	boosts, vetos, err := s.sessionSignalCounts(ctx, in.ID)
+	boosts, vetoes, err := s.sessionSignalCounts(ctx, in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 			KeenCount:         keen,
 			PassCount:         pass,
 			BoostCount:        boosts[item.ID],
-			VetoCount:         vetos[item.ID],
+			VetoCount:         vetoes[item.ID],
 		}
 		if played := lastPlayed[item.ID]; played != "" {
 			finderItem.LastPlayedAt = &played
@@ -446,24 +446,35 @@ func containsCSV(values []string, want string) bool {
 
 func (s *Server) sessionSignalCounts(ctx context.Context, groupID int64) (map[int64]int, map[int64]int, error) {
 	boosts := map[int64]int{}
-	vetos := map[int64]int{}
+	vetoes := map[int64]int{}
 	session, err := s.activeSession(ctx, s.q, groupID)
 	if err != nil || session == nil {
-		return boosts, vetos, err
+		return boosts, vetoes, err
+	}
+	roster, err := s.q.ListGroupSessionRoster(ctx, session.ID)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("session lookup failed")
+	}
+	onRoster := map[int64]bool{}
+	for _, userID := range roster {
+		onRoster[userID] = true
 	}
 	signals, err := s.q.ListGroupSessionSignals(ctx, session.ID)
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("session lookup failed")
 	}
 	for _, signal := range signals {
+		if !onRoster[signal.UserID] {
+			continue
+		}
 		switch signal.Signal {
 		case "boost":
 			boosts[signal.GameID]++
 		case "veto":
-			vetos[signal.GameID]++
+			vetoes[signal.GameID]++
 		}
 	}
-	return boosts, vetos, nil
+	return boosts, vetoes, nil
 }
 
 func (s *Server) lastPlayedByGame(ctx context.Context, groupID int64) (map[int64]string, error) {

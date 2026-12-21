@@ -95,8 +95,3 @@ SELECT game_id, CAST(MAX(played_at) AS TEXT) AS last_played_at
 FROM group_play_logs
 WHERE group_id = ?
 GROUP BY game_id;
-
--- name: GetGameName :one
-SELECT name
-FROM games
-WHERE id = ?;

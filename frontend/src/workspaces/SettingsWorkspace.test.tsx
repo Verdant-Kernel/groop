@@ -334,6 +334,8 @@ test("Group Settings lists recent Play Log entries", async () => {
   await renderSettings({ user: ada, clock });
   await waitFor(() => {
     expect(screen.getByTestId("play-log").textContent).toContain("HELLDIVERS 2");
+    expect(screen.getByTestId("play-log").textContent).toContain("Ada");
+    expect(screen.getByTestId("play-log").textContent).toContain("Blake");
   });
 });
 

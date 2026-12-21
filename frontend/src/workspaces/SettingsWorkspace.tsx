@@ -652,6 +652,15 @@ export function SettingsWorkspace({
                       <li key={entry.id} data-testid={`play-log-${entry.id}`}>
                         <span>{entry.gameName}</span>
                         <span>{formatTimestamp(entry.playedAt)}</span>
+                        <span>
+                          {(entry.memberIds ?? [])
+                            .map(
+                              (memberId) =>
+                                members.find((member) => member.id === memberId)?.displayName ??
+                                "Member",
+                            )
+                            .join(", ")}
+                        </span>
                       </li>
                     ))}
                   </ul>

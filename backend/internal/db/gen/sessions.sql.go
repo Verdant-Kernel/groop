@@ -134,19 +134,6 @@ func (q *Queries) GetActiveGroupSession(ctx context.Context, groupID int64) (Gro
 	return i, err
 }
 
-const getGameName = `-- name: GetGameName :one
-SELECT name
-FROM games
-WHERE id = ?
-`
-
-func (q *Queries) GetGameName(ctx context.Context, id int64) (string, error) {
-	row := q.db.QueryRowContext(ctx, getGameName, id)
-	var name string
-	err := row.Scan(&name)
-	return name, err
-}
-
 const insertGroupSession = `-- name: InsertGroupSession :one
 INSERT INTO group_sessions (group_id, created_by_user_id, status, expires_at, created_at)
 VALUES (?, ?, 'active', ?, ?)

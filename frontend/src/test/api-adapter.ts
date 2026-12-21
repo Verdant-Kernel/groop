@@ -1343,6 +1343,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const groupId = Number(sessionMatch[1]);
       const existing = sessionFor(groupId);
       if (existing.active) {
+        const roster = existing.roster ?? [];
+        if (!roster.includes(currentUser.id)) {
+          existing.roster = [...roster, currentUser.id];
+          sessions[groupId] = existing;
+        }
         return jsonResponse(201, existing);
       }
       const parsed = parseBody<{ memberIds?: number[] }>(raw);
