@@ -396,6 +396,107 @@ test("a shared Game URL opens Game detail", async () => {
   expect(window.location.pathname).toBe("/groups/1/games/1");
 });
 
+test("Games Game detail still says Back to Games", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Games");
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-list")).toBeDefined();
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(window.location.pathname).toBe("/games");
+});
+
+test("Session Finder Game click opens Game detail and returns to the Session Finder list", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-open-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("game-detail")).toBeDefined();
+  expect(screen.getByTestId("standing-interest-keen")).toBeDefined();
+  expect(screen.queryByTestId("session-boost-1")).toBeNull();
+  expect(screen.queryByTestId("session-veto-1")).toBeNull();
+  expect(screen.queryByTestId("session-pick-1")).toBeNull();
+  expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Session Finder");
+  expect(screen.getByTestId("nav-session-finder").getAttribute("aria-current")).toBe("page");
+  expect(screen.getByTestId("nav-games").getAttribute("aria-current")).toBeNull();
+  expect(window.location.pathname).toBe("/groups/1/games/1");
+  expect(window.location.search).toBe("?from=session-finder");
+
+  fireEvent.click(screen.getByTestId("standing-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Keen");
+  });
+
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(screen.getByTestId("nav-session-finder").getAttribute("aria-current")).toBe("page");
+  expect(window.location.pathname).toBe("/");
+});
+
+test("Session Finder Boost, Veto, and Pick stay on Session Finder", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-boost-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(screen.getByTestId("view-session-finder")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("session-veto-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-veto-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("session-pick-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-proposal").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(window.location.pathname).toBe("/");
+});
+
 test("a non-Member Game URL shows a membership error without fetching the active Group Game", async () => {
   window.history.replaceState({}, "", "/groups/99/games/1");
   const api = install({ signedIn: ada });

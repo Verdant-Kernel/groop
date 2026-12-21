@@ -41,6 +41,7 @@ export interface GamePoolWorkspaceProps {
   routedGameId: number | null;
   onOpenGameRoute: (groupId: number, gameId: number) => void;
   onCloseGameRoute: () => void;
+  gameDetailBackLabel?: string;
   onNeedsInfoCountChange: (count: number) => void;
   onError: (message: string | null) => void;
 }
@@ -71,6 +72,7 @@ export function GamePoolWorkspace({
   routedGameId,
   onOpenGameRoute,
   onCloseGameRoute,
+  gameDetailBackLabel = "Back to Games",
   onNeedsInfoCountChange,
   onError,
 }: GamePoolWorkspaceProps) {
@@ -832,7 +834,7 @@ export function GamePoolWorkspace({
                 data-testid="game-detail-back"
                 onClick={() => closeGame()}
               >
-                Back to Games
+                {gameDetailBackLabel}
               </button>
               <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
               <GameBadges game={selectedGame} detail />

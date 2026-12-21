@@ -562,6 +562,7 @@ export function App() {
     (platformStatus?.accounts ?? []).find((acct) => acct.provider === "steam") ?? null;
   const routedGameId =
     nav.routedGroupId === null || nav.routedGroupId === activeGroup?.id ? nav.routedGameId : null;
+  const showingFinderGame = nav.view === "session-finder" && routedGameId !== null;
 
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
@@ -763,10 +764,11 @@ export function App() {
               key={`pool:${user.id}:${activeGroup?.id ?? "no-group"}`}
               activeGroup={activeGroup}
               view={isGamePoolView(nav.view) ? nav.view : "games"}
-              hidden={!isGamePoolView(nav.view)}
+              hidden={!(isGamePoolView(nav.view) || showingFinderGame)}
               routedGameId={routedGameId}
               onOpenGameRoute={nav.openGameRoute}
               onCloseGameRoute={nav.closeGameRoute}
+              gameDetailBackLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
               onNeedsInfoCountChange={setNeedsInfoCount}
               onError={setError}
             />
@@ -787,7 +789,7 @@ export function App() {
                 onOwnershipChanged={handleOwnershipChanged}
                 onError={setError}
               />
-            ) : isGamePoolView(nav.view) ? null : nav.view === "discover" ? (
+            ) : isGamePoolView(nav.view) || showingFinderGame ? null : nav.view === "discover" ? (
               <>
                 <section className="card wide" data-testid="view-discover">
                   <h1>Discover</h1>
@@ -982,6 +984,11 @@ export function App() {
                 userId={user.id}
                 activeGroup={activeGroup}
                 groupDetail={visibleGroupDetail}
+                onOpenGame={(gameId) => {
+                  if (activeGroup) {
+                    nav.openGameRoute(activeGroup.id, gameId);
+                  }
+                }}
                 onError={setError}
               />
             )}
