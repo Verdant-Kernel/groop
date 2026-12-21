@@ -194,8 +194,11 @@ func (s *Server) finderRoster(ctx context.Context, groupID int64, raw string) ([
 			continue
 		}
 		id, convErr := strconv.ParseInt(part, 10, 64)
-		if convErr != nil || !allowed[id] {
+		if convErr != nil {
 			return nil, huma.Error400BadRequest("memberIds must be Group Members")
+		}
+		if !allowed[id] {
+			continue
 		}
 		if seen[id] {
 			continue

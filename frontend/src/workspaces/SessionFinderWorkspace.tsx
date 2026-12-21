@@ -64,6 +64,7 @@ export function SessionFinderWorkspace({
   const mountedRef = useRef(true);
   const groupIdRef = useRef<number | null>(activeGroup?.id ?? null);
   const sessionGenRef = useRef(0);
+  const sessionPollGenRef = useRef(0);
   const sessionWritesRef = useRef(0);
   const finderGenRef = useRef(0);
   groupIdRef.current = activeGroup?.id ?? null;
@@ -92,12 +93,15 @@ export function SessionFinderWorkspace({
   const loadSession = useCallback(
     async (groupId: number) => {
       const gen = sessionGenRef.current;
+      sessionPollGenRef.current += 1;
+      const pollGen = sessionPollGenRef.current;
       const writes = sessionWritesRef.current;
       const result = await getGroupSession({ path: { id: groupId } });
       if (
         !mountedRef.current ||
         groupIdRef.current !== groupId ||
         sessionGenRef.current !== gen ||
+        sessionPollGenRef.current !== pollGen ||
         writes > 0 ||
         sessionWritesRef.current > 0
       ) {

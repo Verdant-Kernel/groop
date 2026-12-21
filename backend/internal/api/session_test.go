@@ -190,6 +190,27 @@ func TestLeavingGroupRemovesSessionRosterAndSignals(t *testing.T) {
 	}
 }
 
+func TestIdleSessionFinderIgnoresADepartedMemberInQueryRoster(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+
+	leaveGroup(t, srv.URL, blake, 1)
+	ranked := listFinderSignals(t, srv.URL, ada, fmt.Sprintf("memberIds=%d,%d&ownership=any", adaID, blakeID))
+	if len(ranked) == 0 {
+		t.Fatal("idle Session Finder should still rank after a Member leaves")
+	}
+	started := startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	if !containsID(started.Roster, adaID) {
+		t.Fatalf("start after leave should keep remaining Members: %+v", started.Roster)
+	}
+	if containsID(started.Roster, blakeID) {
+		t.Fatalf("departed Member still on started roster: %+v", started.Roster)
+	}
+}
+
 func TestTwoStepPickClearVsConfirmWritesPlayLog(t *testing.T) {
 	now := time.Date(2026, 12, 21, 18, 30, 0, 0, time.UTC)
 	srv := startServerWithOptions(t, testConfig(t, true), stubGoogle("user@example.com"), api.WithClock(func() time.Time { return now }))
