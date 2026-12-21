@@ -276,8 +276,8 @@ write_plan_changes <<EOF
 {"resource_changes":[
   {"address":"google_storage_bucket.litestream","change":{"actions":["no-op"],"before":{"name":"vk-groop-litestream"},"after":{"name":"vk-groop-litestream"}}},
   {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
-    "before":{"scaling":[{"manual_instance_count":0,"min_instance_count":0}],"template":[{"containers":[{"image":"$OLD_IMAGE","env":[{"name":"SESSION_SECRET","value":"super-secret"}]}]}]},
-    "after":{"scaling":[{"manual_instance_count":null,"min_instance_count":null}],"template":[{"containers":[{"image":"$NEW_IMAGE","env":[{"name":"SESSION_SECRET","value":"super-secret"}]}]}]},
+    "before":{"scaling":[{"manual_instance_count":0,"min_instance_count":0,"scaling_mode":""}],"template":[{"containers":[{"image":"$OLD_IMAGE","env":[{"name":"SESSION_SECRET","value":"super-secret"}]}]}]},
+    "after":{"scaling":[],"template":[{"containers":[{"image":"$NEW_IMAGE","env":[{"name":"SESSION_SECRET","value":"super-secret"}]}]}]},
     "after_unknown":{}}}
 ]}
 EOF
@@ -318,6 +318,16 @@ write_plan_changes <<EOF
 ]}
 EOF
 expect_summary "max instances change is not image-only" "**Review the full plan.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"scaling":[{"manual_instance_count":2,"min_instance_count":0,"scaling_mode":"MANUAL"}],"template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"scaling":[],"template":[{"containers":[{"image":"$NEW_IMAGE"}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "removing manual scaling is not image-only" "**Review the full plan.**"
 
 write_plan_changes <<EOF
 {"resource_changes":[

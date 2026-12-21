@@ -281,7 +281,7 @@ import json, sys
 
 CLOUD_RUN = "google_cloud_run_v2_service.app"
 IMAGE_PATH = "template[0].containers[0].image"
-# shortcut: provider 6.50 rewrites service scaling 0 to null on every plan; drop this ignore when that drift stops.
+# shortcut: provider 6.50 drops the default service scaling block on every plan; stop ignoring it when that drift ends.
 IGNORED_SCALING = {
     "scaling[0].manual_instance_count",
     "scaling[0].min_instance_count",
@@ -292,7 +292,16 @@ IGNORED_SCALING = {
 data = json.load(sys.stdin)
 
 def zero_or_unset(value):
-    return value in (0, None)
+    return value in (0, None, "")
+
+def default_scaling_block(value):
+    if value in (None, []):
+        return True
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict):
+        return all(zero_or_unset(item) for item in value[0].values())
+    if isinstance(value, dict):
+        return all(zero_or_unset(item) for item in value.values())
+    return False
 
 def collect(before, after, unknown, path, out):
     if unknown is True:
@@ -346,6 +355,8 @@ def collect(before, after, unknown, path, out):
         out.append((path, before, after))
 
 def ignored_scaling(path, before, after):
+    if path == "scaling" and default_scaling_block(before) and default_scaling_block(after):
+        return True
     return path in IGNORED_SCALING and zero_or_unset(before) and zero_or_unset(after)
 
 changed = []
