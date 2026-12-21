@@ -769,7 +769,7 @@ export function App() {
               onOpenGameRoute={nav.openGameRoute}
               onCloseGameRoute={nav.closeGameRoute}
               gameDetailBackLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
-              detailOnly={showingFinderGame}
+              detailOnly={routedGameId !== null}
               onNeedsInfoCountChange={setNeedsInfoCount}
               onError={setError}
             />

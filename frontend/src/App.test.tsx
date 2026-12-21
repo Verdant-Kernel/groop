@@ -412,9 +412,10 @@ test("Games Game detail still says Back to Games", async () => {
     expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
   });
   expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Games");
-  expect(screen.getByRole("heading", { name: "Games" })).toBeDefined();
-  expect(screen.getByTestId("games-search")).toBeDefined();
-  expect(screen.getByTestId("games-filters")).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Games" })).toBeNull();
+  expect(screen.queryByTestId("games-search")).toBeNull();
+  expect(screen.queryByTestId("games-filters")).toBeNull();
+  expect(screen.queryByTestId("games-list")).toBeNull();
   fireEvent.click(screen.getByTestId("game-detail-back"));
   await waitFor(() => {
     expect(screen.getByTestId("games-list")).toBeDefined();
