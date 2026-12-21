@@ -1,6 +1,6 @@
 # Single production Cloud Run deployment with GitHub WIF CD
 
-Groop ships as one production Cloud Run service in `vk-groop` (`europe-north1`), with SQLite replicated by Litestream. After a human bootstrap, GitHub Actions deploys `main` through Workload Identity Federation, but only after CI succeeds and a maintainer approves the published Tofu plan. A second staging environment, long-lived cloud keys, and unattended applies were rejected to keep the first live host cheap, single-writer, and reviewable. The first live host used the default Cloud Run HTTPS URL. Production can later be reached at `https://groop.verdantkernel.se` through Cloud Run domain mapping.
+Groop ships as one production Cloud Run service in `vk-groop` (`europe-north1`), with SQLite replicated by Litestream. After a human bootstrap, GitHub Actions deploys `main` through Workload Identity Federation, but only after CI succeeds and a maintainer approves the published Tofu plan. Apply drains the current Cloud Run instance, waits for Litestream to flush, then applies the saved plan so two revisions never write SQLite at once. A second staging environment, long-lived cloud keys, and unattended applies were rejected to keep the first live host cheap, single-writer, and reviewable. The first live host used the default Cloud Run HTTPS URL. Production can later be reached at `https://groop.verdantkernel.se` through Cloud Run domain mapping.
 
 ## Considered Options
 

@@ -198,7 +198,9 @@ jobs:
         run: |
           set -euo pipefail
           tofu init -input=false
-          tofu apply -input=false tfplan
+          # Drain changes live scaling after the saved plan; apply that plan without a refresh.
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" with-drain \
+            tofu apply -input=false -refresh=false tfplan
 
       - name: Verify serving digest
         env:

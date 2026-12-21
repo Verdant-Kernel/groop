@@ -95,6 +95,7 @@ resource "google_project_iam_custom_role" "deploy" {
     "iam.workloadIdentityPools.get",
     "iam.workloadIdentityPools.list",
     "iam.workloadIdentityPools.update",
+    "logging.logEntries.list",
     "resourcemanager.projects.get",
     "resourcemanager.projects.getIamPolicy",
     "resourcemanager.projects.setIamPolicy",

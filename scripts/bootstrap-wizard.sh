@@ -324,7 +324,8 @@ plan_and_apply() {
   PLAN_FILE="$(mktemp)"
   tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${TOFU_VARS[@]}"
   confirm "$prompt" || die "$cancel"
-  tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
+  bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" with-drain \
+    tofu -chdir="$TOFU_DIR" apply -input=false -refresh=false "$PLAN_FILE"
   rm -f "$PLAN_FILE"
 }
 

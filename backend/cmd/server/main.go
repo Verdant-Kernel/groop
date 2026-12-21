@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"net/http"
 	"os"
@@ -27,6 +28,8 @@ type Options struct {
 
 func main() {
 	cli := humacli.New(func(hooks humacli.Hooks, opts *Options) {
+		var sqlDB *sql.DB
+		var srv *http.Server
 		hooks.OnStart(func() {
 			if err := config.ApplyDotEnv(); err != nil {
 				log.Fatal(err)
@@ -35,14 +38,14 @@ func main() {
 			login, apiOpts := providers(cfg)
 
 			ctx := context.Background()
-			sqlDB, err := db.Open(ctx, cfg.DBPath)
+			opened, err := db.Open(ctx, cfg.DBPath)
 			if err != nil {
 				log.Fatal(err)
 			}
-			defer func() { _ = sqlDB.Close() }()
+			sqlDB = opened
 
 			handler, _ := api.New(cfg, sqlDB, login, apiOpts...)
-			srv := &http.Server{
+			srv = &http.Server{
 				Addr:              api.ListenAddr(cfg.Port),
 				Handler:           handler,
 				ReadHeaderTimeout: 5 * time.Second,
@@ -50,6 +53,20 @@ func main() {
 			log.Printf("listening on %s (DEV_MODE=%v)", srv.Addr, cfg.DevMode)
 			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 				log.Fatal(err)
+			}
+		})
+		hooks.OnStop(func() {
+			if srv != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				if err := srv.Shutdown(ctx); err != nil {
+					log.Printf("http shutdown: %v", err)
+				}
+			}
+			if sqlDB != nil {
+				if err := sqlDB.Close(); err != nil {
+					log.Printf("sqlite close: %v", err)
+				}
 			}
 		})
 	})

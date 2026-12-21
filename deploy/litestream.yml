@@ -1,4 +1,4 @@
-sync-interval: 15m
+sync-interval: 1s
 shutdown-sync-timeout: 8s
 
 dbs:

@@ -226,6 +226,11 @@ resource "google_cloud_run_v2_service" "app" {
   deletion_protection = true
   ingress             = "INGRESS_TRAFFIC_ALL"
 
+  scaling {
+    min_instance_count = 0
+    scaling_mode       = "AUTOMATIC"
+  }
+
   template {
     service_account = google_service_account.run.email
     scaling {

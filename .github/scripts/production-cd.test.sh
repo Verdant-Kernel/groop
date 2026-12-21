@@ -102,6 +102,10 @@ fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update-traffic" ]]; then
   exit 0
 fi
+if [[ "${1:-}" == "logging" && "${2:-}" == "read" ]]; then
+  printf '[]\n'
+  exit 0
+fi
 echo "unexpected gcloud invocation: $*" >&2
 exit 1
 EOF
@@ -140,6 +144,7 @@ run_deploy() {
   : > "$WORKDIR/gcloud.log"
   SERVING_DIGEST="$1" MANIFEST_DIR="$WORKDIR/manifests" PATH="$WORKDIR/bin:$PATH" \
     GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
     bash "$SCRIPT" deploy-digest "$2"
 }
 
@@ -184,6 +189,15 @@ if grep -q -- '--to-revisions=' "$WORKDIR/gcloud.log"; then
   cat "$WORKDIR/gcloud.log" >&2
   exit 1
 fi
+python3 - "$WORKDIR/gcloud.log" <<'PY'
+import sys
+log = open(sys.argv[1], encoding="utf-8").read().splitlines()
+scale0 = next(i for i, line in enumerate(log) if "--scaling=0" in line)
+image = next(i for i, line in enumerate(log) if "--image=" in line)
+scale_auto = next(i for i, line in enumerate(log) if "--scaling=auto" in line)
+if not (scale0 < image < scale_auto):
+    raise SystemExit(f"deploy order was drain/apply/restore, got {log}")
+PY
 echo "ok deploy updates the image once and leaves traffic on latest"
 
 expect_ok "missing Discord env leaves Discord off" bash -c '
@@ -382,3 +396,143 @@ write_plan_changes <<EOF
 ]}
 EOF
 expect_summary "empty plan is no changes" "**No changes.**"
+
+# Drain helper: fake Cloud Run + logging so apply order can be asserted.
+cat > "$WORKDIR/bin/gcloud" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "${GCLOUD_LOG:?}"
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; then
+  if [[ "${GCLOUD_SERVICE_MISSING:-}" == "1" ]]; then
+    echo "Cannot find service" >&2
+    exit 1
+  fi
+  echo '{"status":{"traffic":[{"percent":100,"revisionName":"groop-00005-trb"}]}}'
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update" ]]; then
+  exit 0
+fi
+if [[ "${1:-}" == "logging" && "${2:-}" == "read" ]]; then
+  if [[ "${GCLOUD_LOGS_MODE:-idle}" == "running" ]]; then
+    if [[ "$*" == *"litestream shut down"* ]]; then
+      exit 0
+    fi
+    if [[ "$*" == *"Starting new instance"* ]]; then
+      printf '[{"timestamp":"2099-01-01T00:00:00Z"}]\n'
+      exit 0
+    fi
+  fi
+  if [[ "${GCLOUD_LOGS_MODE:-idle}" == "shutdown" ]]; then
+    if [[ "$*" == *"litestream shut down"* ]]; then
+      printf '[{"timestamp":"2099-01-01T00:00:01Z"}]\n'
+      exit 0
+    fi
+    if [[ "$*" == *"Starting new instance"* ]]; then
+      printf '[{"timestamp":"2099-01-01T00:00:00Z"}]\n'
+      exit 0
+    fi
+  fi
+  printf '[]\n'
+  exit 0
+fi
+echo "unexpected gcloud invocation: $*" >&2
+exit 1
+EOF
+chmod +x "$WORKDIR/bin/gcloud"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+if ! PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+  DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+  bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\""; then
+  echo "FAIL drain-before-apply helper failed" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+python3 - "$WORKDIR/gcloud.log" "$WORKDIR/apply.log" <<'PY'
+import sys
+log = open(sys.argv[1], encoding="utf-8").read().splitlines()
+applied = open(sys.argv[2], encoding="utf-8").read()
+scale0 = next(i for i, line in enumerate(log) if "--scaling=0" in line)
+applied_at = True
+scale_auto = next(i for i, line in enumerate(log) if "--scaling=auto" in line)
+if "applied" not in applied:
+    raise SystemExit("apply command did not run")
+if not (scale0 < scale_auto):
+    raise SystemExit("restore ran before drain")
+print("drain-before-apply order ok", applied_at)
+PY
+echo "ok drain happens before apply and restores auto"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+timeout_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=running \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+timeout_status=$?
+set -e
+if [[ "$timeout_status" -eq 0 ]]; then
+  echo "FAIL wait timeout should abort apply, got: $timeout_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran after wait timeout" >&2
+  exit 1
+fi
+if ! grep -q -- "--scaling=auto" "$WORKDIR/gcloud.log"; then
+  echo "FAIL wait timeout did not restore --scaling=auto" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$timeout_out" | grep -qi 'timed out'; then
+  echo "FAIL wait timeout did not say it timed out: $timeout_out" >&2
+  exit 1
+fi
+echo "ok wait timeout aborts apply and restores auto"
+
+expect_ok "apply failure restores automatic scaling" bash -c '
+  : > "$0/gcloud.log"
+  set +e
+  PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+    bash "$1" with-drain bash -c "exit 7"
+  status=$?
+  set -e
+  [[ "$status" -eq 7 ]]
+  grep -q -- "--scaling=0" "$0/gcloud.log"
+  grep -q -- "--scaling=auto" "$0/gcloud.log"
+' "$WORKDIR" "$SCRIPT"
+
+expect_ok "success path restores automatic scaling" bash -c '
+  : > "$0/gcloud.log"
+  PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+    bash "$1" with-drain bash -c "true"
+  grep -q -- "--scaling=0" "$0/gcloud.log"
+  grep -q -- "--scaling=auto" "$0/gcloud.log"
+' "$WORKDIR" "$SCRIPT"
+
+ROOT_REPO="$(cd "$ROOT/../.." && pwd)"
+for path in \
+  "$ROOT_REPO/.github/workflows/cd.yml" \
+  "$ROOT_REPO/.github/scripts/production-cd.sh" \
+  "$ROOT_REPO/scripts/update-allowed-emails.sh" \
+  "$ROOT_REPO/scripts/bootstrap-wizard.sh" \
+  "$ROOT_REPO/scripts/credentials-wizard.sh" \
+  "$ROOT_REPO/scripts/custom-domain-wizard.sh" \
+  "$ROOT_REPO/scripts/igdb-wizard.sh" \
+  "$ROOT_REPO/scripts/pcgw-wizard.sh" \
+  "$ROOT_REPO/scripts/steam-key-wizard.sh"
+do
+  if ! grep -q 'with-drain' "$path"; then
+    echo "FAIL $path does not drain Cloud Run before apply" >&2
+    exit 1
+  fi
+  echo "ok $path drains Cloud Run before apply"
+done
+if ! grep -q 'deploy-digest' "$ROOT_REPO/.github/workflows/rollback.yml"; then
+  echo "FAIL rollback does not use deploy-digest" >&2
+  exit 1
+fi
+echo "ok rollback uses deploy-digest"

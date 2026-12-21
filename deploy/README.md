@@ -91,13 +91,13 @@ The `$5` monthly alerts-only budget emails the project owner. It does not use Pu
 
 A successful `ci` workflow run on a push to `main` starts `.github/workflows/cd.yml`. The plan job builds the image, tags it with the full git SHA and UTC `YYYYMMDD-HHMM-<shortsha>`, publishes the redacted human-readable Tofu plan on the workflow run, and stops. GitHub retains only that redacted `plan.txt`. The binary `tfplan` stores secret values, so CD writes it to `gs://vk-groop-tfstate/cd/<run-id>/tfplan` and the apply job downloads it from there.
 
-Review that plan, then approve the `production` Environment. The job summary says **Image-only deploy** when the saved plan only updates the Cloud Run image. Plans also clear leftover Cloud Run metadata such as default `scaling` `0 -> null`, `client`, `client_version`, and a pinned `revision`; those lines are not infrastructure changes. The apply job then applies that same saved plan and deploys Cloud Run by image digest. Apply is gated on `environment: production`.
+Review that plan, then approve the `production` Environment. The job summary says **Image-only deploy** when the saved plan only updates the Cloud Run image. Plans also clear leftover Cloud Run metadata such as default `scaling` `0 -> null`, `client`, `client_version`, and a pinned `revision`; those lines are not infrastructure changes. The apply job drains Cloud Run with `--scaling=0`, waits until logs show `litestream shut down` and no instance is still running, applies that same saved plan, then restores `--scaling=auto`. Apply is gated on `environment: production`. A leftover drain is restored by the next Tofu apply, which keeps service scaling automatic.
 
 Fork pull requests never receive GCP credentials.
 
 ## Scale-to-zero User-survival check
 
-Production Cloud Run uses `min_instance_count = 0`. Litestream restores SQLite from bucket `vk-groop-litestream` on cold start and flushes on shutdown (`deploy/litestream.yml`, `shutdown-sync-timeout: 8s`).
+Production Cloud Run uses request-based billing, `cpu_idle = true`, and `min_instance_count = 0`. Litestream restores SQLite from bucket `vk-groop-litestream` on cold start, syncs every second while the instance has CPU, and flushes on shutdown (`deploy/litestream.yml`, `sync-interval: 1s`, `shutdown-sync-timeout: 8s`). Overlapping Cloud Run revisions are not safe for this SQLite replica: deploys, rollbacks, allowlist updates, and Tofu-applying wizards drain the current instance first.
 
 Email matching lowercases addresses. Gmail and Googlemail also ignore dots and `+tags`, so `Dr.Horv@gmail.com` and `drhorv+invite@googlemail.com` are the same allowlisted **User**. Other domains keep dots.
 
@@ -108,7 +108,7 @@ Update the production allowlist from a laptop, not from git:
 ./scripts/update-allowed-emails.sh
 ```
 
-The script reads Cloud Run, prints added and removed addresses, and applies Tofu with the currently serving image digest. Later CD plans keep the live `EMAIL_ALLOWLIST`. If a saved CD plan still has the previous list, the apply job stops and asks for a new CD run. An empty list is rejected so production sign-in does not open.
+The script reads Cloud Run, prints added and removed addresses, drains the current instance, and applies Tofu with the currently serving image digest. Later CD plans keep the live `EMAIL_ALLOWLIST`. If a saved CD plan still has the previous list, the apply job stops and asks for a new CD run. An empty list is rejected so production sign-in does not open.
 
 After an allowlisted **User** (`dr.horv@gmail.com` on the first deploy) has signed in over HTTPS:
 
@@ -120,7 +120,7 @@ The bootstrap wizard records this as `ACCEPT_USER_SURVIVES_SCALE_TO_ZERO` in `.e
 
 ## Rollback
 
-Rollback is a manual `workflow_dispatch` of `.github/workflows/rollback.yml` from `main`. It waits for the same `production` Environment approval, then redeploys the chosen previous image digest. Database migrations stay forward-only.
+Rollback is a manual `workflow_dispatch` of `.github/workflows/rollback.yml` from `main`. It waits for the same `production` Environment approval, drains the current Cloud Run instance, then redeploys the chosen previous image digest. Database migrations stay forward-only.
 
 Copy a previous digest from a CD run summary, or list Artifact Registry images:
 

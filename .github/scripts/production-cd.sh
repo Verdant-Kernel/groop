@@ -474,15 +474,120 @@ route_latest() {
     --to-latest
 }
 
+cloud_run_exists() {
+  gcloud run services describe "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" >/dev/null 2>&1
+}
+
+restore_cloud_run_scaling() {
+  cloud_run_exists || return 0
+  gcloud run services update "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --scaling=auto
+}
+
+latest_log_timestamp() {
+  local filter="$1"
+  gcloud logging read "$filter" \
+    --project="$GCP_PROJECT_ID" \
+    --limit=1 \
+    --order=desc \
+    --freshness=1d \
+    --format=json |
+    python3 -c '
+import json, sys
+raw = sys.stdin.read().strip() or "[]"
+data = json.loads(raw)
+print(data[0].get("timestamp", "") if data else "")
+'
+}
+
+cloud_run_log_filter() {
+  printf 'resource.type="cloud_run_revision" AND resource.labels.service_name="%s" AND resource.labels.location="%s" AND %s' \
+    "$CLOUD_RUN_SERVICE" "$GCP_REGION" "$1"
+}
+
+cloud_run_instance_running() {
+  local start shut
+  start="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"Starting new instance"')")"
+  shut="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"litestream shut down"')")"
+  [[ -n "$start" && ( -z "$shut" || "$start" > "$shut" ) ]]
+}
+
+litestream_shutdown_since() {
+  local since="$1" ts
+  ts="$(latest_log_timestamp "$(cloud_run_log_filter "timestamp>=\"${since}\" AND textPayload:\"litestream shut down\"")")"
+  [[ -n "$ts" ]]
+}
+
+wait_for_cloud_run_drain() {
+  local started_at="$1"
+  local timeout="${DRAIN_WAIT_SECONDS:-90}"
+  local poll="${DRAIN_POLL_SECONDS:-2}"
+  local grace="${DRAIN_IDLE_GRACE_SECONDS:-15}"
+  local deadline=$((SECONDS + timeout))
+  local grace_at=$((SECONDS + grace))
+  while (( SECONDS < deadline )); do
+    if litestream_shutdown_since "$started_at" && ! cloud_run_instance_running; then
+      echo "Cloud Run drained after Litestream shutdown"
+      return 0
+    fi
+    # Scale-to-zero often leaves no instance, so this drain produces no new shutdown log.
+    if (( SECONDS >= grace_at )) && ! cloud_run_instance_running; then
+      echo "Cloud Run already had no running instance"
+      return 0
+    fi
+    sleep "$poll"
+  done
+  echo "Timed out waiting for Litestream shutdown and no running Cloud Run instance" >&2
+  return 1
+}
+
+drain_cloud_run() {
+  local started_at
+  started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  gcloud run services update "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --scaling=0
+  if ! wait_for_cloud_run_drain "$started_at"; then
+    restore_cloud_run_scaling || true
+    return 1
+  fi
+}
+
+with_drain() {
+  if [[ "$#" -lt 1 ]]; then
+    echo "usage: $0 with-drain COMMAND [ARG...]" >&2
+    return 1
+  fi
+  local drained=0 status=0
+  if cloud_run_exists; then
+    drain_cloud_run
+    drained=1
+  else
+    echo "Cloud Run service is missing; skip drain"
+  fi
+  set +e
+  "$@"
+  status=$?
+  set -e
+  if [[ "$drained" -eq 1 ]]; then
+    restore_cloud_run_scaling
+  fi
+  return "$status"
+}
+
 deploy_digest() {
   local digest image
   digest="$(normalize_digest "$1")"
   image="$(image_repo)@${digest}"
   # Clear any named-revision pin first so the new revision can become ready.
   route_latest
-  # Update only the image. Cloud Run keeps the previous ready revision serving
-  # when the new revision fails its startup health check.
-  gcloud run services update "$CLOUD_RUN_SERVICE" \
+  # Drain first so the new Litestream writer cannot restore while the old one is alive.
+  with_drain gcloud run services update "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
     --image="$image"
@@ -501,11 +606,12 @@ case "$cmd" in
   verify-serving-digest) verify_serving_digest "${1:-}" ;;
   route-latest) route_latest ;;
   deploy-digest) deploy_digest "${1:-}" ;;
+  with-drain) with_drain "$@" ;;
   assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
   assert-plan-allowlist) assert_plan_allowlist "${1:-}" ;;
   summarize-plan) summarize_plan "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted|assert-plan-allowlist|summarize-plan}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|with-drain|assert-plan-redacted|assert-plan-allowlist|summarize-plan}" >&2
     exit 1
     ;;
 esac
