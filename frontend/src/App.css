@@ -77,6 +77,24 @@ a {
   margin: 0 0 8px;
 }
 
+.brand,
+.sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.sign-in .brand-mark {
+  width: 28px;
+  height: 28px;
+}
+
 h1 {
   color: var(--ink-bright);
   font-size: 18px;
@@ -248,6 +266,7 @@ button.chip:focus-visible {
   color: var(--ink-bright);
   font-size: 15px;
   font-weight: 650;
+  letter-spacing: -0.2px;
 }
 
 .nav-item {

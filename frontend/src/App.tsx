@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { CalendarClock, CircleHelp, Compass, Dices, Library, Settings } from "lucide-react";
+import groopMark from "./groop-mark.svg";
 import "./api/client";
 import "./App.css";
 import { errorDetail } from "./api/client";
@@ -65,6 +66,15 @@ function pickActiveGroup(userId: number, groups: GroupListItem[]): GroupListItem
 
 function isGamePoolView(view: View): view is "games" | "upcoming" | "needs-info" {
   return view === "games" || view === "upcoming" || view === "needs-info";
+}
+
+function GroopBrand({ className }: { className: string }) {
+  return (
+    <span className={className} data-testid="groop-brand">
+      <img className="brand-mark" src={groopMark} alt="" />
+      Groop
+    </span>
+  );
 }
 
 export function App() {
@@ -514,7 +524,7 @@ export function App() {
     return (
       <main className="sign-in" data-testid="sign-in-screen">
         <div className="sign-in-card">
-          <p className="brand">Groop</p>
+          <GroopBrand className="brand" />
           <h1>Sign in</h1>
           <p className="lede">
             {nav.inviteToken
@@ -576,10 +586,10 @@ export function App() {
         >
           Menu
         </button>
-        <span className="brand">Groop</span>
+        <GroopBrand className="brand" />
       </header>
       <aside className="sidebar" data-testid="sidebar">
-        <div className="sidebar-brand">Groop</div>
+        <GroopBrand className="sidebar-brand" />
         <div className="group-switcher-wrap">
           <button
             type="button"

@@ -77,7 +77,7 @@ Starting CSS custom properties (adaptable as components evolve):
 
 ## 3. Application Shell
 
-Two-column desktop layout (`280px` sticky left sidebar + fluid main stage, `max-width: 1040px` centered inner container), collapsing cleanly to a top navigation/drawer on narrow viewports at `820px`. Primary nav items stay labeled and show a leading Lucide icon (`16px`, stroke `1.75`, `aria-hidden="true"`). Labels stay on one line, including **Upcoming & Early Access**. The active nav item keeps the dark sidebar surface, a violet label, and a violet left rail.
+Two-column desktop layout (`280px` sticky left sidebar + fluid main stage, `max-width: 1040px` centered inner container), collapsing cleanly to a top navigation/drawer on narrow viewports at `820px`. The Groop lockup is the geometric Group mark (three pale members under a violet picked member) beside the wordmark, shown on sign-in, the sidebar, and the mobile top bar. The mark is decorative (`alt=""`); the wordmark stays visible text. Primary nav items stay labeled and show a leading Lucide icon (`16px`, stroke `1.75`, `aria-hidden="true"`). Labels stay on one line, including **Upcoming & Early Access**. The active nav item keeps the dark sidebar surface, a violet label, and a violet left rail.
 
 1. **Group Switcher (Sidebar Top)**: Displays active **Group** emblem, name, member/game summary, and dropdown to switch **Groups** or create a new **Group**.
 2. **Primary Navigation (6 Views)**:

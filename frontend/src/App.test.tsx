@@ -57,6 +57,15 @@ function decorativeIconsHidden(root: HTMLElement) {
   }
 }
 
+function expectGroopBrand(root: HTMLElement) {
+  const brand = root.querySelector("[data-testid='groop-brand']");
+  expect(brand).not.toBeNull();
+  expect(brand?.textContent).toContain("Groop");
+  const mark = brand?.querySelector("img");
+  expect(mark).not.toBeNull();
+  expect(mark?.getAttribute("alt")).toBe("");
+}
+
 function settingsOnlyPaths(requests: InstalledTestApiAdapter["requests"]) {
   return requests.filter(
     (request) =>
@@ -104,6 +113,7 @@ test("signed-out User sees Google and Discord sign-in and the development person
   expect(screen.getByTestId("dev-user-blake")).toBeDefined();
   expect(screen.getByTestId("dev-user-casey")).toBeDefined();
   expect(screen.getByTestId("dev-user-drew")).toBeDefined();
+  expectGroopBrand(screen.getByTestId("sign-in-screen"));
 });
 
 test("signed-out User without Google or Discord configured hides unconfigured buttons", async () => {
@@ -142,6 +152,8 @@ test("dev persona sign-in opens the shell and Profile Settings", async () => {
     expect(screen.getByTestId("app-shell")).toBeDefined();
   });
   expect(screen.getByTestId("user-footer").textContent).toContain("Ada");
+  expectGroopBrand(screen.getByTestId("sidebar"));
+  expectGroopBrand(screen.getByTestId("app-shell").querySelector(".topbar") as HTMLElement);
   expect(screen.getByTestId("nav-session-finder")).toBeDefined();
   expect(screen.getByTestId("nav-games")).toBeDefined();
   expect(screen.getByTestId("nav-upcoming")).toBeDefined();
