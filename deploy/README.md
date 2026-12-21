@@ -91,7 +91,7 @@ The `$5` monthly alerts-only budget emails the project owner. It does not use Pu
 
 A successful `ci` workflow run on a push to `main` starts `.github/workflows/cd.yml`. The plan job builds the image, tags it with the full git SHA and UTC `YYYYMMDD-HHMM-<shortsha>`, publishes the redacted human-readable Tofu plan on the workflow run, and stops. GitHub retains only that redacted `plan.txt`. The binary `tfplan` stores secret values, so CD writes it to `gs://vk-groop-tfstate/cd/<run-id>/tfplan` and the apply job downloads it from there.
 
-Review that plan, then approve the `production` Environment. The job summary says **Image-only deploy** when the saved plan only updates the Cloud Run image. Current plans also list Cloud Run `scaling` `0 -> null`; that provider drift does not count as an infrastructure change. The apply job then applies that same saved plan and deploys Cloud Run by image digest. Apply is gated on `environment: production`.
+Review that plan, then approve the `production` Environment. The job summary says **Image-only deploy** when the saved plan only updates the Cloud Run image. Plans also clear leftover Cloud Run metadata such as default `scaling` `0 -> null`, `client`, `client_version`, and a pinned `revision`; those lines are not infrastructure changes. The apply job then applies that same saved plan and deploys Cloud Run by image digest. Apply is gated on `environment: production`.
 
 Fork pull requests never receive GCP credentials.
 
