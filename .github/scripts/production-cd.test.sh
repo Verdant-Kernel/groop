@@ -282,7 +282,7 @@ write_plan_changes <<EOF
 ]}
 EOF
 expect_summary "image and scaling drift is image-only" "**Image-only deploy.**"
-expect_summary "image-only summary names scaling drift" "provider drift"
+expect_summary "image-only summary names leftover metadata" "leftover Cloud Run metadata"
 if PLANNED_TOFU_JSON="$WORKDIR/planned.json" PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" bash "$SCRIPT" summarize-plan "$WORKDIR/tfplan" | grep -Fq "super-secret"; then
   echo "FAIL image-only summary leaked a secret value" >&2
   exit 1
@@ -298,6 +298,36 @@ write_plan_changes <<EOF
 ]}
 EOF
 expect_summary "image change without drift is image-only" "**Image-only deploy.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"client":"gcloud","client_version":"596.0.1","scaling":[{"manual_instance_count":0,"min_instance_count":0,"scaling_mode":""}],"template":[{"revision":"groop-steam125438","containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"client":null,"client_version":null,"scaling":[],"template":[{"revision":null,"containers":[{"image":"$NEW_IMAGE"}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "cleared client metadata and revision is image-only" "**Image-only deploy.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"client":"cloud-console","template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"client":null,"template":[{"containers":[{"image":"$NEW_IMAGE"}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "cleared console client is image-only" "**Image-only deploy.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"template":[{"revision":"groop-old","containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"template":[{"revision":"groop-pinned","containers":[{"image":"$NEW_IMAGE"}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "pinning a revision name is not image-only" "**Review the full plan.**"
 
 write_plan_changes <<EOF
 {"resource_changes":[

@@ -281,13 +281,14 @@ import json, sys
 
 CLOUD_RUN = "google_cloud_run_v2_service.app"
 IMAGE_PATH = "template[0].containers[0].image"
-# shortcut: provider 6.50 drops the default service scaling block on every plan; stop ignoring it when that drift ends.
+# shortcut: CD plans also clear leftover Cloud Run metadata from provider drift and laptop/console applies; stop ignoring a field when a real config change uses it.
 IGNORED_SCALING = {
     "scaling[0].manual_instance_count",
     "scaling[0].min_instance_count",
     "scaling.manual_instance_count",
     "scaling.min_instance_count",
 }
+CLEARED_METADATA = {"client", "client_version", "template[0].revision"}
 
 data = json.load(sys.stdin)
 
@@ -354,10 +355,12 @@ def collect(before, after, unknown, path, out):
     if before != after:
         out.append((path, before, after))
 
-def ignored_scaling(path, before, after):
+def ignored_drift(path, before, after):
     if path == "scaling" and default_scaling_block(before) and default_scaling_block(after):
         return True
-    return path in IGNORED_SCALING and zero_or_unset(before) and zero_or_unset(after)
+    if path in IGNORED_SCALING and zero_or_unset(before) and zero_or_unset(after):
+        return True
+    return path in CLEARED_METADATA and after in (None, "")
 
 changed = []
 for resource in data.get("resource_changes") or []:
@@ -368,7 +371,7 @@ for resource in data.get("resource_changes") or []:
 
 image_changed = False
 infra_changed = False
-scaling_drift = False
+leftover_drift = False
 if len(changed) != 1 or changed[0].get("address") != CLOUD_RUN:
     infra_changed = bool(changed)
 else:
@@ -382,8 +385,8 @@ else:
             if path == IMAGE_PATH and before != after:
                 image_changed = True
                 continue
-            if ignored_scaling(path, before, after):
-                scaling_drift = True
+            if ignored_drift(path, before, after):
+                leftover_drift = True
                 continue
             infra_changed = True
 
@@ -395,8 +398,8 @@ for output in (data.get("output_changes") or {}).values():
 if image_changed and not infra_changed:
     print("> [!NOTE]")
     print("> **Image-only deploy.** No infrastructure changes besides the Cloud Run image.")
-    if scaling_drift:
-        print("> The plan still lists Cloud Run `scaling` `0 -> null`; that is provider drift.")
+    if leftover_drift:
+        print("> Other plan lines are leftover Cloud Run metadata, not infrastructure changes.")
 elif not changed and not infra_changed:
     print("> [!NOTE]")
     print("> **No changes.** Nothing to apply.")
