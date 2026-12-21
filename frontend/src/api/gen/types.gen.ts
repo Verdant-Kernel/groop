@@ -404,6 +404,7 @@ export type SessionFinderItem = {
   modesSource?: string;
   multiplayerViaMod: boolean;
   name: string;
+  okayCount: number;
   ownedByMe: boolean;
   ownerCount: number;
   owners: Array<GameOwnerBody> | null;
@@ -413,6 +414,7 @@ export type SessionFinderItem = {
   releaseDate?: string;
   releaseStage: string;
   rosterCoverage: number;
+  rosterInterests: Array<SessionRosterInterest> | null;
   rosterOwnerCount: number;
   rosterSize: number;
   singleCopyFriendsPass: boolean;
@@ -421,6 +423,11 @@ export type SessionFinderItem = {
   steamAppId?: number;
   tags: Array<string> | null;
   vetoCount: number;
+};
+
+export type SessionRosterInterest = {
+  interest: string;
+  userId: number;
 };
 
 export type SessionSignalBody = {

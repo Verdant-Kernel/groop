@@ -20,18 +20,26 @@ func (s *Server) registerSessionFinder(api huma.API) {
 	}, s.listSessionFinder)
 }
 
+// SessionRosterInterest is one roster Member's Standing Interest for prototype rows.
+type SessionRosterInterest struct {
+	UserID   int64  `json:"userId"`
+	Interest string `json:"interest"`
+}
+
 // SessionFinderItem is a ranked Session Finder candidate with roster coverage and consensus.
 type SessionFinderItem struct {
 	GroupGameListItem
-	Rank             int     `json:"rank"`
-	RosterSize       int     `json:"rosterSize"`
-	RosterOwnerCount int     `json:"rosterOwnerCount"`
-	RosterCoverage   int     `json:"rosterCoverage"`
-	KeenCount        int     `json:"keenCount"`
-	PassCount        int     `json:"passCount"`
-	BoostCount       int     `json:"boostCount"`
-	VetoCount        int     `json:"vetoCount"`
-	LastPlayedAt     *string `json:"lastPlayedAt,omitempty"`
+	Rank             int                     `json:"rank"`
+	RosterSize       int                     `json:"rosterSize"`
+	RosterOwnerCount int                     `json:"rosterOwnerCount"`
+	RosterCoverage   int                     `json:"rosterCoverage"`
+	KeenCount        int                     `json:"keenCount"`
+	OkayCount        int                     `json:"okayCount"`
+	PassCount        int                     `json:"passCount"`
+	BoostCount       int                     `json:"boostCount"`
+	VetoCount        int                     `json:"vetoCount"`
+	RosterInterests  []SessionRosterInterest `json:"rosterInterests"`
+	LastPlayedAt     *string                 `json:"lastPlayedAt,omitempty"`
 }
 
 type sessionFinderInput struct {
@@ -145,7 +153,7 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 		if !finderOwnershipOK(ownership, coverage, len(roster)) {
 			continue
 		}
-		keen, pass := rosterInterestCounts(byGame[item.ID], roster)
+		keen, okay, pass := rosterInterestCounts(byGame[item.ID], roster)
 		item.Cap = finderModeCap(item, mode)
 		finderItem := SessionFinderItem{
 			GroupGameListItem: item,
@@ -153,9 +161,11 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 			RosterOwnerCount:  ownerCount,
 			RosterCoverage:    coverage,
 			KeenCount:         keen,
+			OkayCount:         okay,
 			PassCount:         pass,
 			BoostCount:        boosts[item.ID],
 			VetoCount:         vetoes[item.ID],
+			RosterInterests:   rosterInterestMarks(byGame[item.ID], roster, user.ID),
 		}
 		if played := lastPlayed[item.ID]; played != "" {
 			finderItem.LastPlayedAt = &played
@@ -376,17 +386,32 @@ func finderOwnershipOK(filter string, coverage, rosterSize int) bool {
 	}
 }
 
-func rosterInterestCounts(interests map[int64]string, roster []int64) (int, int) {
-	keen, pass := 0, 0
+func rosterInterestCounts(interests map[int64]string, roster []int64) (int, int, int) {
+	keen, okay, pass := 0, 0, 0
 	for _, id := range roster {
 		switch interests[id] {
 		case "keen":
 			keen++
+		case "okay":
+			okay++
 		case "pass":
 			pass++
 		}
 	}
-	return keen, pass
+	return keen, okay, pass
+}
+
+func rosterInterestMarks(interests map[int64]string, roster []int64, selfID int64) []SessionRosterInterest {
+	marks := make([]SessionRosterInterest, 0, len(roster))
+	for _, id := range roster {
+		if id == selfID {
+			continue
+		}
+		if interest := interests[id]; interest != "" {
+			marks = append(marks, SessionRosterInterest{UserID: id, Interest: interest})
+		}
+	}
+	return marks
 }
 
 func finderLess(left, right SessionFinderItem) bool {

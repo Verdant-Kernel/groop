@@ -1303,7 +1303,9 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
             rosterOwnerCount,
             rosterCoverage,
             keenCount: game.standingInterest === "keen" ? 1 : 0,
+            okayCount: game.standingInterest === "okay" ? 1 : 0,
             passCount: game.standingInterest === "pass" ? 1 : 0,
+            rosterInterests: [],
             boostCount: signals.filter(
               (signal) => signal.gameId === game.id && signal.signal === "boost",
             ).length,

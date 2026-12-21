@@ -41,8 +41,8 @@ The shared curation state of a **Game** within a **Group**: `Watching`, `Backlog
 _Avoid_: List, shelf, bucket
 
 **Standing Interest**:
-A **Member**'s long-term preference (`Keen`, `Okay`, `Pass`, or unset) for a **Game** within a specific **Group**.
-_Avoid_: Rating, vote, mood
+A **Member**'s long-term preference for a **Game** within a specific **Group**: `Keen`, `Okay`, `Pass`, or unset. `Okay` is an expressed middle preference; unset means the **Member** has not expressed one.
+_Avoid_: Rating, vote, mood, undecided
 
 **Session**:
 An ephemeral pick-a-game gathering for a selected roster of **Members** in a **Group**, where **Members** can make temporary mood adjustments without altering their **Standing Interest**.

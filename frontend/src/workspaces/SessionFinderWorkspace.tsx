@@ -18,7 +18,19 @@ import type {
   GroupSessionBody,
   SessionFinderItem,
 } from "../api/gen/types.gen";
+import {
+  PrototypeSwitcher,
+  prototypeChromeEnabled,
+  readPrototypeVariant,
+} from "../PrototypeSwitcher";
 import { formatDomainLabel, formatTimestamp, GameBadges, GROUP_STATUSES } from "../ui";
+import {
+  SESSION_FINDER_PROTOTYPE_VARIANTS,
+  VariantA,
+  VariantB,
+  VariantC,
+  VariantD,
+} from "./SessionFinderPrototype";
 
 export const SESSION_POLL_MS = 4000;
 
@@ -450,6 +462,18 @@ export function SessionFinderWorkspace({
 
   const proposedId = session?.active ? session.proposedGameId : undefined;
   const onRoster = Boolean(session?.active && (session.roster ?? []).includes(userId));
+  const prototypeOn = prototypeChromeEnabled();
+  const prototypeKeys = SESSION_FINDER_PROTOTYPE_VARIANTS.map((variant) => variant.key);
+  const [prototypeVariant, setPrototypeVariant] = useState(() =>
+    typeof window === "undefined" ? "E" : readPrototypeVariant(prototypeKeys, "E"),
+  );
+
+  function choosePrototypeVariant(key: string) {
+    setPrototypeVariant(key);
+    const url = new URL(window.location.href);
+    url.searchParams.set("variant", key);
+    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+  }
 
   return (
     <section className="card wide" data-testid="view-session-finder">
@@ -683,6 +707,34 @@ export function SessionFinderWorkspace({
             <ul className="games-list" data-testid="session-finder-list">
               {finderGames.map((game) => {
                 const signal = mySignal(session, userId, game.id);
+                if (prototypeOn) {
+                  const rowProps = {
+                    game,
+                    userId,
+                    session,
+                    groupDetail,
+                    rosterIds,
+                    proposedId,
+                    onRoster,
+                    signal,
+                    onBoost: () => void toggleSignal(game.id, "boost"),
+                    onVeto: () => void toggleSignal(game.id, "veto"),
+                    onPick: () => void pickGame(game.id),
+                  };
+                  if (prototypeVariant === "B") {
+                    return <VariantB key={game.id} {...rowProps} />;
+                  }
+                  if (prototypeVariant === "C") {
+                    return <VariantC key={game.id} {...rowProps} />;
+                  }
+                  if (prototypeVariant === "A") {
+                    return <VariantA key={game.id} {...rowProps} />;
+                  }
+                  if (prototypeVariant === "E") {
+                    return <VariantD key={game.id} {...rowProps} hideZeros />;
+                  }
+                  return <VariantD key={game.id} {...rowProps} />;
+                }
                 const rowClass = [
                   "game-row",
                   "session-row",
@@ -777,6 +829,13 @@ export function SessionFinderWorkspace({
           )}
         </>
       )}
+      {prototypeOn ? (
+        <PrototypeSwitcher
+          variants={[...SESSION_FINDER_PROTOTYPE_VARIANTS]}
+          current={prototypeVariant}
+          onChange={choosePrototypeVariant}
+        />
+      ) : null}
     </section>
   );
 }
