@@ -119,7 +119,7 @@ To prevent accidental one-click picks, selecting a **Game** is a **two-step flow
 
 ### 4.4 Single-Column Ranked List
 Each candidate renders as a full-width horizontal row (`display: flex; flex-direction: column; gap: 8px;`):
-- **Left**: Tabular rank number (`1`, `2`, …) + compact landscape cover art (`~120px`, `1.9:1` aspect ratio, subtle floating `▲ N` boost or `✕ N` veto badge).
+- **Left**: Tabular rank number (`1`, `2`, …) + compact cover art (`72×108`, `2:3`, `object-fit: contain` so portrait box art and landscape headers stay fully visible, subtle floating `▲ N` boost or `✕ N` veto badge).
 - **Center (fluid)**:
   - **Line 1**: Game title + **Group Status** badge (`Playing` sage, `Backlog` violet, `Watching`, `Played`) + special badges (`Mod` outline, `Friend's Pass` steel blue, `Free to Play`).
   - **Line 2**: Effective player cap + source provenance (`Up to 4 co-op · PCGamingWiki` or `Edited (Nitrox)`) + last-played timestamp (from **Play Log**) + compact tag pills.

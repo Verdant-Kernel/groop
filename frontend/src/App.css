@@ -603,8 +603,18 @@ h2 {
 
 .games-toolbar input,
 .games-toolbar .field-with-icon,
+.games-toolbar .games-search,
 .settings-row .field-with-icon {
   flex: 1;
+}
+
+.games-search {
+  position: relative;
+  width: 100%;
+}
+
+.games-search.busy input {
+  padding-right: 9.5rem;
 }
 
 .field-with-icon {
@@ -871,6 +881,7 @@ h2 {
 .game-row {
   width: 100%;
   display: flex;
+  align-items: center;
   gap: 14px;
   text-align: left;
   border: 1px solid var(--rule-8);
@@ -882,12 +893,26 @@ h2 {
 }
 
 .game-cover {
-  width: 120px;
-  height: 56px;
-  object-fit: cover;
+  display: block;
+  width: 72px;
+  height: 108px;
+  object-fit: contain;
   border-radius: 8px;
   background: var(--bg-surface);
   flex-shrink: 0;
+}
+
+.games-loading {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .game-row-body {

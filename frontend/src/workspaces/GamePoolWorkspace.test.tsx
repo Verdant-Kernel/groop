@@ -1026,3 +1026,82 @@ test("deep-linked routedGameId opens Game detail and null closes it", async () =
     expect(screen.getByTestId("games-list")).toBeDefined();
   });
 });
+
+test("Games list shows a loading indicator while fetching and searching", async () => {
+  const installed = install();
+  let releaseLoad: (() => void) | undefined;
+  let loadGate = new Promise<void>((resolve) => {
+    releaseLoad = resolve;
+  });
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("needsInfo") !== "true"
+    ) {
+      await loadGate;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  expect(screen.getByTestId("games-loading").textContent).toContain("Loading Games");
+  expect(screen.queryByTestId("games-empty")).toBeNull();
+  releaseLoad?.();
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("games-loading")).toBeNull();
+  });
+
+  loadGate = new Promise<void>((resolve) => {
+    releaseLoad = resolve;
+  });
+  fireEvent.change(screen.getByTestId("games-search"), { target: { value: "hell" } });
+  await waitFor(() => {
+    expect(screen.getByTestId("games-loading")).toBeDefined();
+  });
+  expect(screen.getByTestId("game-row-1")).toBeDefined();
+  releaseLoad?.();
+  await waitFor(() => {
+    expect(screen.queryByTestId("games-loading")).toBeNull();
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+  });
+});
+
+test("failed Games fetch clears the loading indicator", async () => {
+  const installed = install();
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("needsInfo") !== "true"
+    ) {
+      return new Response(JSON.stringify({ title: "Error", detail: "games unavailable" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return next(request);
+  });
+  const errors: Array<string | null> = [];
+  render(
+    <GamePoolWorkspace
+      activeGroup={groupOne}
+      view="games"
+      routedGameId={null}
+      onOpenGameRoute={() => undefined}
+      onCloseGameRoute={() => undefined}
+      onNeedsInfoCountChange={() => undefined}
+      onError={(message) => {
+        errors.push(message);
+      }}
+    />,
+  );
+  await waitFor(() => {
+    expect(errors.at(-1)).toBe("games unavailable");
+  });
+  expect(screen.queryByTestId("games-loading")).toBeNull();
+  expect(screen.getByTestId("games-empty")).toBeDefined();
+});
