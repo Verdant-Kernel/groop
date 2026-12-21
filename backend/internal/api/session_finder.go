@@ -62,6 +62,19 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 	if err != nil {
 		return nil, err
 	}
+	session, err := s.activeSession(ctx, s.q, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if session != nil {
+		sessionRoster, rosterErr := s.q.ListGroupSessionRoster(ctx, session.ID)
+		if rosterErr != nil {
+			return nil, huma.Error500InternalServerError("session lookup failed")
+		}
+		if len(sessionRoster) > 0 {
+			roster = sessionRoster
+		}
+	}
 	mode := strings.ToLower(strings.TrimSpace(in.Mode))
 	if mode == "" {
 		mode = "any"

@@ -319,6 +319,50 @@ func TestIncrementalRosterUpdatesKeepConcurrentEdits(t *testing.T) {
 	}
 }
 
+func TestStartSessionPutsTheStarterOnTheRoster(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+
+	started := startSession(t, srv.URL, ada, []int64{blakeID})
+	if !containsID(started.Roster, adaID) {
+		t.Fatalf("starter missing from roster: %+v", started.Roster)
+	}
+	putSessionSignal(t, srv.URL, ada, hell, "boost")
+	ranked := findFinderSignals(listFinderSignals(t, srv.URL, ada, "ownership=any"), hell)
+	if ranked == nil || ranked.BoostCount != 1 {
+		t.Fatalf("starter Boost did not rank: %+v", ranked)
+	}
+}
+
+func TestActiveSessionFinderUsesTheSessionRosterForStandingInterest(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	casey := devLogin(t, srv.URL, "casey")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+	adaID, blakeID, caseyID := groupMemberIDs(t, srv.URL, ada)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+
+	patchGameInterest(t, srv.URL, blake, 1, hell, "pass")
+	startSession(t, srv.URL, ada, []int64{adaID, caseyID})
+	_ = startSession(t, srv.URL, casey, []int64{adaID, caseyID})
+
+	ranked := findFinderSignals(
+		listFinderSignals(t, srv.URL, ada, fmt.Sprintf("memberIds=%d,%d,%d&ownership=any", adaID, blakeID, caseyID)),
+		hell,
+	)
+	if ranked == nil {
+		t.Fatal("HELLDIVERS 2 missing from Session Finder")
+	}
+	if ranked.PassCount != 0 {
+		t.Fatalf("off-roster Blake Pass counted: %+v", ranked)
+	}
+}
+
 func TestPlayLogKeepsMemberNamesAfterAMemberLeaves(t *testing.T) {
 	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
 	ada := devLogin(t, srv.URL, "ada")

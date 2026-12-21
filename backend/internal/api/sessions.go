@@ -229,17 +229,21 @@ func (s *Server) startGroupSession(ctx context.Context, in *startGroupSessionInp
 			if existing == nil {
 				return nil, huma.Error500InternalServerError("session start failed")
 			}
-		} else if err := replaceSessionRoster(ctx, q, created.ID, roster); err != nil {
-			return nil, err
+		} else {
+			if err := replaceSessionRoster(ctx, q, created.ID, roster); err != nil {
+				return nil, err
+			}
+			existing = &created
 		}
 	}
-	if existing != nil {
-		if err := q.InsertGroupSessionRosterMember(ctx, gendb.InsertGroupSessionRosterMemberParams{
-			SessionID: existing.ID,
-			UserID:    user.ID,
-		}); err != nil {
-			return nil, huma.Error500InternalServerError("session start failed")
-		}
+	if existing == nil {
+		return nil, huma.Error500InternalServerError("session start failed")
+	}
+	if err := q.InsertGroupSessionRosterMember(ctx, gendb.InsertGroupSessionRosterMemberParams{
+		SessionID: existing.ID,
+		UserID:    user.ID,
+	}); err != nil {
+		return nil, huma.Error500InternalServerError("session start failed")
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, huma.Error500InternalServerError("session start failed")
@@ -253,10 +257,6 @@ func (s *Server) startGroupSession(ctx context.Context, in *startGroupSessionInp
 
 func (s *Server) updateGroupSession(ctx context.Context, in *updateGroupSessionInput) (*groupSessionOutput, error) {
 	if _, _, _, err := s.requireMember(ctx, in.Session.Value, in.ID); err != nil {
-		return nil, err
-	}
-	session, err := s.requireActiveSession(ctx, in.ID)
-	if err != nil {
 		return nil, err
 	}
 	var roster []int64
@@ -282,6 +282,13 @@ func (s *Server) updateGroupSession(ctx context.Context, in *updateGroupSessionI
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	session, err := s.activeSession(ctx, q, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if session == nil {
+		return nil, huma.Error404NotFound("no active session")
+	}
 	switch {
 	case in.Body.AddUserID != nil || in.Body.RemoveUserID != nil:
 		if in.Body.AddUserID != nil {

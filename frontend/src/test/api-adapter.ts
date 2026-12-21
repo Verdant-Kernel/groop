@@ -1217,8 +1217,13 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
         .split(",")
         .map((value) => Number(value))
         .filter((value) => value > 0);
+      const session = sessionFor(groupId);
       const roster =
-        memberIds.length > 0 ? memberIds : (group?.members ?? []).map((member) => member.id);
+        session.active && (session.roster ?? []).length > 0
+          ? (session.roster ?? [])
+          : memberIds.length > 0
+            ? memberIds
+            : (group?.members ?? []).map((member) => member.id);
       const playerCount = Number(url.searchParams.get("playerCount") || roster.length);
       const mode = url.searchParams.get("mode") || "any";
       const ownership = url.searchParams.get("ownership") || "any";
@@ -1363,7 +1368,7 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
         active: true,
         id: nextSessionId++,
         status: "active",
-        roster,
+        roster: roster.includes(currentUser.id) ? roster : [...roster, currentUser.id],
         signals: [],
       };
       sessions[groupId] = created;
