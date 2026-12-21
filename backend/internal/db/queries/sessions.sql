@@ -13,7 +13,7 @@ UPDATE group_sessions
 SET status = 'closed', closed_at = ?
 WHERE id = ? AND status = 'active';
 
--- name: DecideGroupSession :exec
+-- name: DecideGroupSession :execrows
 UPDATE group_sessions
 SET status = 'decided', decided_game_id = ?, closed_at = ?
 WHERE id = ? AND status = 'active';
@@ -94,8 +94,9 @@ ORDER BY pl.played_at DESC, pl.id DESC
 LIMIT 20;
 
 -- name: ListPlayLogMembers :many
-SELECT play_log_id, user_id
+SELECT group_play_log_members.play_log_id, group_play_log_members.user_id, users.display_name
 FROM group_play_log_members
+JOIN users ON users.id = group_play_log_members.user_id
 WHERE play_log_id IN (SELECT id FROM group_play_logs WHERE group_id = ?)
 ORDER BY play_log_id, user_id;
 

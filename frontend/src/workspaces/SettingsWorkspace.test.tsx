@@ -325,6 +325,7 @@ test("Group Settings lists recent Play Log entries", async () => {
             gameName: "HELLDIVERS 2",
             playedAt: "2026-12-21T18:30:00.000Z",
             memberIds: [1, 2],
+            memberNames: ["Ada", "Blake"],
           },
         ],
       },

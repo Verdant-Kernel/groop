@@ -64,7 +64,18 @@ export function SessionFinderWorkspace({
   const mountedRef = useRef(true);
   const groupIdRef = useRef<number | null>(activeGroup?.id ?? null);
   const sessionGenRef = useRef(0);
+  const sessionWritesRef = useRef(0);
+  const finderGenRef = useRef(0);
   groupIdRef.current = activeGroup?.id ?? null;
+
+  function beginSessionWrite() {
+    sessionGenRef.current += 1;
+    sessionWritesRef.current += 1;
+  }
+
+  function endSessionWrite() {
+    sessionWritesRef.current = Math.max(0, sessionWritesRef.current - 1);
+  }
 
   const applySession = useCallback((next: GroupSessionBody) => {
     setSession(next);
@@ -81,8 +92,15 @@ export function SessionFinderWorkspace({
   const loadSession = useCallback(
     async (groupId: number) => {
       const gen = sessionGenRef.current;
+      const writes = sessionWritesRef.current;
       const result = await getGroupSession({ path: { id: groupId } });
-      if (!mountedRef.current || groupIdRef.current !== groupId || sessionGenRef.current !== gen) {
+      if (
+        !mountedRef.current ||
+        groupIdRef.current !== groupId ||
+        sessionGenRef.current !== gen ||
+        writes > 0 ||
+        sessionWritesRef.current > 0
+      ) {
         return null;
       }
       if (result.data) {
@@ -112,6 +130,12 @@ export function SessionFinderWorkspace({
       unknown: boolean,
     ) => {
       const override = Number(playerCount);
+      finderGenRef.current += 1;
+      const gen = finderGenRef.current;
+      if (members.length === 0) {
+        setFinderGames([]);
+        return;
+      }
       const result = await listSessionFinder({
         path: { id: groupId },
         query: {
@@ -127,11 +151,7 @@ export function SessionFinderWorkspace({
           includeUnknownPlayerCount: unknown,
         },
       });
-      if (members.length === 0) {
-        setFinderGames([]);
-        return;
-      }
-      if (!mountedRef.current || groupIdRef.current !== groupId) {
+      if (!mountedRef.current || groupIdRef.current !== groupId || finderGenRef.current !== gen) {
         return;
       }
       if (result.data) {
@@ -276,16 +296,20 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
-    sessionGenRef.current += 1;
-    const result = await startGroupSession({
-      path: { id: activeGroup.id },
-      body: { memberIds: rosterIds },
-    });
-    if (!result.data) {
-      onError(errorDetail(result.error, "Could not start Session"));
-      return;
+    beginSessionWrite();
+    try {
+      const result = await startGroupSession({
+        path: { id: activeGroup.id },
+        body: { memberIds: rosterIds },
+      });
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not start Session"));
+        return;
+      }
+      applySession(result.data);
+    } finally {
+      endSessionWrite();
     }
-    applySession(result.data);
     await refreshFinder();
   }
 
@@ -294,13 +318,17 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
-    sessionGenRef.current += 1;
-    const result = await closeGroupSession({ path: { id: activeGroup.id } });
-    if (result.error) {
-      onError(errorDetail(result.error, "Could not close Session"));
-      return;
+    beginSessionWrite();
+    try {
+      const result = await closeGroupSession({ path: { id: activeGroup.id } });
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not close Session"));
+        return;
+      }
+      setSession({ active: false, roster: [], signals: [] });
+    } finally {
+      endSessionWrite();
     }
-    setSession({ active: false, roster: [], signals: [] });
     await refreshFinder();
   }
 
@@ -314,16 +342,20 @@ export function SessionFinderWorkspace({
     if (!activeGroup || !session?.active) {
       return;
     }
-    sessionGenRef.current += 1;
-    const result = await updateGroupSession({
-      path: { id: activeGroup.id },
-      body: next.includes(memberId) ? { addUserId: memberId } : { removeUserId: memberId },
-    });
-    if (!result.data) {
-      onError(errorDetail(result.error, "Could not update Session roster"));
-      return;
+    beginSessionWrite();
+    try {
+      const result = await updateGroupSession({
+        path: { id: activeGroup.id },
+        body: next.includes(memberId) ? { addUserId: memberId } : { removeUserId: memberId },
+      });
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not update Session roster"));
+        return;
+      }
+      applySession(result.data);
+    } finally {
+      endSessionWrite();
     }
-    applySession(result.data);
   }
 
   async function toggleSignal(gameId: number, signal: "boost" | "veto") {
@@ -331,18 +363,22 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
-    sessionGenRef.current += 1;
-    const current = mySignal(session, userId, gameId);
-    const result =
-      current === signal
-        ? await clearGroupSessionSignal({ path: { id: activeGroup.id, gameId } })
-        : await putGroupSessionSignal({
-            path: { id: activeGroup.id, gameId },
-            body: { signal },
-          });
-    if (result.error) {
-      onError(errorDetail(result.error, "Could not update Session Signal"));
-      return;
+    beginSessionWrite();
+    try {
+      const current = mySignal(session, userId, gameId);
+      const result =
+        current === signal
+          ? await clearGroupSessionSignal({ path: { id: activeGroup.id, gameId } })
+          : await putGroupSessionSignal({
+              path: { id: activeGroup.id, gameId },
+              body: { signal },
+            });
+      if (result.error) {
+        onError(errorDetail(result.error, "Could not update Session Signal"));
+        return;
+      }
+    } finally {
+      endSessionWrite();
     }
     await loadSession(activeGroup.id);
     await refreshFinder();
@@ -353,16 +389,20 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
-    sessionGenRef.current += 1;
-    const result = await proposeGroupSessionGame({
-      path: { id: activeGroup.id },
-      body: { gameId },
-    });
-    if (!result.data) {
-      onError(errorDetail(result.error, "Could not pick Game"));
-      return;
+    beginSessionWrite();
+    try {
+      const result = await proposeGroupSessionGame({
+        path: { id: activeGroup.id },
+        body: { gameId },
+      });
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not pick Game"));
+        return;
+      }
+      applySession(result.data);
+    } finally {
+      endSessionWrite();
     }
-    applySession(result.data);
   }
 
   async function clearProposal() {
@@ -370,13 +410,17 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
-    sessionGenRef.current += 1;
-    const result = await clearGroupSessionProposal({ path: { id: activeGroup.id } });
-    if (!result.data) {
-      onError(errorDetail(result.error, "Could not clear pick"));
-      return;
+    beginSessionWrite();
+    try {
+      const result = await clearGroupSessionProposal({ path: { id: activeGroup.id } });
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not clear pick"));
+        return;
+      }
+      applySession(result.data);
+    } finally {
+      endSessionWrite();
     }
-    applySession(result.data);
   }
 
   async function confirmProposal() {
@@ -384,13 +428,17 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
-    sessionGenRef.current += 1;
-    const result = await confirmGroupSession({ path: { id: activeGroup.id } });
-    if (!result.data) {
-      onError(errorDetail(result.error, "Could not confirm Game"));
-      return;
+    beginSessionWrite();
+    try {
+      const result = await confirmGroupSession({ path: { id: activeGroup.id } });
+      if (!result.data) {
+        onError(errorDetail(result.error, "Could not confirm Game"));
+        return;
+      }
+      applySession(result.data);
+    } finally {
+      endSessionWrite();
     }
-    applySession(result.data);
     await refreshFinder();
   }
 

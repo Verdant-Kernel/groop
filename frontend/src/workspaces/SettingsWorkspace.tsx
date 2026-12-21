@@ -653,13 +653,14 @@ export function SettingsWorkspace({
                         <span>{entry.gameName}</span>
                         <span>{formatTimestamp(entry.playedAt)}</span>
                         <span>
-                          {(entry.memberIds ?? [])
-                            .map(
-                              (memberId) =>
-                                members.find((member) => member.id === memberId)?.displayName ??
-                                "Member",
-                            )
-                            .join(", ")}
+                          {(entry.memberNames && entry.memberNames.length > 0
+                            ? entry.memberNames
+                            : (entry.memberIds ?? []).map(
+                                (memberId) =>
+                                  members.find((member) => member.id === memberId)?.displayName ??
+                                  "Member",
+                              )
+                          ).join(", ")}
                         </span>
                       </li>
                     ))}

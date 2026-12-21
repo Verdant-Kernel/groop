@@ -31,11 +31,12 @@ type groupSession struct {
 }
 
 type playLogEntry struct {
-	ID       int64   `json:"id"`
-	GameID   int64   `json:"gameId"`
-	GameName string  `json:"gameName"`
-	PlayedAt string  `json:"playedAt"`
-	Members  []int64 `json:"memberIds"`
+	ID          int64    `json:"id"`
+	GameID      int64    `json:"gameId"`
+	GameName    string   `json:"gameName"`
+	PlayedAt    string   `json:"playedAt"`
+	Members     []int64  `json:"memberIds"`
+	MemberNames []string `json:"memberNames"`
 }
 
 type finderSignalItem struct {
@@ -229,6 +230,9 @@ func TestTwoStepPickClearVsConfirmWritesPlayLog(t *testing.T) {
 	if !containsID(logs[0].Members, adaID) || !containsID(logs[0].Members, blakeID) {
 		t.Fatalf("Play Log members=%v, want roster", logs[0].Members)
 	}
+	if len(logs[0].MemberNames) != 2 || logs[0].MemberNames[0] == "" || logs[0].MemberNames[1] == "" {
+		t.Fatalf("Play Log memberNames=%v, want roster names", logs[0].MemberNames)
+	}
 
 	listed := findFinderSignals(listFinderSignals(t, srv.URL, ada, "ownership=any"), hell)
 	if listed == nil || listed.LastPlayedAt == nil || *listed.LastPlayedAt != now.Format(time.RFC3339) {
@@ -312,6 +316,67 @@ func TestIncrementalRosterUpdatesKeepConcurrentEdits(t *testing.T) {
 	}
 	if !containsID(updated.Roster, blakeID) || len(updated.Roster) != 1 {
 		t.Fatalf("roster=%v, want only Blake", updated.Roster)
+	}
+}
+
+func TestPlayLogKeepsMemberNamesAfterAMemberLeaves(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	_ = proposeSessionGame(t, srv.URL, ada, hell)
+	_ = confirmSession(t, srv.URL, ada)
+	leaveGroup(t, srv.URL, blake, 1)
+
+	logs := listPlayLogs(t, srv.URL, ada)
+	if len(logs) != 1 {
+		t.Fatalf("Play Log=%+v, want one entry", logs)
+	}
+	if !containsID(logs[0].Members, blakeID) {
+		t.Fatalf("Play Log lost Blake's id: %+v", logs[0])
+	}
+	foundBlake := false
+	for _, name := range logs[0].MemberNames {
+		if name == "Blake" {
+			foundBlake = true
+		}
+	}
+	if !foundBlake {
+		t.Fatalf("Play Log memberNames=%v, want Blake after leave", logs[0].MemberNames)
+	}
+}
+
+func TestConcurrentConfirmsWriteOnePlayLog(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	_ = proposeSessionGame(t, srv.URL, ada, hell)
+
+	out := make(chan int, 2)
+	confirm := func(session *http.Cookie) {
+		resp := doJSON(t, http.MethodPost, srv.URL+"/api/groups/1/session/confirm", session, nil)
+		defer func() { _ = resp.Body.Close() }()
+		out <- resp.StatusCode
+	}
+	go confirm(ada)
+	go confirm(blake)
+	first, second := <-out, <-out
+	if (first == http.StatusOK) == (second == http.StatusOK) {
+		t.Fatalf("concurrent confirm statuses %d and %d, want one 200", first, second)
+	}
+	logs := listPlayLogs(t, srv.URL, ada)
+	if len(logs) != 1 {
+		t.Fatalf("concurrent Confirm wrote %d Play Logs, want 1", len(logs))
 	}
 }
 

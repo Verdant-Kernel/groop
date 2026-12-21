@@ -1473,6 +1473,12 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
         gameName: current.proposedGameName ?? gameName(current.proposedGameId),
         playedAt: new Date(now()).toISOString(),
         memberIds: current.roster ?? [],
+        memberNames: (current.roster ?? []).map(
+          (memberId) =>
+            groups
+              .find((group) => group.id === groupId)
+              ?.members.find((member) => member.id === memberId)?.displayName ?? "Member",
+        ),
       };
       playLogs[groupId] = [entry, ...(playLogs[groupId] ?? [])];
       const decided: GroupSessionBody = {

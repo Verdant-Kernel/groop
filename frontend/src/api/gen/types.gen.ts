@@ -367,6 +367,7 @@ export type PlayLogBody = {
   gameName: string;
   id: number;
   memberIds: Array<number> | null;
+  memberNames: Array<string> | null;
   playedAt: string;
 };
 

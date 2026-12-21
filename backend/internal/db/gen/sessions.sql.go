@@ -37,7 +37,7 @@ func (q *Queries) CloseGroupSession(ctx context.Context, arg CloseGroupSessionPa
 	return err
 }
 
-const decideGroupSession = `-- name: DecideGroupSession :exec
+const decideGroupSession = `-- name: DecideGroupSession :execrows
 UPDATE group_sessions
 SET status = 'decided', decided_game_id = ?, closed_at = ?
 WHERE id = ? AND status = 'active'
@@ -49,9 +49,12 @@ type DecideGroupSessionParams struct {
 	ID            int64          `json:"id"`
 }
 
-func (q *Queries) DecideGroupSession(ctx context.Context, arg DecideGroupSessionParams) error {
-	_, err := q.db.ExecContext(ctx, decideGroupSession, arg.DecidedGameID, arg.ClosedAt, arg.ID)
-	return err
+func (q *Queries) DecideGroupSession(ctx context.Context, arg DecideGroupSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, decideGroupSession, arg.DecidedGameID, arg.ClosedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteGroupSessionRoster = `-- name: DeleteGroupSessionRoster :exec
@@ -353,22 +356,29 @@ func (q *Queries) ListLastPlayedForGroup(ctx context.Context, groupID int64) ([]
 }
 
 const listPlayLogMembers = `-- name: ListPlayLogMembers :many
-SELECT play_log_id, user_id
+SELECT group_play_log_members.play_log_id, group_play_log_members.user_id, users.display_name
 FROM group_play_log_members
+JOIN users ON users.id = group_play_log_members.user_id
 WHERE play_log_id IN (SELECT id FROM group_play_logs WHERE group_id = ?)
 ORDER BY play_log_id, user_id
 `
 
-func (q *Queries) ListPlayLogMembers(ctx context.Context, groupID int64) ([]GroupPlayLogMember, error) {
+type ListPlayLogMembersRow struct {
+	PlayLogID   int64  `json:"play_log_id"`
+	UserID      int64  `json:"user_id"`
+	DisplayName string `json:"display_name"`
+}
+
+func (q *Queries) ListPlayLogMembers(ctx context.Context, groupID int64) ([]ListPlayLogMembersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPlayLogMembers, groupID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GroupPlayLogMember{}
+	items := []ListPlayLogMembersRow{}
 	for rows.Next() {
-		var i GroupPlayLogMember
-		if err := rows.Scan(&i.PlayLogID, &i.UserID); err != nil {
+		var i ListPlayLogMembersRow
+		if err := rows.Scan(&i.PlayLogID, &i.UserID, &i.DisplayName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

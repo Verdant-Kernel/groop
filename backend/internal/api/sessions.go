@@ -124,11 +124,12 @@ type SessionSignalBody struct {
 
 // PlayLogBody is a confirmed Session pick recorded for a Group.
 type PlayLogBody struct {
-	ID        int64   `json:"id"`
-	GameID    int64   `json:"gameId"`
-	GameName  string  `json:"gameName"`
-	PlayedAt  string  `json:"playedAt"`
-	MemberIDs []int64 `json:"memberIds"`
+	ID          int64    `json:"id"`
+	GameID      int64    `json:"gameId"`
+	GameName    string   `json:"gameName"`
+	PlayedAt    string   `json:"playedAt"`
+	MemberIDs   []int64  `json:"memberIds"`
+	MemberNames []string `json:"memberNames"`
 }
 
 type groupSessionOutput struct {
@@ -452,6 +453,21 @@ func (s *Server) confirmGroupSession(ctx context.Context, in *groupIDInput) (*gr
 		return nil, huma.Error400BadRequest("session has no proposed Game")
 	}
 	now := s.now().UTC().Format(time.RFC3339)
+	roster, err := q.ListGroupSessionRoster(ctx, session.ID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("session confirm failed")
+	}
+	updated, err := q.DecideGroupSession(ctx, gendb.DecideGroupSessionParams{
+		DecidedGameID: session.ProposedGameID,
+		ClosedAt:      sql.NullString{String: now, Valid: true},
+		ID:            session.ID,
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("session confirm failed")
+	}
+	if updated == 0 {
+		return nil, huma.Error404NotFound("no active session")
+	}
 	log, err := q.InsertPlayLog(ctx, gendb.InsertPlayLogParams{
 		GroupID:   in.ID,
 		GameID:    session.ProposedGameID.Int64,
@@ -461,21 +477,10 @@ func (s *Server) confirmGroupSession(ctx context.Context, in *groupIDInput) (*gr
 	if err != nil {
 		return nil, huma.Error500InternalServerError("session confirm failed")
 	}
-	roster, err := q.ListGroupSessionRoster(ctx, session.ID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("session confirm failed")
-	}
 	for _, userID := range roster {
 		if err := q.InsertPlayLogMember(ctx, gendb.InsertPlayLogMemberParams{PlayLogID: log.ID, UserID: userID}); err != nil {
 			return nil, huma.Error500InternalServerError("session confirm failed")
 		}
-	}
-	if err := q.DecideGroupSession(ctx, gendb.DecideGroupSessionParams{
-		DecidedGameID: session.ProposedGameID,
-		ClosedAt:      sql.NullString{String: now, Valid: true},
-		ID:            session.ID,
-	}); err != nil {
-		return nil, huma.Error500InternalServerError("session confirm failed")
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, huma.Error500InternalServerError("session confirm failed")
@@ -501,22 +506,29 @@ func (s *Server) listGroupPlayLogs(ctx context.Context, in *groupIDInput) (*play
 	if err != nil {
 		return nil, huma.Error500InternalServerError("play log lookup failed")
 	}
-	byLog := map[int64][]int64{}
+	idsByLog := map[int64][]int64{}
+	namesByLog := map[int64][]string{}
 	for _, member := range members {
-		byLog[member.PlayLogID] = append(byLog[member.PlayLogID], member.UserID)
+		idsByLog[member.PlayLogID] = append(idsByLog[member.PlayLogID], member.UserID)
+		namesByLog[member.PlayLogID] = append(namesByLog[member.PlayLogID], member.DisplayName)
 	}
 	out := make([]PlayLogBody, 0, len(rows))
 	for _, row := range rows {
-		ids := byLog[row.ID]
+		ids := idsByLog[row.ID]
 		if ids == nil {
 			ids = []int64{}
 		}
+		names := namesByLog[row.ID]
+		if names == nil {
+			names = []string{}
+		}
 		out = append(out, PlayLogBody{
-			ID:        row.ID,
-			GameID:    row.GameID,
-			GameName:  row.Name,
-			PlayedAt:  row.PlayedAt,
-			MemberIDs: ids,
+			ID:          row.ID,
+			GameID:      row.GameID,
+			GameName:    row.Name,
+			PlayedAt:    row.PlayedAt,
+			MemberIDs:   ids,
+			MemberNames: names,
 		})
 	}
 	return &playLogsOutput{Body: out}, nil
