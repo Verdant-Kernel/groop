@@ -7,6 +7,7 @@ import {
   devConnectSteam,
   getGroupInvite,
   leaveGroup,
+  listGroupPlayLogs,
   listUserOwnership,
   removeGroupMember,
   removeManualOwnership,
@@ -19,6 +20,7 @@ import {
 import type {
   GroupDetailBody,
   GroupListItem,
+  PlayLogBody,
   PlatformAccountBody,
   PlatformStatusBody,
   UserBody,
@@ -108,6 +110,7 @@ export function SettingsWorkspace({
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const [ownershipGames, setOwnershipGames] = useState<UserGameOwnershipItem[]>([]);
   const [ownershipSearch, setOwnershipSearch] = useState("");
+  const [playLogs, setPlayLogs] = useState<PlayLogBody[]>([]);
   const [steamBusy, setSteamBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => clock.now());
   const onErrorRef = useRef(onError);
@@ -167,9 +170,24 @@ export function SettingsWorkspace({
     if (groupId == null) {
       inviteGenRef.current += 1;
       setInviteLink(null);
+      setPlayLogs([]);
       return;
     }
     void loadInvite(groupId);
+    void (async () => {
+      const result = await listGroupPlayLogs({ path: { id: groupId } });
+      if (!mountedRef.current) {
+        return;
+      }
+      if (result.data) {
+        setPlayLogs(result.data);
+        return;
+      }
+      setPlayLogs([]);
+      if (result.error) {
+        onErrorRef.current(errorDetail(result.error, "Could not load Play Log"));
+      }
+    })();
   }, [groupId, membersCanInvite]);
 
   useEffect(() => {
@@ -624,6 +642,21 @@ export function SettingsWorkspace({
                   ))}
                 </ul>
               )}
+              <div className="play-log" data-testid="play-log">
+                <h2>Play Log</h2>
+                {playLogs.length === 0 ? (
+                  <p className="lede">No confirmed picks yet.</p>
+                ) : (
+                  <ul className="member-list">
+                    {playLogs.map((entry) => (
+                      <li key={entry.id} data-testid={`play-log-${entry.id}`}>
+                        <span>{entry.gameName}</span>
+                        <span>{formatTimestamp(entry.playedAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               <button
                 type="button"
                 className="btn"

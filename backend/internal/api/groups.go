@@ -615,6 +615,9 @@ func (s *Server) removeMembership(ctx context.Context, groupID, userID int64) er
 	if err := q.DeleteStandingInterestsForMember(ctx, gendb.DeleteStandingInterestsForMemberParams{GroupID: groupID, UserID: userID}); err != nil {
 		return huma.Error500InternalServerError("leave failed")
 	}
+	if err := s.cleanupMemberSession(ctx, q, groupID, userID); err != nil {
+		return err
+	}
 	if err := q.RemoveGroupMember(ctx, gendb.RemoveGroupMemberParams{GroupID: groupID, UserID: userID}); err != nil {
 		return huma.Error500InternalServerError("leave failed")
 	}

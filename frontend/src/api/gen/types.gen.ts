@@ -215,6 +215,23 @@ export type GroupMemberBody = {
   role: string;
 };
 
+export type GroupSessionBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  active: boolean;
+  expiresAt?: string;
+  id?: number;
+  proposedByDisplayName?: string;
+  proposedByUserId?: number;
+  proposedGameId?: number;
+  proposedGameName?: string;
+  roster: Array<number> | null;
+  signals: Array<SessionSignalBody> | null;
+  status?: string;
+};
+
 export type HealthOutputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -345,7 +362,32 @@ export type PlatformStatusBody = {
   steamConfigured: boolean;
 };
 
+export type PlayLogBody = {
+  gameId: number;
+  gameName: string;
+  id: number;
+  memberIds: Array<number> | null;
+  playedAt: string;
+};
+
+export type ProposeGroupSessionGameInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  gameId: number;
+};
+
+export type PutGroupSessionSignalInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  signal: 'boost' | 'veto';
+};
+
 export type SessionFinderItem = {
+  boostCount: number;
   cap: GameCapBody;
   coverUrl: string;
   customTags: Array<string> | null;
@@ -354,6 +396,7 @@ export type SessionFinderItem = {
   groupStatus?: string;
   id: number;
   keenCount: number;
+  lastPlayedAt?: string;
   manualOwnedByMe: boolean;
   modNote?: string;
   modes: Array<string> | null;
@@ -376,6 +419,13 @@ export type SessionFinderItem = {
   standingInterest?: string;
   steamAppId?: number;
   tags: Array<string> | null;
+  vetoCount: number;
+};
+
+export type SessionSignalBody = {
+  gameId: number;
+  signal: string;
+  userId: number;
 };
 
 export type SourceBreakdownBody = {
@@ -407,6 +457,14 @@ export type StageTransitionBody = {
   toStage: string;
 };
 
+export type StartGroupSessionInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  memberIds?: Array<number> | null;
+};
+
 export type TrackDiscoverInputBody = {
   /**
    * A URL to the JSON Schema for this object.
@@ -431,6 +489,14 @@ export type UpdateGroupInputBody = {
   readonly $schema?: string;
   membersCanInvite?: boolean;
   name?: string;
+};
+
+export type UpdateGroupSessionInputBody = {
+  /**
+   * A URL to the JSON Schema for this object.
+   */
+  readonly $schema?: string;
+  memberIds: Array<number> | null;
 };
 
 export type UpdateMemberInputBody = {
@@ -574,6 +640,19 @@ export type GroupListItemWritable = {
   role: string;
 };
 
+export type GroupSessionBodyWritable = {
+  active: boolean;
+  expiresAt?: string;
+  id?: number;
+  proposedByDisplayName?: string;
+  proposedByUserId?: number;
+  proposedGameId?: number;
+  proposedGameName?: string;
+  roster: Array<number> | null;
+  signals: Array<SessionSignalBody> | null;
+  status?: string;
+};
+
 export type HealthOutputBodyWritable = {
   /**
    * SQLite connectivity
@@ -638,6 +717,18 @@ export type PlatformStatusBodyWritable = {
   steamConfigured: boolean;
 };
 
+export type ProposeGroupSessionGameInputBodyWritable = {
+  gameId: number;
+};
+
+export type PutGroupSessionSignalInputBodyWritable = {
+  signal: 'boost' | 'veto';
+};
+
+export type StartGroupSessionInputBodyWritable = {
+  memberIds?: Array<number> | null;
+};
+
 export type TrackDiscoverInputBodyWritable = {
   igdbId: number;
   status: 'watching' | 'backlog';
@@ -650,6 +741,10 @@ export type UpdateGroupGameStatusInputBodyWritable = {
 export type UpdateGroupInputBodyWritable = {
   membersCanInvite?: boolean;
   name?: string;
+};
+
+export type UpdateGroupSessionInputBodyWritable = {
+  memberIds: Array<number> | null;
 };
 
 export type UpdateMemberInputBodyWritable = {
@@ -1484,6 +1579,114 @@ export type UpdateGroupMemberResponses = {
 
 export type UpdateGroupMemberResponse = UpdateGroupMemberResponses[keyof UpdateGroupMemberResponses];
 
+export type ListGroupPlayLogsData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/play-logs';
+};
+
+export type ListGroupPlayLogsErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ListGroupPlayLogsError = ListGroupPlayLogsErrors[keyof ListGroupPlayLogsErrors];
+
+export type ListGroupPlayLogsResponses = {
+  /**
+   * OK
+   */
+  200: Array<PlayLogBody> | null;
+};
+
+export type ListGroupPlayLogsResponse = ListGroupPlayLogsResponses[keyof ListGroupPlayLogsResponses];
+
+export type GetGroupSessionData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session';
+};
+
+export type GetGroupSessionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type GetGroupSessionError = GetGroupSessionErrors[keyof GetGroupSessionErrors];
+
+export type GetGroupSessionResponses = {
+  /**
+   * OK
+   */
+  200: GroupSessionBody;
+};
+
+export type GetGroupSessionResponse = GetGroupSessionResponses[keyof GetGroupSessionResponses];
+
+export type UpdateGroupSessionData = {
+  body: UpdateGroupSessionInputBodyWritable;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session';
+};
+
+export type UpdateGroupSessionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type UpdateGroupSessionError = UpdateGroupSessionErrors[keyof UpdateGroupSessionErrors];
+
+export type UpdateGroupSessionResponses = {
+  /**
+   * OK
+   */
+  200: GroupSessionBody;
+};
+
+export type UpdateGroupSessionResponse = UpdateGroupSessionResponses[keyof UpdateGroupSessionResponses];
+
+export type StartGroupSessionData = {
+  body: StartGroupSessionInputBodyWritable;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session';
+};
+
+export type StartGroupSessionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type StartGroupSessionError = StartGroupSessionErrors[keyof StartGroupSessionErrors];
+
+export type StartGroupSessionResponses = {
+  /**
+   * Created
+   */
+  201: GroupSessionBody;
+};
+
+export type StartGroupSessionResponse = StartGroupSessionResponses[keyof StartGroupSessionResponses];
+
 export type ListSessionFinderData = {
   body?: never;
   path: {
@@ -1521,6 +1724,170 @@ export type ListSessionFinderResponses = {
 };
 
 export type ListSessionFinderResponse = ListSessionFinderResponses[keyof ListSessionFinderResponses];
+
+export type CloseGroupSessionData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session/close';
+};
+
+export type CloseGroupSessionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type CloseGroupSessionError = CloseGroupSessionErrors[keyof CloseGroupSessionErrors];
+
+export type CloseGroupSessionResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type CloseGroupSessionResponse = CloseGroupSessionResponses[keyof CloseGroupSessionResponses];
+
+export type ConfirmGroupSessionData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session/confirm';
+};
+
+export type ConfirmGroupSessionErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ConfirmGroupSessionError = ConfirmGroupSessionErrors[keyof ConfirmGroupSessionErrors];
+
+export type ConfirmGroupSessionResponses = {
+  /**
+   * OK
+   */
+  200: GroupSessionBody;
+};
+
+export type ConfirmGroupSessionResponse = ConfirmGroupSessionResponses[keyof ConfirmGroupSessionResponses];
+
+export type ClearGroupSessionSignalData = {
+  body?: never;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session/games/{gameId}/signal';
+};
+
+export type ClearGroupSessionSignalErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ClearGroupSessionSignalError = ClearGroupSessionSignalErrors[keyof ClearGroupSessionSignalErrors];
+
+export type ClearGroupSessionSignalResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type ClearGroupSessionSignalResponse = ClearGroupSessionSignalResponses[keyof ClearGroupSessionSignalResponses];
+
+export type PutGroupSessionSignalData = {
+  body: PutGroupSessionSignalInputBodyWritable;
+  path: {
+    id: number;
+    gameId: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session/games/{gameId}/signal';
+};
+
+export type PutGroupSessionSignalErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type PutGroupSessionSignalError = PutGroupSessionSignalErrors[keyof PutGroupSessionSignalErrors];
+
+export type PutGroupSessionSignalResponses = {
+  /**
+   * OK
+   */
+  200: GroupSessionBody;
+};
+
+export type PutGroupSessionSignalResponse = PutGroupSessionSignalResponses[keyof PutGroupSessionSignalResponses];
+
+export type ClearGroupSessionProposalData = {
+  body?: never;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session/proposal';
+};
+
+export type ClearGroupSessionProposalErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ClearGroupSessionProposalError = ClearGroupSessionProposalErrors[keyof ClearGroupSessionProposalErrors];
+
+export type ClearGroupSessionProposalResponses = {
+  /**
+   * OK
+   */
+  200: GroupSessionBody;
+};
+
+export type ClearGroupSessionProposalResponse = ClearGroupSessionProposalResponses[keyof ClearGroupSessionProposalResponses];
+
+export type ProposeGroupSessionGameData = {
+  body: ProposeGroupSessionGameInputBodyWritable;
+  path: {
+    id: number;
+  };
+  query?: never;
+  url: '/api/groups/{id}/session/proposal';
+};
+
+export type ProposeGroupSessionGameErrors = {
+  /**
+   * Error
+   */
+  default: ErrorModel;
+};
+
+export type ProposeGroupSessionGameError = ProposeGroupSessionGameErrors[keyof ProposeGroupSessionGameErrors];
+
+export type ProposeGroupSessionGameResponses = {
+  /**
+   * OK
+   */
+  200: GroupSessionBody;
+};
+
+export type ProposeGroupSessionGameResponse = ProposeGroupSessionGameResponses[keyof ProposeGroupSessionGameResponses];
 
 export type ListGroupUpcomingData = {
   body?: never;

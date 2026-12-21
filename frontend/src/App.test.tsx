@@ -742,6 +742,94 @@ test("Session Finder roster pills and composable filters update the candidate li
   });
 });
 
+test("Session Finder Boost, Veto, and two-step pick confirmation", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  expect(screen.queryByTestId("session-boost-1")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("session-boost-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("session-consensus-1").textContent).toContain("Boost");
+  });
+
+  fireEvent.click(screen.getByTestId("session-veto-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-veto-1").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("session-row-1").className).toContain("vetoed");
+  });
+
+  fireEvent.click(screen.getByTestId("session-pick-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-proposal").textContent).toContain("HELLDIVERS 2");
+  });
+  fireEvent.click(screen.getByTestId("session-clear"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("session-proposal")).toBeNull();
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+  });
+
+  fireEvent.click(screen.getByTestId("session-pick-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-confirm")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("session-confirm"));
+  await waitFor(() => {
+    expect(screen.getByTestId("start-session")).toBeDefined();
+    expect(screen.getByTestId("session-last-played-1").textContent).toContain("Last played");
+  });
+});
+
+test("Session Finder polls remote roster, Signals, proposal, and closure", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-status").textContent).toContain("Active Session");
+  });
+
+  api.sessions[1] = {
+    ...api.sessions[1],
+    roster: [1, 2],
+    proposedGameId: 1,
+    proposedGameName: "HELLDIVERS 2",
+    proposedByUserId: 2,
+    proposedByDisplayName: "Blake",
+    signals: [{ userId: 2, gameId: 1, signal: "boost" }],
+  };
+  await waitFor(
+    () => {
+      expect(screen.getByTestId("session-proposal").textContent).toContain("Blake");
+      expect(screen.getByTestId("session-consensus-1").textContent).toContain("Boost");
+      expect(screen.getByTestId("roster-member-3").getAttribute("aria-pressed")).toBe("false");
+    },
+    { timeout: 6000 },
+  );
+
+  api.sessions[1] = { active: false, roster: [], signals: [] };
+  await waitFor(
+    () => {
+      expect(screen.getByTestId("start-session")).toBeDefined();
+      expect(screen.queryByTestId("session-proposal")).toBeNull();
+    },
+    { timeout: 6000 },
+  );
+}, 15000);
+
 test("sidebar persona switch on Settings reloads Ownership and Invite Link for the new User", async () => {
   const api = install({
     signedIn: ada,

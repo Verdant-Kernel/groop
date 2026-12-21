@@ -52,6 +52,7 @@ func (s *Server) registerGames(api huma.API) {
 	s.registerCuration(api)
 	s.registerCorrections(api)
 	s.registerSessionFinder(api)
+	s.registerSessions(api)
 }
 
 // GameOwnerBody is a Member who owns a Game.
