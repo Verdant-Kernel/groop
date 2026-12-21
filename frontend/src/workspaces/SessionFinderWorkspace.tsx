@@ -27,6 +27,7 @@ export interface SessionFinderWorkspaceProps {
   activeGroup: GroupListItem | null;
   groupDetail: GroupDetailBody | null;
   onOpenGame?: (gameId: number) => void;
+  hidden?: boolean;
   onError: (message: string | null) => void;
 }
 
@@ -92,6 +93,7 @@ export function SessionFinderWorkspace({
   activeGroup,
   groupDetail,
   onOpenGame,
+  hidden = false,
   onError,
 }: SessionFinderWorkspaceProps) {
   const [finderGames, setFinderGames] = useState<SessionFinderItem[]>([]);
@@ -251,7 +253,7 @@ export function SessionFinderWorkspace({
   }, [groupDetail, rosterGroupId]);
 
   useEffect(() => {
-    if (!activeGroup || rosterIds.length === 0) {
+    if (hidden || !activeGroup || rosterIds.length === 0) {
       return;
     }
     void loadSession(activeGroup.id);
@@ -282,10 +284,11 @@ export function SessionFinderWorkspace({
     includeUnknownPlayerCount,
     loadSession,
     loadSessionFinder,
+    hidden,
   ]);
 
   useEffect(() => {
-    if (!activeGroup) {
+    if (hidden || !activeGroup) {
       return;
     }
     const groupId = activeGroup.id;
@@ -324,6 +327,7 @@ export function SessionFinderWorkspace({
     includeUnknownPlayerCount,
     loadSession,
     loadSessionFinder,
+    hidden,
   ]);
 
   async function refreshFinder() {
@@ -499,6 +503,10 @@ export function SessionFinderWorkspace({
 
   const proposedId = session?.active ? session.proposedGameId : undefined;
   const onRoster = Boolean(session?.active && (session.roster ?? []).includes(userId));
+
+  if (hidden) {
+    return null;
+  }
 
   return (
     <section className="card wide" data-testid="view-session-finder">

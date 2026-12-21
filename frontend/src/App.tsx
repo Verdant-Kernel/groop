@@ -769,6 +769,7 @@ export function App() {
               onOpenGameRoute={nav.openGameRoute}
               onCloseGameRoute={nav.closeGameRoute}
               gameDetailBackLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
+              detailOnly={showingFinderGame}
               onNeedsInfoCountChange={setNeedsInfoCount}
               onError={setError}
             />
@@ -789,7 +790,7 @@ export function App() {
                 onOwnershipChanged={handleOwnershipChanged}
                 onError={setError}
               />
-            ) : isGamePoolView(nav.view) || showingFinderGame ? null : nav.view === "discover" ? (
+            ) : isGamePoolView(nav.view) ? null : nav.view === "discover" ? (
               <>
                 <section className="card wide" data-testid="view-discover">
                   <h1>Discover</h1>
@@ -984,6 +985,7 @@ export function App() {
                 userId={user.id}
                 activeGroup={activeGroup}
                 groupDetail={visibleGroupDetail}
+                hidden={showingFinderGame}
                 onOpenGame={(gameId) => {
                   if (activeGroup) {
                     nav.openGameRoute(activeGroup.id, gameId);

@@ -412,6 +412,9 @@ test("Games Game detail still says Back to Games", async () => {
     expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
   });
   expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Games");
+  expect(screen.getByRole("heading", { name: "Games" })).toBeDefined();
+  expect(screen.getByTestId("games-search")).toBeDefined();
+  expect(screen.getByTestId("games-filters")).toBeDefined();
   fireEvent.click(screen.getByTestId("game-detail-back"));
   await waitFor(() => {
     expect(screen.getByTestId("games-list")).toBeDefined();
@@ -447,6 +450,10 @@ test("Session Finder Game click opens Game detail and returns to the Session Fin
   expect(screen.getByTestId("nav-games").getAttribute("aria-current")).toBeNull();
   expect(window.location.pathname).toBe("/groups/1/games/1");
   expect(window.location.search).toBe("?from=session-finder");
+  expect(screen.queryByRole("heading", { name: "Games" })).toBeNull();
+  expect(screen.queryByTestId("games-search")).toBeNull();
+  expect(screen.queryByTestId("games-filters")).toBeNull();
+  expect(screen.queryByTestId("games-list")).toBeNull();
 
   fireEvent.click(screen.getByTestId("standing-interest-keen"));
   await waitFor(() => {
@@ -462,6 +469,41 @@ test("Session Finder Game click opens Game detail and returns to the Session Fin
   expect(screen.queryByTestId("game-detail")).toBeNull();
   expect(screen.getByTestId("nav-session-finder").getAttribute("aria-current")).toBe("page");
   expect(window.location.pathname).toBe("/");
+});
+
+test("Back from Session Finder Game detail restores the Member's filters and roster", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("roster-member-3"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-player-count").textContent).toContain("2");
+  });
+  fireEvent.click(screen.getByTestId("session-tag-TPS"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+    expect(screen.queryByTestId("session-row-9")).toBeNull();
+  });
+  expect(screen.getByTestId("session-tag-TPS").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("roster-member-3").getAttribute("aria-pressed")).toBe("false");
+
+  fireEvent.click(screen.getByTestId("session-open-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  expect(screen.getByTestId("session-tag-TPS").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByTestId("session-row-9")).toBeNull();
+  expect(screen.getByTestId("roster-member-3").getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByTestId("session-player-count").textContent).toContain("2");
 });
 
 test("Session Finder Boost, Veto, and Pick stay on Session Finder", async () => {
