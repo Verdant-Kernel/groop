@@ -17,9 +17,6 @@ client.setConfig({
 
 export { client };
 
-export type GroupStatusValue = "watching" | "backlog" | "playing" | "played" | "dismissed";
-export type StandingInterestValue = "keen" | "okay" | "pass";
-
 export function errorDetail(error: unknown, fallback: string): string {
   if (
     error &&
@@ -36,10 +33,11 @@ export function errorDetail(error: unknown, fallback: string): string {
 export function setOrClearGroupGameStatus(
   groupId: number,
   gameId: number,
-  status: GroupStatusValue | null,
+  status: UpdateGroupGameStatusInputBodyWritable["status"] | null,
 ) {
   return updateGroupGameStatus({
     path: { id: groupId, gameId },
+    // Generated Writable body omits OpenAPI null; null clears Group Status.
     body: { status: status as UpdateGroupGameStatusInputBodyWritable["status"] },
   });
 }
@@ -47,10 +45,11 @@ export function setOrClearGroupGameStatus(
 export function setOrClearStandingInterest(
   groupId: number,
   gameId: number,
-  interest: StandingInterestValue | null,
+  interest: UpdateStandingInterestInputBodyWritable["interest"] | null,
 ) {
   return updateStandingInterest({
     path: { id: groupId, gameId },
+    // Generated Writable body omits OpenAPI null; null clears Standing Interest.
     body: { interest: interest as UpdateStandingInterestInputBodyWritable["interest"] },
   });
 }

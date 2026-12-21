@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  errorDetail,
-  setOrClearGroupGameStatus,
-  setOrClearStandingInterest,
-  type GroupStatusValue,
-  type StandingInterestValue,
-} from "../api/client";
+import { errorDetail, setOrClearGroupGameStatus, setOrClearStandingInterest } from "../api/client";
 import {
   addGroupGameTag,
   addManualOwnership,
@@ -18,7 +12,13 @@ import {
   resetMetadataCorrection,
   upsertMetadataCorrection,
 } from "../api/gen/sdk.gen";
-import type { GroupGameDetailBody, GroupGameListItem, GroupListItem } from "../api/gen/types.gen";
+import type {
+  GroupGameDetailBody,
+  GroupGameListItem,
+  GroupListItem,
+  UpdateGroupGameStatusInputBodyWritable,
+  UpdateStandingInterestInputBodyWritable,
+} from "../api/gen/types.gen";
 import {
   formatDomainLabel,
   GameBadges,
@@ -37,6 +37,7 @@ export type GamePoolView = "games" | "upcoming" | "needs-info";
 export interface GamePoolWorkspaceProps {
   activeGroup: GroupListItem | null;
   view: GamePoolView;
+  hidden?: boolean;
   routedGameId: number | null;
   onOpenGameRoute: (groupId: number, gameId: number) => void;
   onCloseGameRoute: () => void;
@@ -66,6 +67,7 @@ function omitDraft<T>(prev: Record<number, T>, gameId: number): Record<number, T
 export function GamePoolWorkspace({
   activeGroup,
   view,
+  hidden = false,
   routedGameId,
   onOpenGameRoute,
   onCloseGameRoute,
@@ -231,24 +233,24 @@ export function GamePoolWorkspace({
   }, []);
 
   useEffect(() => {
-    if (groupId == null || view !== "games") {
+    if (hidden || groupId == null || view !== "games") {
       return;
     }
     void loadGroupGames(groupId);
     return () => {
       gamesGenRef.current += 1;
     };
-  }, [groupId, view, loadGroupGames, reloadTick]);
+  }, [hidden, groupId, view, loadGroupGames, reloadTick]);
 
   useEffect(() => {
-    if (groupId == null || view !== "upcoming") {
+    if (hidden || groupId == null || view !== "upcoming") {
       return;
     }
     void loadUpcoming(groupId);
     return () => {
       upcomingGenRef.current += 1;
     };
-  }, [groupId, view, loadUpcoming, reloadTick]);
+  }, [hidden, groupId, view, loadUpcoming, reloadTick]);
 
   useEffect(() => {
     if (groupId == null) {
@@ -258,7 +260,7 @@ export function GamePoolWorkspace({
     return () => {
       needsInfoGenRef.current += 1;
     };
-  }, [groupId, loadNeedsInfo, reloadTick]);
+  }, [hidden, groupId, view, loadNeedsInfo, reloadTick]);
 
   useEffect(() => {
     if (!selectedGame) {
@@ -281,7 +283,7 @@ export function GamePoolWorkspace({
       setSelectedGame(null);
       return;
     }
-    if (groupId == null || view !== "games") {
+    if (hidden || groupId == null || view !== "games") {
       return;
     }
     if (selectedGame?.id === routedGameId) {
@@ -305,7 +307,7 @@ export function GamePoolWorkspace({
     return () => {
       detailGenRef.current += 1;
     };
-  }, [groupId, view, routedGameId, selectedGame?.id]);
+  }, [hidden, groupId, view, routedGameId, selectedGame?.id]);
 
   async function openGame(gameId: number) {
     if (groupId == null) {
@@ -339,7 +341,9 @@ export function GamePoolWorkspace({
     setSelectedGame(detail);
   }
 
-  async function handleGroupStatus(status: GroupStatusValue | null) {
+  async function handleGroupStatus(
+    status: UpdateGroupGameStatusInputBodyWritable["status"] | null,
+  ) {
     if (!selectedGame || groupId == null) {
       return;
     }
@@ -356,7 +360,9 @@ export function GamePoolWorkspace({
     await reloadAfterChange(selectedGame.id);
   }
 
-  async function handleStandingInterest(interest: StandingInterestValue | null) {
+  async function handleStandingInterest(
+    interest: UpdateStandingInterestInputBodyWritable["interest"] | null,
+  ) {
     if (!selectedGame || groupId == null) {
       return;
     }
@@ -532,6 +538,10 @@ export function GamePoolWorkspace({
     }
     applyOpenGame(selectedGame.id, result.data);
     await reloadAfterChange(selectedGame.id);
+  }
+
+  if (hidden) {
+    return null;
   }
 
   if (view === "upcoming") {

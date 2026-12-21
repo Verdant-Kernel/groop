@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
+import { upsertMetadataCorrection } from "./api/gen/sdk.gen";
 import {
   ada,
   blake,
@@ -739,6 +740,147 @@ test("Session Finder roster pills and composable filters update the candidate li
     expect(screen.getByTestId("session-row-1")).toBeDefined();
     expect(screen.queryByTestId("session-row-9")).toBeNull();
   });
+});
+
+test("sidebar persona switch on Settings reloads Ownership and Invite Link for the new User", async () => {
+  const api = install({
+    signedIn: ada,
+    initialManualOwnership: { 1: [1], 2: [2] },
+  });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("app-shell")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-link")).toBeDefined();
+    expect(screen.getByTestId("ownership-sources-1").textContent).toContain("Manual");
+  });
+  expect(screen.getByTestId("ownership-sources-2").textContent).not.toContain("Manual");
+  const inviteBefore = api.requests.filter(
+    (request) => request.path === "/api/groups/1/invite",
+  ).length;
+  const ownershipBefore = api.requests.filter(
+    (request) => request.path === "/api/me/ownership",
+  ).length;
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-blake"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Blake");
+    expect(screen.getByTestId("profile-email").textContent).toContain("blake@localhost");
+    expect(screen.getByTestId("ownership-sources-2").textContent).toContain("Manual");
+  });
+  expect(screen.queryByTestId("invite-link")).toBeNull();
+  expect(screen.getByTestId("group-settings").textContent).toContain(
+    "Invite Link is limited to Owners.",
+  );
+  expect(screen.getByTestId("ownership-sources-1").textContent).not.toContain("Manual");
+  expect(
+    api.requests.filter((request) => request.path === "/api/groups/1/invite").length,
+  ).toBeGreaterThan(inviteBefore);
+  expect(
+    api.requests.filter((request) => request.path === "/api/me/ownership").length,
+  ).toBeGreaterThan(ownershipBefore);
+});
+
+test("Games search and unsaved Needs Info drafts survive visiting Discover", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("app-shell")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-search")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("games-search"), { target: { value: "stellar" } });
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-online-max-4")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("needs-info-online-max-4"), { target: { value: "6" } });
+
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  expect(screen.queryByTestId("view-games")).toBeNull();
+  expect(screen.queryByTestId("view-needs-info")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-search")).toBeDefined();
+  });
+  expect((screen.getByTestId("games-search") as HTMLInputElement).value).toBe("stellar");
+
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-online-max-4")).toBeDefined();
+  });
+  expect((screen.getByTestId("needs-info-online-max-4") as HTMLInputElement).value).toBe("6");
+});
+
+test("Needs Info list refreshes after the payload changes while Discover is open", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  });
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  const corrected = await upsertMetadataCorrection({
+    path: { id: 1, gameId: 4 },
+    body: { onlineMax: 4 },
+  });
+  expect(corrected.data?.id).toBe(4);
+
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+    expect(screen.getByTestId("needs-info-empty")).toBeDefined();
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("0");
+  });
+});
+
+test("sidebar persona switch on Game detail shows the new User Standing Interest", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("app-shell")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  fireEvent.click(screen.getByTestId("standing-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Keen");
+  });
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-blake"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Blake");
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Unset");
+  });
+  expect(screen.getByTestId("standing-interest-keen").getAttribute("aria-pressed")).toBe("false");
 });
 
 test("Discover searches IGDB with filters, annotates Group pool rows, and Tracks a Game", async () => {

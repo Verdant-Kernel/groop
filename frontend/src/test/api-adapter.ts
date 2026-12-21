@@ -363,6 +363,8 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
   const groupStatus = new Map<string, string>();
   const standingInterest = new Map<string, string>();
   const customTags = new Map<string, string[]>();
+  const standingInterestKey = (userId: number, groupId: number, gameId: number) =>
+    `${userId}:${groupId}:${gameId}`;
   const seedCuration = (
     target: Map<string, string>,
     seed?: Record<number, Record<number, string>>,
@@ -374,7 +376,16 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     }
   };
   seedCuration(groupStatus, options?.initialGroupStatus);
-  seedCuration(standingInterest, options?.initialStandingInterest);
+  for (const [groupId, byGame] of Object.entries(options?.initialStandingInterest ?? {})) {
+    for (const [gameId, value] of Object.entries(byGame)) {
+      for (const persona of [ada, blake, casey, drew]) {
+        standingInterest.set(
+          standingInterestKey(persona.id, Number(groupId), Number(gameId)),
+          value,
+        );
+      }
+    }
+  }
   for (const [groupId, byGame] of Object.entries(options?.initialCustomTags ?? {})) {
     for (const [gameId, tags] of Object.entries(byGame)) {
       customTags.set(`${groupId}:${gameId}`, [...tags]);
@@ -461,7 +472,9 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const item: GroupGameListItem = {
         ...base,
         groupStatus: groupStatus.get(curationKey(groupId, game.id)),
-        standingInterest: standingInterest.get(curationKey(groupId, game.id)),
+        standingInterest: standingInterest.get(
+          standingInterestKey(currentUser.id, groupId, game.id),
+        ),
         customTags: customTags.get(curationKey(groupId, game.id)) ?? [],
         freeToPlay: correction?.freeToPlay ?? base.freeToPlay,
         singleCopyFriendsPass: correction?.singleCopyFriendsPass ?? base.singleCopyFriendsPass,
@@ -524,7 +537,7 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       manualOwnedByMe: false,
       customTags: customTags.get(curationKey(groupId, gameId)) ?? [],
       groupStatus: groupStatus.get(curationKey(groupId, gameId)),
-      standingInterest: standingInterest.get(curationKey(groupId, gameId)),
+      standingInterest: standingInterest.get(standingInterestKey(currentUser.id, groupId, gameId)),
     };
     const game = listed ?? fallback;
     return detailFromList(game, currentUser, defaultSources(game.releaseStage));
@@ -1008,9 +1021,9 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const gameId = Number(interestMatch[2]);
       const parsed = parseBody<{ interest?: string | null }>(raw);
       if (parsed.interest) {
-        standingInterest.set(curationKey(groupId, gameId), parsed.interest);
+        standingInterest.set(standingInterestKey(currentUser.id, groupId, gameId), parsed.interest);
       } else {
-        standingInterest.delete(curationKey(groupId, gameId));
+        standingInterest.delete(standingInterestKey(currentUser.id, groupId, gameId));
       }
       const body: UpdateStandingInterestResponses[200] = gameDetail(groupId, gameId, currentUser);
       return jsonResponse(200, body);
