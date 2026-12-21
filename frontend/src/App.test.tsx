@@ -22,6 +22,10 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
   localStorage.clear();
   sessionStorage.clear();
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => false,
+  });
 });
 
 function install(options?: TestApiSeedOptions) {
@@ -1237,6 +1241,36 @@ test("Session Finder poll 401 stops polling and returns to sign-in", async () =>
 
   unauthorizedPoll(api, /\/api\/groups\/\d+\/session-finder$/);
   await expectSignedOutWithNoFurtherPolls(api);
+}, 15000);
+
+test("Session Finder stops polling while the browser tab is hidden", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  const beforeHidden = sessionPollRequests(api.requests).length;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 4500);
+    });
+  });
+  expect(sessionPollRequests(api.requests)).toHaveLength(beforeHidden);
+
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => {
+    expect(sessionPollRequests(api.requests).length).toBeGreaterThan(beforeHidden);
+  });
 }, 15000);
 
 test("sidebar persona switch on Settings reloads Ownership and Invite Link for the new User", async () => {

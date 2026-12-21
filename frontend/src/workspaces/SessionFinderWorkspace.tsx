@@ -305,9 +305,17 @@ export function SessionFinderWorkspace({
       return;
     }
     const groupId = activeGroup.id;
-    const timer = window.setInterval(() => {
+    let timer: number | undefined;
+
+    function poll() {
       if (pollStoppedRef.current) {
-        window.clearInterval(timer);
+        if (timer !== undefined) {
+          window.clearInterval(timer);
+          timer = undefined;
+        }
+        return;
+      }
+      if (document.hidden) {
         return;
       }
       void loadSession(groupId);
@@ -326,9 +334,37 @@ export function SessionFinderWorkspace({
           includeUnknownPlayerCount,
         );
       }
-    }, SESSION_POLL_MS);
-    return () => {
+    }
+
+    function startTimer() {
+      if (timer !== undefined || pollStoppedRef.current || document.hidden) {
+        return;
+      }
+      timer = window.setInterval(poll, SESSION_POLL_MS);
+    }
+
+    function stopTimer() {
+      if (timer === undefined) {
+        return;
+      }
       window.clearInterval(timer);
+      timer = undefined;
+    }
+
+    function onVisibility() {
+      if (document.hidden) {
+        stopTimer();
+        return;
+      }
+      poll();
+      startTimer();
+    }
+
+    startTimer();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stopTimer();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [
     activeGroup,
