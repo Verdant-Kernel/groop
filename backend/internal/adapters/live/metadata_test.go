@@ -41,12 +41,13 @@ func TestIGDBCachesTokenAndBatchesSteamLookups(t *testing.T) {
 	mux.HandleFunc("/games", func(w http.ResponseWriter, r *http.Request) {
 		gameHits.Add(1)
 		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), "multiplayer_modes") {
+		if !strings.Contains(string(body), "multiplayer_modes") || !strings.Contains(string(body), "summary") {
 			t.Errorf("games query=%s", body)
 		}
 		_ = json.NewEncoder(w).Encode([]map[string]any{{
 			"id":                 119133,
 			"name":               "HELLDIVERS 2",
+			"summary":            "A co-op shooter set in a war for Super Earth.",
 			"cover":              map[string]string{"url": "//images.igdb.com/igdb/image/upload/t_thumb/co1.jpg"},
 			"game_modes":         []int{2, 3},
 			"multiplayer_modes":  []map[string]int{{"onlinecoopmax": 4, "onlinemax": 4}},
@@ -83,6 +84,9 @@ func TestIGDBCachesTokenAndBatchesSteamLookups(t *testing.T) {
 	}
 	if rec.CoverURL != "https://images.igdb.com/igdb/image/upload/t_cover_big/co1.jpg" {
 		t.Fatalf("cover=%q", rec.CoverURL)
+	}
+	if rec.Description != "A co-op shooter set in a war for Super Earth." {
+		t.Fatalf("description=%q", rec.Description)
 	}
 }
 
@@ -451,7 +455,7 @@ func TestSteamStoreAppDetails(t *testing.T) {
 		if r.URL.Query().Get("appids") != "264710" {
 			t.Errorf("appids=%q", r.URL.Query().Get("appids"))
 		}
-		_, _ = w.Write([]byte(`{"264710":{"success":true,"data":{"name":"Subnautica","is_free":false,"header_image":"https://cdn.steam/sub.jpg","categories":[{"description":"Single-player"}],"genres":[{"id":"23","description":"Indie"}],"release_date":{"coming_soon":false,"date":"Jan 23, 2018"}}}}`))
+		_, _ = w.Write([]byte(`{"264710":{"success":true,"data":{"name":"Subnautica","is_free":false,"header_image":"https://cdn.steam/sub.jpg","short_description":"Descend into the depths of an alien underwater world.","categories":[{"description":"Single-player"}],"genres":[{"id":"23","description":"Indie"}],"release_date":{"coming_soon":false,"date":"Jan 23, 2018"}}}}`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -465,5 +469,8 @@ func TestSteamStoreAppDetails(t *testing.T) {
 	rec := got[3]
 	if rec.SinglePlayerOnly == nil || !*rec.SinglePlayerOnly || rec.ReleaseStage != "released" {
 		t.Fatalf("record=%+v", rec)
+	}
+	if rec.Description != "Descend into the depths of an alien underwater world." {
+		t.Fatalf("description=%q", rec.Description)
 	}
 }

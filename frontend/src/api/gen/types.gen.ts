@@ -146,6 +146,7 @@ export type GroupGameDetailBody = {
   correction?: MetadataCorrectionBody;
   coverUrl: string;
   customTags: Array<string> | null;
+  description?: string;
   enrichmentStatus: string;
   freeToPlay: boolean;
   groupStatus?: string;
@@ -444,6 +445,7 @@ export type SourceBreakdownBody = {
 export type SourceRecord = {
   checked?: boolean;
   coverUrl?: string;
+  description?: string;
   freeToPlay?: boolean;
   genres?: Array<string> | null;
   igdbId?: number;
@@ -619,6 +621,7 @@ export type GroupGameDetailBodyWritable = {
   correction?: MetadataCorrectionBody;
   coverUrl: string;
   customTags: Array<string> | null;
+  description?: string;
   enrichmentStatus: string;
   freeToPlay: boolean;
   groupStatus?: string;

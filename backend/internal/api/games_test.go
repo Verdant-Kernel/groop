@@ -56,16 +56,16 @@ func TestGroupGamesPrecedenceSinglePlayerRefreshAndScheduledSync(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
 	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
-		553850:  {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+		553850:  {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released", Description: "PCGW blurb"},
 		264710:  {SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
 		9000001: {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "upcoming"},
 	}}
 	igdb := &stubMeta{records: map[int64]ports.SourceRecord{
-		553850: {OnlineCoopMax: metadata.Int(2), Modes: []string{"coop"}, ReleaseStage: "released"},
+		553850: {OnlineCoopMax: metadata.Int(2), Modes: []string{"coop"}, ReleaseStage: "released", Description: "IGDB blurb"},
 		264710: {SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
 	}}
 	steamStore := &stubMeta{records: map[int64]ports.SourceRecord{
-		553850: {Modes: []string{"multiplayer"}, ReleaseStage: "released"},
+		553850: {Modes: []string{"multiplayer"}, ReleaseStage: "released", Description: "Steam blurb"},
 		264710: {SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
 	}}
 	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, igdb, steamStore))
@@ -129,6 +129,9 @@ func TestGroupGamesPrecedenceSinglePlayerRefreshAndScheduledSync(t *testing.T) {
 	if attr["cap"] != "PCGamingWiki" {
 		t.Fatalf("detail attribution=%v", detail["attribution"])
 	}
+	if detail["description"] != "PCGW blurb" {
+		t.Fatalf("detail description=%v", detail["description"])
+	}
 
 	pcgw.records[553850] = ports.SourceRecord{OnlineCoopMax: metadata.Int(3), Modes: []string{"coop"}, ReleaseStage: "released"}
 	refreshGame(t, srv.URL, ada, hell.GameID)
@@ -175,6 +178,51 @@ func TestGroupGamesPrecedenceSinglePlayerRefreshAndScheduledSync(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("non-member refresh status %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestGroupGameDetailFillsMissingDescription(t *testing.T) {
+	cfg := testConfig(t, true)
+	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+	}}
+	igdb := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineCoopMax: metadata.Int(2), Modes: []string{"coop"}, ReleaseStage: "released", Description: "IGDB blurb"},
+	}}
+	steamStore := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {Modes: []string{"multiplayer"}, ReleaseStage: "released", Description: "Steam blurb"},
+	}}
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, igdb, steamStore))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+
+	var gameID int64
+	if err := sqlDB.QueryRow(`SELECT id FROM games WHERE steam_app_id = 553850`).Scan(&gameID); err != nil {
+		t.Fatal(err)
+	}
+	refreshGame(t, srv.URL, ada, gameID)
+	if _, err := sqlDB.Exec(`
+		UPDATE games
+		SET source_pcgamingwiki = json_remove(COALESCE(source_pcgamingwiki, '{}'), '$.description'),
+		    source_igdb = json_remove(COALESCE(source_igdb, '{}'), '$.description'),
+		    source_steam_store = json_remove(COALESCE(source_steam_store, '{}'), '$.description'),
+		    enrichment_status = 'ok'
+		WHERE id = ?`, gameID); err != nil {
+		t.Fatal(err)
+	}
+
+	detail := getGroupGame(t, srv.URL, ada, gameID)
+	if detail["description"] != "IGDB blurb" {
+		t.Fatalf("detail description=%v", detail["description"])
 	}
 }
 
