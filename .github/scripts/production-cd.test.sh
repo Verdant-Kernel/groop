@@ -420,6 +420,14 @@ if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; 
   exit 0
 fi
 if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update" ]]; then
+  if [[ "$*" == *"--scaling=auto"* ]]; then
+    fail_times="${GCLOUD_RESTORE_FAIL_TIMES:-0}"
+    seen="$(grep -c -- '--scaling=auto' "${GCLOUD_LOG}" || true)"
+    if [[ "$seen" -le "$fail_times" ]]; then
+      echo "restore scaling failed" >&2
+      exit 1
+    fi
+  fi
   exit 0
 fi
 if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "describe" ]]; then
@@ -465,6 +473,7 @@ exit 1
 EOF
 chmod +x "$WORKDIR/bin/gcloud"
 export DRAIN_IAM_WAIT_SECONDS=0
+export DRAIN_RESTORE_RETRY_SECONDS=0
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
@@ -535,6 +544,52 @@ expect_ok "success path restores automatic scaling" bash -c '
   grep -q -- "--scaling=0" "$0/gcloud.log"
   grep -q -- "--scaling=auto" "$0/gcloud.log"
 ' "$WORKDIR" "$SCRIPT"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+restore_retry_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+    DRAIN_RESTORE_ATTEMPTS=3 DRAIN_RESTORE_RETRY_SECONDS=0 GCLOUD_RESTORE_FAIL_TIMES=1 \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+restore_retry_status=$?
+set -e
+if [[ "$restore_retry_status" -ne 0 ]]; then
+  echo "FAIL restore retry after success should exit 0, got: $restore_retry_out" >&2
+  exit 1
+fi
+grep -q applied "$WORKDIR/apply.log" || { echo "FAIL restore-retry path skipped apply" >&2; exit 1; }
+auto_count="$(grep -c -- '--scaling=auto' "$WORKDIR/gcloud.log" || true)"
+if [[ "$auto_count" -lt 2 ]]; then
+  echo "FAIL expected restore retries after first --scaling=auto failure, got $auto_count" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+fi
+echo "ok restore retries after success until automatic scaling returns"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+restore_fail_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=2 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 GCLOUD_LOGS_MODE=shutdown \
+    DRAIN_RESTORE_ATTEMPTS=2 DRAIN_RESTORE_RETRY_SECONDS=0 GCLOUD_RESTORE_FAIL_TIMES=99 \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+restore_fail_status=$?
+set -e
+if [[ "$restore_fail_status" -eq 0 ]]; then
+  echo "FAIL exhausted restore retries should fail the deploy, got: $restore_fail_out" >&2
+  exit 1
+fi
+grep -q applied "$WORKDIR/apply.log" || { echo "FAIL restore-exhaust path skipped apply" >&2; exit 1; }
+if ! printf '%s\n' "$restore_fail_out" | grep -qi 'Could not restore Cloud Run automatic scaling'; then
+  echo "FAIL restore exhaustion did not report failure: $restore_fail_out" >&2
+  exit 1
+fi
+echo "ok restore exhaustion after success fails closed"
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"

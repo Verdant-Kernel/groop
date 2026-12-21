@@ -57,7 +57,7 @@ func main() {
 		})
 		hooks.OnStop(func() {
 			if srv != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 				defer cancel()
 				if err := srv.Shutdown(ctx); err != nil {
 					log.Printf("http shutdown: %v", err)

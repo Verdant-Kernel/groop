@@ -504,6 +504,22 @@ restore_cloud_run_scaling() {
     --scaling=auto
 }
 
+restore_cloud_run_scaling_with_retry() {
+  local attempts="${DRAIN_RESTORE_ATTEMPTS:-5}"
+  local sleep_s="${DRAIN_RESTORE_RETRY_SECONDS:-2}"
+  local i
+  for ((i = 1; i <= attempts; i++)); do
+    if restore_cloud_run_scaling; then
+      return 0
+    fi
+    if ((i < attempts)); then
+      sleep "$sleep_s"
+    fi
+  done
+  echo "Could not restore Cloud Run automatic scaling after ${attempts} attempts" >&2
+  return 1
+}
+
 latest_log_timestamp() {
   local filter="$1" raw
   if ! raw="$(gcloud logging read "$filter" \
@@ -533,7 +549,21 @@ cloud_run_instance_running() {
   local start shut
   start="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"Starting new instance"')")" || return 2
   shut="$(latest_log_timestamp "$(cloud_run_log_filter 'textPayload:"litestream shut down"')")" || return 2
-  if [[ -n "$start" && ( -z "$shut" || "$start" > "$shut" ) ]]; then
+  # Compare as RFC3339 datetimes; bash string order breaks when one side has fractional seconds.
+  if printf '%s\n%s\n' "$start" "$shut" | python3 -c '
+import sys
+from datetime import datetime
+
+def parse(raw: str):
+    raw = raw.strip()
+    if not raw:
+        return None
+    return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+
+lines = (sys.stdin.read().splitlines() + ["", ""])[:2]
+start, shut = parse(lines[0]), parse(lines[1])
+sys.exit(0 if start is not None and (shut is None or start > shut) else 1)
+'; then
     return 0
   fi
   return 1
@@ -636,8 +666,11 @@ with_drain() {
   "$@"
   status=$?
   set -e
+  # Keep the EXIT trap until restore succeeds so a flaky gcloud cannot leave --scaling=0.
+  if ! restore_cloud_run_scaling_with_retry; then
+    return 1
+  fi
   trap - EXIT
-  restore_cloud_run_scaling
   return "$status"
 }
 
