@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
+import { upsertMetadataCorrection } from "./api/gen/sdk.gen";
 import {
   ada,
   blake,
@@ -823,6 +824,35 @@ test("Games search and unsaved Needs Info drafts survive visiting Discover", asy
     expect(screen.getByTestId("needs-info-online-max-4")).toBeDefined();
   });
   expect((screen.getByTestId("needs-info-online-max-4") as HTMLInputElement).value).toBe("6");
+});
+
+test("Needs Info list refreshes after the payload changes while Discover is open", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  });
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  const corrected = await upsertMetadataCorrection({
+    path: { id: 1, gameId: 4 },
+    body: { onlineMax: 4 },
+  });
+  expect(corrected.data?.id).toBe(4);
+
+  fireEvent.click(screen.getByTestId("nav-needs-info"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("needs-info-row-4")).toBeNull();
+    expect(screen.getByTestId("needs-info-empty")).toBeDefined();
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("0");
+  });
 });
 
 test("sidebar persona switch on Game detail shows the new User Standing Interest", async () => {

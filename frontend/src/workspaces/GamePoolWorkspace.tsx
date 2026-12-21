@@ -260,7 +260,7 @@ export function GamePoolWorkspace({
     return () => {
       needsInfoGenRef.current += 1;
     };
-  }, [groupId, loadNeedsInfo, reloadTick]);
+  }, [hidden, groupId, view, loadNeedsInfo, reloadTick]);
 
   useEffect(() => {
     if (!selectedGame) {
