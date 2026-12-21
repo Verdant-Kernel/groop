@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
+import { client } from "./api/client";
 import { upsertMetadataCorrection } from "./api/gen/sdk.gen";
 import {
   ada,
@@ -1154,6 +1155,67 @@ test("Session Finder polls remote roster, Signals, proposal, and closure", async
     },
     { timeout: 6000 },
   );
+}, 15000);
+
+function sessionPollRequests(requests: InstalledTestApiAdapter["requests"]) {
+  return requests.filter(
+    (request) =>
+      request.method === "GET" &&
+      (/\/api\/groups\/\d+\/session$/.test(request.path) ||
+        /\/api\/groups\/\d+\/session-finder$/.test(request.path)),
+  );
+}
+
+test("Session poll 401 stops Session Finder polling and returns to sign-in", async () => {
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-session-finder")).toBeDefined();
+    expect(screen.getByTestId("session-finder-list")).toBeDefined();
+  });
+
+  const inner = client.getConfig().fetch;
+  if (!inner) {
+    throw new Error("expected test fetch");
+  }
+  client.setConfig({
+    fetch: (async (input, init) => {
+      const request =
+        input instanceof Request
+          ? input
+          : new Request(input instanceof URL ? input : String(input), init);
+      const path = new URL(request.url, "http://localhost").pathname;
+      if (request.method === "GET" && /\/api\/groups\/\d+\/session$/.test(path)) {
+        api.requests.push({
+          method: "GET",
+          path,
+          search: new URL(request.url, "http://localhost").search,
+        });
+        return new Response(
+          JSON.stringify({ title: "Unauthorized", status: 401, detail: "Unauthorized" }),
+          { status: 401, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return inner(input, init);
+    }) as typeof fetch,
+  });
+
+  await waitFor(
+    () => {
+      expect(screen.getByTestId("sign-in-screen")).toBeDefined();
+    },
+    { timeout: 6000 },
+  );
+  expect(screen.queryByTestId("view-session-finder")).toBeNull();
+
+  const afterSignOut = sessionPollRequests(api.requests).length;
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 4500);
+    });
+  });
+  expect(sessionPollRequests(api.requests)).toHaveLength(afterSignOut);
 }, 15000);
 
 test("sidebar persona switch on Settings reloads Ownership and Invite Link for the new User", async () => {

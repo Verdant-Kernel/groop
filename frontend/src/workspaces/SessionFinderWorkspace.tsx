@@ -29,6 +29,7 @@ export interface SessionFinderWorkspaceProps {
   onOpenGame?: (gameId: number) => void;
   hidden?: boolean;
   onError: (message: string | null) => void;
+  onUnauthorized?: () => void;
 }
 
 function mySignal(
@@ -95,6 +96,7 @@ export function SessionFinderWorkspace({
   onOpenGame,
   hidden = false,
   onError,
+  onUnauthorized,
 }: SessionFinderWorkspaceProps) {
   const [finderGames, setFinderGames] = useState<SessionFinderItem[]>([]);
   const [rosterIds, setRosterIds] = useState<number[]>([]);
@@ -118,6 +120,7 @@ export function SessionFinderWorkspace({
   const sessionPollGenRef = useRef(0);
   const sessionWritesRef = useRef(0);
   const finderGenRef = useRef(0);
+  const pollStoppedRef = useRef(false);
   groupIdRef.current = activeGroup?.id ?? null;
 
   function beginSessionWrite() {
@@ -148,6 +151,11 @@ export function SessionFinderWorkspace({
       const pollGen = sessionPollGenRef.current;
       const writes = sessionWritesRef.current;
       const result = await getGroupSession({ path: { id: groupId } });
+      if (result.response?.status === 401) {
+        pollStoppedRef.current = true;
+        onUnauthorized?.();
+        return null;
+      }
       if (
         !mountedRef.current ||
         groupIdRef.current !== groupId ||
@@ -167,7 +175,7 @@ export function SessionFinderWorkspace({
       }
       return null;
     },
-    [applySession, onError],
+    [applySession, onError, onUnauthorized],
   );
 
   const loadSessionFinder = useCallback(
@@ -206,6 +214,11 @@ export function SessionFinderWorkspace({
           includeUnknownPlayerCount: unknown,
         },
       });
+      if (result.response?.status === 401) {
+        pollStoppedRef.current = true;
+        onUnauthorized?.();
+        return;
+      }
       if (!mountedRef.current || groupIdRef.current !== groupId || finderGenRef.current !== gen) {
         return;
       }
@@ -225,7 +238,7 @@ export function SessionFinderWorkspace({
         onError(errorDetail(result.error, "Could not load Session Finder"));
       }
     },
-    [onError],
+    [onError, onUnauthorized],
   );
 
   useEffect(() => {
@@ -293,6 +306,10 @@ export function SessionFinderWorkspace({
     }
     const groupId = activeGroup.id;
     const timer = window.setInterval(() => {
+      if (pollStoppedRef.current) {
+        window.clearInterval(timer);
+        return;
+      }
       void loadSession(groupId);
       if (rosterIds.length > 0) {
         void loadSessionFinder(
