@@ -120,6 +120,7 @@ type SourceBreakdownBody struct {
 // GroupGameDetailBody is a Game with per-source provenance.
 type GroupGameDetailBody struct {
 	GroupGameListItem
+	Description string                  `json:"description,omitempty"`
 	Sources     []SourceBreakdownBody   `json:"sources"`
 	Attribution map[string]string       `json:"attribution"`
 	Correction  *MetadataCorrectionBody `json:"correction,omitempty"`
@@ -219,6 +220,15 @@ func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGa
 			return nil, huma.Error404NotFound("game not found")
 		}
 		return nil, huma.Error500InternalServerError("game lookup failed")
+	}
+	if (s.igdb != nil || s.steamStore != nil) &&
+		!metadata.RecordHasDescriptionField(nullString(row.SourceIgdb)) &&
+		!metadata.RecordHasDescriptionField(nullString(row.SourceSteamStore)) {
+		if enrichErr := s.enrichGames(ctx, []gendb.Game{row}, true); enrichErr == nil {
+			if updated, getErr := s.q.GetGameMetadata(ctx, in.GameID); getErr == nil {
+				row = updated
+			}
+		}
 	}
 	owners, err := s.groupOwners(ctx, in.ID)
 	if err != nil {
@@ -542,6 +552,7 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 	resolved := resolveGame(row, corr)
 	return GroupGameDetailBody{
 		GroupGameListItem: groupGameFromRow(row, corr, owners, ownedByMe, manual),
+		Description:       resolved.Description,
 		Sources: []SourceBreakdownBody{
 			{Source: metadata.SourcePCGamingWiki, Record: metadata.ParseRecord(nullString(row.SourcePcgamingwiki))},
 			{Source: metadata.SourceIGDB, Record: metadata.ParseRecord(nullString(row.SourceIgdb))},
@@ -551,6 +562,7 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 			"cap":                   resolved.DisplayCapSource,
 			"modes":                 resolved.ModesSource,
 			"coverUrl":              resolved.CoverSource,
+			"description":           resolved.DescriptionSource,
 			"tags":                  resolved.TagsSource,
 			"releaseStage":          resolved.ReleaseStageSource,
 			"releaseDate":           resolved.ReleaseDateSource,

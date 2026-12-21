@@ -21,7 +21,7 @@ func fixtures() map[int64]fixtureSet {
 		553850: { // HELLDIVERS 2 — PCGW wins a missing IGDB co-op cap
 			PCGW: ports.SourceRecord{
 				OnlineCoopMax: metadata.Int(4), OnlineMax: metadata.Int(4),
-				Modes: []string{"coop", "multiplayer"}, CoverURL: "https://images.pcgamingwiki.com/hell",
+				Modes: []string{"coop", "multiplayer"}, CoverURL: "https://cdn.cloudflare.steamstatic.com/steam/apps/553850/header.jpg",
 				Genres: []string{"TPS"}, ReleaseStage: "released", ReleaseDate: "2024-02-08",
 			},
 			IGDB: ports.SourceRecord{
@@ -32,6 +32,7 @@ func fixtures() map[int64]fixtureSet {
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop", "multiplayer"}, CoverURL: "https://cdn.steam/hell",
 				Genres: []string{"Action"}, ReleaseStage: "released", FreeToPlay: metadata.Bool(false),
+				Description: "The Galaxy is at war. Dive, fight, and extract with up to four friends.",
 			},
 		},
 		548430: { // Deep Rock Galactic
@@ -40,7 +41,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"FPS"}, ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/drg",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 11137, OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
-			Steam: ports.SourceRecord{Modes: []string{"coop"}, Genres: []string{"Action"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"coop"}, Genres: []string{"Action"}, ReleaseStage: "released",
+				Description: "Work together as space dwarves to mine, fight, and survive.",
+			},
 		},
 		1086940: { // Baldur's Gate 3
 			PCGW: ports.SourceRecord{
@@ -48,7 +52,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"RPG"}, ReleaseStage: "released",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 119171, OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
-			Steam: ports.SourceRecord{Modes: []string{"coop"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"coop"}, ReleaseStage: "released",
+				Description: "Gather your party and return to the Forgotten Realms.",
+			},
 		},
 		281990: { // Stellaris — optional-PvP strategy, missing cap
 			PCGW: ports.SourceRecord{
@@ -56,7 +63,10 @@ func fixtures() map[int64]fixtureSet {
 				ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/stellaris",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 7334, Modes: []string{"multiplayer"}, ReleaseStage: "released"},
-			Steam: ports.SourceRecord{Modes: []string{"multiplayer", "pvp"}, Genres: []string{"Strategy"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"multiplayer", "pvp"}, Genres: []string{"Strategy"}, ReleaseStage: "released",
+				Description: "Explore a galaxy, expand your empire, and outlast rival civilizations.",
+			},
 		},
 		289070: { // Civilization VI — optional-PvP strategy
 			PCGW: ports.SourceRecord{
@@ -64,7 +74,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"Turn-based strategy"}, ReleaseStage: "released",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 11770, OnlineMax: metadata.Int(12), Modes: []string{"multiplayer"}, ReleaseStage: "released"},
-			Steam: ports.SourceRecord{Modes: []string{"multiplayer"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"multiplayer"}, ReleaseStage: "released",
+				Description: "Build a civilization from the ancient era through the information age.",
+			},
 		},
 		427520: { // Factorio
 			PCGW: ports.SourceRecord{
@@ -72,7 +85,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"Automation"}, ReleaseStage: "released",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 427, OnlineMax: metadata.Int(8), Modes: []string{"coop"}, ReleaseStage: "released"},
-			Steam: ports.SourceRecord{Modes: []string{"coop"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"coop"}, ReleaseStage: "released",
+				Description: "Build and automate a factory on an alien planet, alone or with friends.",
+			},
 		},
 		892970: { // Valheim — Early Access fixture
 			PCGW: ports.SourceRecord{
@@ -80,7 +96,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"Survival"}, ReleaseStage: "early_access", ReleaseDate: "2021-02-02",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 136625, OnlineCoopMax: metadata.Int(10), Modes: []string{"coop"}, ReleaseStage: "early_access"},
-			Steam: ports.SourceRecord{Modes: []string{"coop"}, ReleaseStage: "early_access"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"coop"}, ReleaseStage: "early_access",
+				Description: "Survive the tenth world with friends by exploring, building, and fighting.",
+			},
 		},
 		264710: { // Subnautica — confirmed single-player
 			PCGW: ports.SourceRecord{
@@ -88,7 +107,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"Survival"}, ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/subnautica",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 7346, SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
-			Steam: ports.SourceRecord{SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released",
+				Description: "Dive into an underwater alien world and uncover its secrets.",
+			},
 		},
 		upcomingFixtureAppID: {
 			PCGW: ports.SourceRecord{
@@ -96,7 +118,10 @@ func fixtures() map[int64]fixtureSet {
 				Genres: []string{"Adventure"}, ReleaseStage: "upcoming", ReleaseDate: "2027-06-01",
 			},
 			IGDB:  ports.SourceRecord{IGDBID: 9001, Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "2027-06-01"},
-			Steam: ports.SourceRecord{Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "1 Jun, 2027"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "1 Jun, 2027",
+				Description: "Mine asteroids with a small crew in a coming co-op adventure.",
+			},
 		},
 		945360: { // Among Us — Discover Track import fixture
 			PCGW: ports.SourceRecord{
@@ -107,7 +132,10 @@ func fixtures() map[int64]fixtureSet {
 				IGDBID: 1942, OnlineMax: metadata.Int(15), Modes: []string{"multiplayer"},
 				Genres: []string{"Indie"}, Tags: []string{"Party"}, ReleaseStage: "released",
 			},
-			Steam: ports.SourceRecord{Modes: []string{"multiplayer"}, Genres: []string{"Casual"}, ReleaseStage: "released"},
+			Steam: ports.SourceRecord{
+				Modes: []string{"multiplayer"}, Genres: []string{"Casual"}, ReleaseStage: "released",
+				Description: "Work with your crew to complete tasks, or sabotage them as the impostor.",
+			},
 		},
 	}
 }

@@ -17,6 +17,17 @@ func TestDisplayCapPrefersHigherRankedSource(t *testing.T) {
 	}
 }
 
+func TestResolvePrefersHigherRankedDescription(t *testing.T) {
+	got := Resolve(
+		ports.SourceRecord{},
+		ports.SourceRecord{Description: "IGDB summary"},
+		ports.SourceRecord{Description: "Steam blurb"},
+	)
+	if got.Description != "IGDB summary" || got.DescriptionSource != SourceIGDB {
+		t.Fatalf("description=%q source=%s", got.Description, got.DescriptionSource)
+	}
+}
+
 func TestConfirmedSinglePlayerFromModes(t *testing.T) {
 	got := Resolve(
 		ports.SourceRecord{Modes: []string{"singleplayer"}, SinglePlayerOnly: Bool(true)},

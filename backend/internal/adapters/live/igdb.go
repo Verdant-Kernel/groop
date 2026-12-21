@@ -76,6 +76,7 @@ type igdbMultiplayer struct {
 type igdbGame struct {
 	ID               int64             `json:"id"`
 	Name             string            `json:"name"`
+	Summary          string            `json:"summary"`
 	Cover            *igdbCover        `json:"cover"`
 	Genres           []igdbNamed       `json:"genres"`
 	Themes           []igdbNamed       `json:"themes"`
@@ -165,7 +166,7 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 	}
 
 	gameQuery := fmt.Sprintf(
-		`fields name,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
+		`fields name,summary,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
 		strings.Join(igdbIDs, ","),
 	)
 	var igdbGames []igdbGame
@@ -191,7 +192,7 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 
 func (p *IGDBProvider) fetchByIGDBIDs(ctx context.Context, token string, igdbToLocal map[int64][]int64, igdbIDs []string, out map[int64]ports.SourceRecord) (map[int64]ports.SourceRecord, error) {
 	gameQuery := fmt.Sprintf(
-		`fields name,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
+		`fields name,summary,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
 		strings.Join(igdbIDs, ","),
 	)
 	var igdbGames []igdbGame
@@ -433,7 +434,10 @@ func (p *IGDBProvider) postApicalypse(ctx context.Context, token, path, query st
 }
 
 func igdbRecord(game igdbGame) ports.SourceRecord {
-	rec := ports.SourceRecord{IGDBID: game.ID}
+	rec := ports.SourceRecord{
+		IGDBID:      game.ID,
+		Description: strings.TrimSpace(game.Summary),
+	}
 	if game.Cover != nil {
 		rec.CoverURL = igdbCoverURL(game.Cover.URL)
 	}
