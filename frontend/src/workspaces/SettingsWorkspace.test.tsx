@@ -312,6 +312,34 @@ test("Settings workspace lazily fetches Invite Link and Ownership on mount", asy
   expect(screen.getByTestId("ownership-game-1")).toBeDefined();
 });
 
+test("Group Settings lists recent Play Log entries", async () => {
+  const clock = createFakeClock();
+  seed(
+    {
+      signedIn: ada,
+      initialPlayLogs: {
+        1: [
+          {
+            id: 1,
+            gameId: 1,
+            gameName: "HELLDIVERS 2",
+            playedAt: "2026-12-21T18:30:00.000Z",
+            memberIds: [1, 2],
+            memberNames: ["Ada", "Blake"],
+          },
+        ],
+      },
+    },
+    clock,
+  );
+  await renderSettings({ user: ada, clock });
+  await waitFor(() => {
+    expect(screen.getByTestId("play-log").textContent).toContain("HELLDIVERS 2");
+    expect(screen.getByTestId("play-log").textContent).toContain("Ada");
+    expect(screen.getByTestId("play-log").textContent).toContain("Blake");
+  });
+});
+
 test("Invite Link 403 for a Member without invite rights stays silent", async () => {
   const clock = createFakeClock();
   const errors: Array<string | null> = [];

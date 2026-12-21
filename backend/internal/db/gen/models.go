@@ -85,6 +85,45 @@ type GroupMemberInterest struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
+type GroupPlayLog struct {
+	ID        int64  `json:"id"`
+	GroupID   int64  `json:"group_id"`
+	GameID    int64  `json:"game_id"`
+	SessionID int64  `json:"session_id"`
+	PlayedAt  string `json:"played_at"`
+}
+
+type GroupPlayLogMember struct {
+	PlayLogID int64 `json:"play_log_id"`
+	UserID    int64 `json:"user_id"`
+}
+
+type GroupSession struct {
+	ID               int64          `json:"id"`
+	GroupID          int64          `json:"group_id"`
+	CreatedByUserID  int64          `json:"created_by_user_id"`
+	Status           string         `json:"status"`
+	ProposedGameID   sql.NullInt64  `json:"proposed_game_id"`
+	ProposedByUserID sql.NullInt64  `json:"proposed_by_user_id"`
+	DecidedGameID    sql.NullInt64  `json:"decided_game_id"`
+	ExpiresAt        string         `json:"expires_at"`
+	CreatedAt        string         `json:"created_at"`
+	ClosedAt         sql.NullString `json:"closed_at"`
+}
+
+type GroupSessionRoster struct {
+	SessionID int64 `json:"session_id"`
+	UserID    int64 `json:"user_id"`
+}
+
+type GroupSessionSignal struct {
+	SessionID int64  `json:"session_id"`
+	UserID    int64  `json:"user_id"`
+	GameID    int64  `json:"game_id"`
+	Signal    string `json:"signal"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 type PlatformAccount struct {
 	UserID         int64          `json:"user_id"`
 	Provider       string         `json:"provider"`

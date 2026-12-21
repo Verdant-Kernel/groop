@@ -18,16 +18,19 @@ import type {
   GroupGameDetailBody,
   GroupGameListItem,
   GroupListItem,
+  GroupSessionBody,
   InviteBody,
   InvitePreviewBody,
   JoinInviteResponses,
   ListDevUsersResponses,
   ListGroupDiscoverResponses,
   ListGroupGamesResponses,
+  ListGroupPlayLogsResponses,
   ListGroupUpcomingResponses,
   ListGroupsResponses,
   ListLoginProvidersResponses,
   ListSessionFinderResponses,
+  PlayLogBody,
   ListUserOwnershipResponses,
   MetadataCorrectionBody,
   PlatformAccountBody,
@@ -135,12 +138,16 @@ export type TestApiSeedOptions = {
   initialGroupStatus?: Record<number, Record<number, string>>;
   initialStandingInterest?: Record<number, Record<number, string>>;
   initialCustomTags?: Record<number, Record<number, string[]>>;
+  initialSessions?: Record<number, GroupSessionBody>;
+  initialPlayLogs?: Record<number, PlayLogBody[]>;
 };
 
 export type TestApiRequest = { method: string; path: string; search: string };
 
 export type InstalledTestApiAdapter = {
   requests: TestApiRequest[];
+  sessions: Record<number, GroupSessionBody>;
+  playLogs: Record<number, PlayLogBody[]>;
   restore: () => void;
 };
 
@@ -404,6 +411,26 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
   let nextGroupId = 10;
   const groups = cloneGroups(options?.groups ?? defaultGroups());
   const gameOverrides = options?.initialGameOverrides ?? {};
+  const sessions: Record<number, GroupSessionBody> = {
+    ...(options?.initialSessions ?? {}),
+  };
+  const playLogs: Record<number, PlayLogBody[]> = {
+    ...(options?.initialPlayLogs ?? {}),
+  };
+  let nextSessionId = 1;
+  let nextPlayLogId = 1;
+
+  function inactiveSession(): GroupSessionBody {
+    return { active: false, roster: [], signals: [] };
+  }
+
+  function sessionFor(groupId: number): GroupSessionBody {
+    return sessions[groupId] ?? inactiveSession();
+  }
+
+  function gameName(gameId: number): string {
+    return catalogGames().find((game) => game.id === gameId)?.name ?? `Game ${gameId}`;
+  }
 
   const curationKey = (groupId: number, gameId: number) => `${groupId}:${gameId}`;
 
@@ -1190,8 +1217,13 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
         .split(",")
         .map((value) => Number(value))
         .filter((value) => value > 0);
+      const session = sessionFor(groupId);
       const roster =
-        memberIds.length > 0 ? memberIds : (group?.members ?? []).map((member) => member.id);
+        session.active && (session.roster ?? []).length > 0
+          ? (session.roster ?? [])
+          : memberIds.length > 0
+            ? memberIds
+            : (group?.members ?? []).map((member) => member.id);
       const playerCount = Number(url.searchParams.get("playerCount") || roster.length);
       const mode = url.searchParams.get("mode") || "any";
       const ownership = url.searchParams.get("ownership") || "any";
@@ -1260,6 +1292,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
           if (game.freeToPlay || (game.singleCopyFriendsPass && rosterOwnerCount >= 1)) {
             rosterCoverage = roster.length;
           }
+          const session = sessionFor(groupId);
+          const rosterIds = session.active ? (session.roster ?? []) : [];
+          const signals = session.active
+            ? (session.signals ?? []).filter((signal) => rosterIds.includes(signal.userId))
+            : [];
           const item: SessionFinderItem = {
             ...game,
             rosterSize: roster.length,
@@ -1267,6 +1304,14 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
             rosterCoverage,
             keenCount: game.standingInterest === "keen" ? 1 : 0,
             passCount: game.standingInterest === "pass" ? 1 : 0,
+            boostCount: signals.filter(
+              (signal) => signal.gameId === game.id && signal.signal === "boost",
+            ).length,
+            vetoCount: signals.filter(
+              (signal) => signal.gameId === game.id && signal.signal === "veto",
+            ).length,
+            lastPlayedAt: (playLogs[groupId] ?? []).find((entry) => entry.gameId === game.id)
+              ?.playedAt,
             rank: 0,
           };
           return item;
@@ -1281,16 +1326,180 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
           return true;
         })
         .sort((left, right) => {
-          if (left.passCount > 0 !== right.passCount > 0) {
-            return left.passCount > 0 ? 1 : -1;
+          const leftBlocked = left.vetoCount > 0 || left.passCount > 0;
+          const rightBlocked = right.vetoCount > 0 || right.passCount > 0;
+          if (leftBlocked !== rightBlocked) {
+            return leftBlocked ? 1 : -1;
           }
-          if (left.keenCount !== right.keenCount) {
-            return right.keenCount - left.keenCount;
+          const leftScore = left.boostCount + left.keenCount;
+          const rightScore = right.boostCount + right.keenCount;
+          if (leftScore !== rightScore) {
+            return rightScore - leftScore;
           }
           return right.rosterCoverage - left.rosterCoverage;
         })
         .map((game, index) => ({ ...game, rank: index + 1 }));
       const body: ListSessionFinderResponses[200] = games;
+      return jsonResponse(200, body);
+    }
+
+    const sessionMatch = path.match(/^\/api\/groups\/(\d+)\/session$/);
+    if (sessionMatch && method === "GET") {
+      return jsonResponse(200, sessionFor(Number(sessionMatch[1])));
+    }
+    if (sessionMatch && method === "POST") {
+      const groupId = Number(sessionMatch[1]);
+      const existing = sessionFor(groupId);
+      if (existing.active) {
+        const roster = existing.roster ?? [];
+        if (!roster.includes(currentUser.id)) {
+          existing.roster = [...roster, currentUser.id];
+          sessions[groupId] = existing;
+        }
+        return jsonResponse(201, existing);
+      }
+      const parsed = parseBody<{ memberIds?: number[] }>(raw);
+      const group = findGroup(groupId);
+      const roster =
+        parsed.memberIds && parsed.memberIds.length > 0
+          ? parsed.memberIds
+          : (group?.members ?? []).map((member) => member.id);
+      const created: GroupSessionBody = {
+        active: true,
+        id: nextSessionId++,
+        status: "active",
+        roster: roster.includes(currentUser.id) ? roster : [...roster, currentUser.id],
+        signals: [],
+      };
+      sessions[groupId] = created;
+      return jsonResponse(201, created);
+    }
+    if (sessionMatch && method === "PATCH") {
+      const groupId = Number(sessionMatch[1]);
+      const current = sessionFor(groupId);
+      if (!current.active) {
+        return errorResponse(404, "Not Found", "no active session");
+      }
+      const parsed = parseBody<{
+        memberIds?: number[];
+        addUserId?: number;
+        removeUserId?: number;
+      }>(raw);
+      let roster = current.roster ?? [];
+      if (parsed.addUserId) {
+        if (!roster.includes(parsed.addUserId)) {
+          roster = [...roster, parsed.addUserId];
+        }
+      }
+      if (parsed.removeUserId) {
+        roster = roster.filter((id) => id !== parsed.removeUserId);
+        current.signals = (current.signals ?? []).filter(
+          (signal) => signal.userId !== parsed.removeUserId,
+        );
+      }
+      if (parsed.memberIds) {
+        roster = parsed.memberIds;
+        current.signals = (current.signals ?? []).filter((signal) =>
+          roster.includes(signal.userId),
+        );
+      }
+      current.roster = roster;
+      sessions[groupId] = current;
+      return jsonResponse(200, current);
+    }
+
+    const closeMatch = path.match(/^\/api\/groups\/(\d+)\/session\/close$/);
+    if (closeMatch && method === "POST") {
+      sessions[Number(closeMatch[1])] = inactiveSession();
+      return emptyResponse(204);
+    }
+
+    const signalMatch = path.match(/^\/api\/groups\/(\d+)\/session\/games\/(\d+)\/signal$/);
+    if (signalMatch && (method === "PUT" || method === "DELETE")) {
+      const groupId = Number(signalMatch[1]);
+      const gameId = Number(signalMatch[2]);
+      const current = sessionFor(groupId);
+      if (!current.active) {
+        return errorResponse(404, "Not Found", "no active session");
+      }
+      if (!(current.roster ?? []).includes(currentUser.id)) {
+        return errorResponse(403, "Forbidden", "join the Session roster first");
+      }
+      const nextSignals = (current.signals ?? []).filter(
+        (signal) => !(signal.userId === currentUser.id && signal.gameId === gameId),
+      );
+      if (method === "PUT") {
+        const parsed = parseBody<{ signal?: "boost" | "veto" }>(raw);
+        if (parsed.signal === "boost" || parsed.signal === "veto") {
+          nextSignals.push({ userId: currentUser.id, gameId, signal: parsed.signal });
+        }
+      }
+      current.signals = nextSignals;
+      sessions[groupId] = current;
+      return method === "DELETE" ? emptyResponse(204) : jsonResponse(200, current);
+    }
+
+    const proposalMatch = path.match(/^\/api\/groups\/(\d+)\/session\/proposal$/);
+    if (proposalMatch && (method === "PUT" || method === "DELETE")) {
+      const groupId = Number(proposalMatch[1]);
+      const current = sessionFor(groupId);
+      if (!current.active) {
+        return errorResponse(404, "Not Found", "no active session");
+      }
+      if (method === "DELETE") {
+        current.proposedGameId = undefined;
+        current.proposedGameName = undefined;
+        current.proposedByUserId = undefined;
+        current.proposedByDisplayName = undefined;
+      } else {
+        const parsed = parseBody<{ gameId?: number }>(raw);
+        if (!parsed.gameId) {
+          return errorResponse(400, "Bad Request", "gameId required");
+        }
+        current.proposedGameId = parsed.gameId;
+        current.proposedGameName = gameName(parsed.gameId);
+        current.proposedByUserId = currentUser.id;
+        current.proposedByDisplayName = currentUser.displayName;
+      }
+      sessions[groupId] = current;
+      return jsonResponse(200, current);
+    }
+
+    const confirmMatch = path.match(/^\/api\/groups\/(\d+)\/session\/confirm$/);
+    if (confirmMatch && method === "POST") {
+      const groupId = Number(confirmMatch[1]);
+      const current = sessionFor(groupId);
+      if (!current.active || !current.proposedGameId) {
+        return errorResponse(400, "Bad Request", "session has no proposed Game");
+      }
+      const entry: PlayLogBody = {
+        id: nextPlayLogId++,
+        gameId: current.proposedGameId,
+        gameName: current.proposedGameName ?? gameName(current.proposedGameId),
+        playedAt: new Date(now()).toISOString(),
+        memberIds: current.roster ?? [],
+        memberNames: (current.roster ?? []).map(
+          (memberId) =>
+            groups
+              .find((group) => group.id === groupId)
+              ?.members.find((member) => member.id === memberId)?.displayName ?? "Member",
+        ),
+      };
+      playLogs[groupId] = [entry, ...(playLogs[groupId] ?? [])];
+      const decided: GroupSessionBody = {
+        active: false,
+        id: current.id,
+        status: "decided",
+        roster: current.roster,
+        signals: [],
+      };
+      sessions[groupId] = decided;
+      return jsonResponse(200, decided);
+    }
+
+    const playLogsMatch = path.match(/^\/api\/groups\/(\d+)\/play-logs$/);
+    if (playLogsMatch && method === "GET") {
+      const body: ListGroupPlayLogsResponses[200] = playLogs[Number(playLogsMatch[1])] ?? [];
       return jsonResponse(200, body);
     }
 
@@ -1301,6 +1510,8 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
 
   return {
     requests,
+    sessions,
+    playLogs,
     restore() {
       client.setConfig({ fetch: previousFetch });
     },

@@ -23,12 +23,15 @@ func (s *Server) registerSessionFinder(api huma.API) {
 // SessionFinderItem is a ranked Session Finder candidate with roster coverage and consensus.
 type SessionFinderItem struct {
 	GroupGameListItem
-	Rank             int `json:"rank"`
-	RosterSize       int `json:"rosterSize"`
-	RosterOwnerCount int `json:"rosterOwnerCount"`
-	RosterCoverage   int `json:"rosterCoverage"`
-	KeenCount        int `json:"keenCount"`
-	PassCount        int `json:"passCount"`
+	Rank             int     `json:"rank"`
+	RosterSize       int     `json:"rosterSize"`
+	RosterOwnerCount int     `json:"rosterOwnerCount"`
+	RosterCoverage   int     `json:"rosterCoverage"`
+	KeenCount        int     `json:"keenCount"`
+	PassCount        int     `json:"passCount"`
+	BoostCount       int     `json:"boostCount"`
+	VetoCount        int     `json:"vetoCount"`
+	LastPlayedAt     *string `json:"lastPlayedAt,omitempty"`
 }
 
 type sessionFinderInput struct {
@@ -55,9 +58,23 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 	if err != nil {
 		return nil, err
 	}
-	roster, err := s.finderRoster(ctx, in.ID, in.MemberIDs)
+	var roster []int64
+	session, err := s.activeSession(ctx, s.q, in.ID)
 	if err != nil {
 		return nil, err
+	}
+	if session != nil {
+		sessionRoster, rosterErr := s.q.ListGroupSessionRoster(ctx, session.ID)
+		if rosterErr != nil {
+			return nil, huma.Error500InternalServerError("session lookup failed")
+		}
+		roster = sessionRoster
+	}
+	if len(roster) == 0 {
+		roster, err = s.finderRoster(ctx, in.ID, in.MemberIDs)
+		if err != nil {
+			return nil, err
+		}
 	}
 	mode := strings.ToLower(strings.TrimSpace(in.Mode))
 	if mode == "" {
@@ -100,6 +117,14 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 		}
 		byGame[row.GameID][row.UserID] = row.Interest
 	}
+	boosts, vetoes, err := s.sessionSignalCounts(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	lastPlayed, err := s.lastPlayedByGame(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]SessionFinderItem, 0, len(items))
 	for _, item := range items {
@@ -122,14 +147,20 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 		}
 		keen, pass := rosterInterestCounts(byGame[item.ID], roster)
 		item.Cap = finderModeCap(item, mode)
-		out = append(out, SessionFinderItem{
+		finderItem := SessionFinderItem{
 			GroupGameListItem: item,
 			RosterSize:        len(roster),
 			RosterOwnerCount:  ownerCount,
 			RosterCoverage:    coverage,
 			KeenCount:         keen,
 			PassCount:         pass,
-		})
+			BoostCount:        boosts[item.ID],
+			VetoCount:         vetoes[item.ID],
+		}
+		if played := lastPlayed[item.ID]; played != "" {
+			finderItem.LastPlayedAt = &played
+		}
+		out = append(out, finderItem)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return finderLess(out[i], out[j])
@@ -163,8 +194,11 @@ func (s *Server) finderRoster(ctx context.Context, groupID int64, raw string) ([
 			continue
 		}
 		id, convErr := strconv.ParseInt(part, 10, 64)
-		if convErr != nil || !allowed[id] {
+		if convErr != nil {
 			return nil, huma.Error400BadRequest("memberIds must be Group Members")
+		}
+		if !allowed[id] {
+			continue
 		}
 		if seen[id] {
 			continue
@@ -356,12 +390,14 @@ func rosterInterestCounts(interests map[int64]string, roster []int64) (int, int)
 }
 
 func finderLess(left, right SessionFinderItem) bool {
-	leftPass, rightPass := left.PassCount > 0, right.PassCount > 0
-	if leftPass != rightPass {
-		return !leftPass
+	leftBlocked := left.VetoCount > 0 || left.PassCount > 0
+	rightBlocked := right.VetoCount > 0 || right.PassCount > 0
+	if leftBlocked != rightBlocked {
+		return !leftBlocked
 	}
-	if left.KeenCount != right.KeenCount {
-		return left.KeenCount > right.KeenCount
+	leftScore, rightScore := left.BoostCount+left.KeenCount, right.BoostCount+right.KeenCount
+	if leftScore != rightScore {
+		return leftScore > rightScore
 	}
 	if left.RosterCoverage != right.RosterCoverage {
 		return left.RosterCoverage > right.RosterCoverage
@@ -423,4 +459,49 @@ func containsCSV(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) sessionSignalCounts(ctx context.Context, groupID int64) (map[int64]int, map[int64]int, error) {
+	boosts := map[int64]int{}
+	vetoes := map[int64]int{}
+	session, err := s.activeSession(ctx, s.q, groupID)
+	if err != nil || session == nil {
+		return boosts, vetoes, err
+	}
+	roster, err := s.q.ListGroupSessionRoster(ctx, session.ID)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("session lookup failed")
+	}
+	onRoster := map[int64]bool{}
+	for _, userID := range roster {
+		onRoster[userID] = true
+	}
+	signals, err := s.q.ListGroupSessionSignals(ctx, session.ID)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("session lookup failed")
+	}
+	for _, signal := range signals {
+		if !onRoster[signal.UserID] {
+			continue
+		}
+		switch signal.Signal {
+		case "boost":
+			boosts[signal.GameID]++
+		case "veto":
+			vetoes[signal.GameID]++
+		}
+	}
+	return boosts, vetoes, nil
+}
+
+func (s *Server) lastPlayedByGame(ctx context.Context, groupID int64) (map[int64]string, error) {
+	rows, err := s.q.ListLastPlayedForGroup(ctx, groupID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("play log lookup failed")
+	}
+	out := map[int64]string{}
+	for _, row := range rows {
+		out[row.GameID] = row.LastPlayedAt
+	}
+	return out, nil
 }

@@ -301,11 +301,13 @@ button.chip:focus-visible {
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-content: start;
+  align-items: start;
   gap: 12px;
 }
 
 .settings-side .member-list,
-.settings-side .settings-row {
+.settings-side .settings-row,
+.settings-side .play-log {
   grid-column: 1 / -1;
   margin: 0;
 }
@@ -597,6 +599,11 @@ h2 {
   border-color: var(--violet-ring);
 }
 
+.session-roster .btn.primary,
+.session-proposal .btn.primary {
+  width: auto;
+}
+
 .session-roster,
 .filter-bar {
   display: flex;
@@ -632,6 +639,38 @@ h2 {
 .session-row {
   cursor: default;
   align-items: center;
+}
+
+.session-row.vetoed {
+  opacity: 0.52;
+  border-color: rgba(226, 141, 156, 0.45);
+}
+
+.session-row.proposed {
+  border-color: var(--violet-ring);
+}
+
+.session-proposal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--violet-ring);
+  border-radius: var(--radius-card);
+}
+
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.play-log {
+  margin: 16px 0;
 }
 
 .session-rank {
