@@ -474,18 +474,265 @@ route_latest() {
     --to-latest
 }
 
-deploy_digest() {
-  local digest image
-  digest="$(normalize_digest "$1")"
-  image="$(image_repo)@${digest}"
-  # Clear any named-revision pin first so the new revision can become ready.
+# 0 = exists, 1 = missing, 2 = describe failed for another reason.
+cloud_run_presence() {
+  local err
+  if err="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" 2>&1)"; then
+    return 0
+  fi
+  if printf '%s\n' "$err" | grep -qiE 'cannot find service|NOT_FOUND'; then
+    return 1
+  fi
+  printf '%s\n' "$err" >&2
+  return 2
+}
+
+restore_cloud_run_scaling() {
+  local presence=0
+  cloud_run_presence || presence=$?
+  if [[ "$presence" -eq 1 ]]; then
+    return 0
+  fi
+  if [[ "$presence" -ne 0 ]]; then
+    return 1
+  fi
+  gcloud run services update "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --scaling=auto
+}
+
+restore_cloud_run_scaling_with_retry() {
+  local attempts="${DRAIN_RESTORE_ATTEMPTS:-5}"
+  local sleep_s="${DRAIN_RESTORE_RETRY_SECONDS:-2}"
+  local i
+  for ((i = 1; i <= attempts; i++)); do
+    if restore_cloud_run_scaling; then
+      return 0
+    fi
+    if ((i < attempts)); then
+      sleep "$sleep_s"
+    fi
+  done
+  echo "Could not restore Cloud Run automatic scaling after ${attempts} attempts" >&2
+  return 1
+}
+
+latest_log_timestamp() {
+  local filter="$1" raw
+  if ! raw="$(gcloud logging read "$filter" \
+    --project="$GCP_PROJECT_ID" \
+    --limit=1 \
+    --order=desc \
+    --freshness=30d \
+    --format=json)"; then
+    echo "Could not read Cloud Run logs" >&2
+    return 1
+  fi
+  printf '%s' "$raw" | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip() or "[]"
+data = json.loads(raw)
+print(data[0].get("timestamp", "") if data else "")
+'
+}
+
+cloud_run_log_filter() {
+  printf 'resource.type="cloud_run_revision" AND resource.labels.service_name="%s" AND resource.labels.location="%s" AND %s' \
+    "$CLOUD_RUN_SERVICE" "$GCP_REGION" "$1"
+}
+
+utc_now_rfc3339() {
+  python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z")'
+}
+
+utc_minutes_ago_rfc3339() {
+  python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"))'
+}
+
+# Prints the latest container instance count. Exit 2 = API failure, 3 = no metric points.
+cloud_run_instance_count() {
+  local token end start raw
+  token="$(gcloud auth print-access-token)" || return 2
+  end="$(utc_now_rfc3339)"
+  start="$(utc_minutes_ago_rfc3339)"
+  if ! raw="$(curl -sS -f -G \
+    "https://monitoring.googleapis.com/v3/projects/${GCP_PROJECT_ID}/timeSeries" \
+    --data-urlencode "filter=metric.type=\"run.googleapis.com/container/instance_count\" AND resource.labels.service_name=\"${CLOUD_RUN_SERVICE}\" AND resource.labels.location=\"${GCP_REGION}\"" \
+    --data-urlencode "interval.startTime=${start}" \
+    --data-urlencode "interval.endTime=${end}" \
+    -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/json")"; then
+    echo "Could not read Cloud Run instance_count metric" >&2
+    return 2
+  fi
+  printf '%s' "$raw" | python3 -c '
+import json, sys
+
+data = json.load(sys.stdin)
+series = data.get("timeSeries") or []
+latest = None
+for ts in series:
+    points = ts.get("points") or []
+    if not points:
+        continue
+    value = points[0].get("value") or {}
+    raw = value.get("int64Value")
+    if raw is None:
+        raw = value.get("doubleValue")
+    if raw is None:
+        continue
+    n = int(float(raw))
+    latest = n if latest is None else max(latest, n)
+if latest is None:
+    sys.exit(3)
+print(latest)
+'
+}
+
+# 0 = shutdown seen, 1 = not yet, 2 = log read failed.
+litestream_shutdown_since() {
+  local since="$1" ts
+  # Exclusive lower bound so a prior shut in the same second cannot count as this drain.
+  ts="$(latest_log_timestamp "$(cloud_run_log_filter "timestamp>\"${since}\" AND textPayload:\"litestream shut down\"")")" || return 2
+  [[ -n "$ts" ]]
+}
+
+wait_for_cloud_run_drain() {
+  local started_at="$1"
+  local timeout="${DRAIN_WAIT_SECONDS:-90}"
+  local poll="${DRAIN_POLL_SECONDS:-2}"
+  local grace="${DRAIN_IDLE_GRACE_SECONDS:-15}"
+  local deadline=$((SECONDS + timeout))
+  local grace_at=$((SECONDS + grace))
+  local shut_rc count_rc count saw_writer=0
+  while (( SECONDS < deadline )); do
+    shut_rc=0
+    count_rc=0
+    litestream_shutdown_since "$started_at" || shut_rc=$?
+    if [[ "$shut_rc" -eq 2 ]]; then
+      echo "Could not tell whether Cloud Run is still running" >&2
+      return 1
+    fi
+    # Flush proved: the writer is gone. Do not wait on lagging Monitoring samples.
+    if [[ "$shut_rc" -eq 0 ]]; then
+      echo "Cloud Run drained after Litestream shutdown"
+      return 0
+    fi
+
+    count="$(cloud_run_instance_count)" || count_rc=$?
+    if [[ "$count_rc" -eq 2 ]]; then
+      echo "Could not tell whether Cloud Run is still running" >&2
+      return 1
+    fi
+    if [[ "$count_rc" -eq 0 && "$count" -gt 0 ]]; then
+      saw_writer=1
+    fi
+    # Already idle: never saw a writer. Explicit 0 or empty series after grace is enough;
+    # long-idle services often return no points, and requiring a 0 blocks safe applies.
+    if (( SECONDS >= grace_at && saw_writer == 0 )); then
+      if [[ "$count_rc" -eq 0 && "$count" -eq 0 ]] || [[ "$count_rc" -eq 3 ]]; then
+        echo "Cloud Run already had no running instance"
+        return 0
+      fi
+    fi
+    sleep "$poll"
+  done
+  echo "Timed out waiting for Litestream shutdown and no running Cloud Run instance" >&2
+  return 1
+}
+
+ensure_drain_log_access() {
+  local perms missing=()
+  if ! perms="$(gcloud iam roles describe "${CLOUD_RUN_SERVICE}Deploy" \
+    --project="$GCP_PROJECT_ID" \
+    --format='value(includedPermissions)' 2>/dev/null)"; then
+    return 0
+  fi
+  if ! printf '%s' "$perms" | grep -q 'logging.logEntries.list'; then
+    missing+=(logging.logEntries.list)
+  fi
+  if ! printf '%s' "$perms" | grep -q 'monitoring.timeSeries.list'; then
+    missing+=(monitoring.timeSeries.list)
+  fi
+  if [[ "${#missing[@]}" -eq 0 ]]; then
+    return 0
+  fi
+  local joined
+  joined="$(IFS=,; echo "${missing[*]}")"
+  gcloud iam roles update "${CLOUD_RUN_SERVICE}Deploy" \
+    --project="$GCP_PROJECT_ID" \
+    --add-permissions="$joined" \
+    --quiet
+  # shortcut: custom-role grants can take a few seconds to apply; wait once after adding drain reads.
+  sleep "${DRAIN_IAM_WAIT_SECONDS:-5}"
+}
+
+drain_cloud_run() {
+  local started_at
+  started_at="$(utc_now_rfc3339)"
+  gcloud run services update "$CLOUD_RUN_SERVICE" \
+    --project="$GCP_PROJECT_ID" \
+    --region="$GCP_REGION" \
+    --scaling=0
+  if ! wait_for_cloud_run_drain "$started_at"; then
+    restore_cloud_run_scaling
+    return 1
+  fi
+}
+
+restore_drain_on_exit() {
+  restore_cloud_run_scaling || true
+}
+
+with_drain() {
+  if [[ "$#" -lt 1 ]]; then
+    echo "usage: $0 with-drain COMMAND [ARG...]" >&2
+    return 1
+  fi
+  local presence=0 status=0
+  cloud_run_presence || presence=$?
+  if [[ "$presence" -eq 2 ]]; then
+    echo "Could not describe Cloud Run; refusing to apply while a writer may still be alive." >&2
+    return 1
+  fi
+  if [[ "$presence" -eq 1 ]]; then
+    echo "Cloud Run service is missing; skip drain"
+    "$@"
+    return
+  fi
+  ensure_drain_log_access
+  trap restore_drain_on_exit EXIT
+  drain_cloud_run
+  set +e
+  "$@"
+  status=$?
+  set -e
+  # Keep the EXIT trap until restore succeeds so a flaky gcloud cannot leave --scaling=0.
+  if ! restore_cloud_run_scaling_with_retry; then
+    return 1
+  fi
+  trap - EXIT
+  return "$status"
+}
+
+deploy_revision() {
+  local image="$1"
+  # Clear any named-revision pin only after the old writer is gone.
   route_latest
-  # Update only the image. Cloud Run keeps the previous ready revision serving
-  # when the new revision fails its startup health check.
   gcloud run services update "$CLOUD_RUN_SERVICE" \
     --project="$GCP_PROJECT_ID" \
     --region="$GCP_REGION" \
     --image="$image"
+}
+
+deploy_digest() {
+  local digest image
+  digest="$(normalize_digest "$1")"
+  image="$(image_repo)@${digest}"
+  with_drain deploy_revision "$image"
   verify_serving_digest "$digest"
 }
 
@@ -501,11 +748,12 @@ case "$cmd" in
   verify-serving-digest) verify_serving_digest "${1:-}" ;;
   route-latest) route_latest ;;
   deploy-digest) deploy_digest "${1:-}" ;;
+  with-drain) with_drain "$@" ;;
   assert-plan-redacted) assert_plan_redacted "${1:-}" ;;
   assert-plan-allowlist) assert_plan_allowlist "${1:-}" ;;
   summarize-plan) summarize_plan "${1:-}" ;;
   *)
-    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|assert-plan-redacted|assert-plan-allowlist|summarize-plan}" >&2
+    echo "usage: $0 {image-repo|require-wif|normalize-digest|discover-tofu-vars|serving-digest|serving-image|verify-serving-digest|route-latest|deploy-digest|with-drain|assert-plan-redacted|assert-plan-allowlist|summarize-plan}" >&2
     exit 1
     ;;
 esac

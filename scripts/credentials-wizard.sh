@@ -365,7 +365,7 @@ plan_and_apply() {
   PLAN_FILE="$(mktemp)"
   tofu -chdir="$TOFU_DIR" plan -input=false -out="$PLAN_FILE" "${vars[@]}"
   confirm "$prompt" || die "$cancel"
-  tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
+  bash "$CD_SCRIPT" with-drain tofu -chdir="$TOFU_DIR" apply -input=false "$PLAN_FILE"
   rm -f "$PLAN_FILE"
 }
 

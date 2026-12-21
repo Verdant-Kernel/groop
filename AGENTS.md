@@ -39,8 +39,8 @@ This repository is a single-repo full-stack web application designed for autonom
 
 6. **Production Hosting & Persistence (`europe-north1`)**:
    - Region: `europe-north1` (Cloud Run Tier-1 Always Free eligible; GCS bucket co-located in `europe-north1` for low-latency backups).
-   - Cloud Run configured with `max_instance_count = 1` so only one writer ever accesses the SQLite file.
-   - Production container entrypoint runs Litestream (`litestream replicate -exec "/app/server" -config /etc/litestream.yml`) with a conservative `sync-interval` (e.g., `15m`) and `shutdown-sync-timeout: 8s` so the shutdown flush finishes inside Cloud Run’s 10-second `SIGTERM` window.
+   - Cloud Run configured with `max_instance_count = 1` so only one writer ever accesses the SQLite file. Production deploys drain the current instance before starting a new revision, because Cloud Run otherwise overlaps writers.
+   - Production container entrypoint runs Litestream (`litestream replicate -exec "/app/server" -config /etc/litestream.yml`) with `sync-interval: 1s` and `shutdown-sync-timeout: 8s`. The Go server handles `SIGTERM` by shutting down HTTP and closing SQLite before Litestream’s final sync, which must finish inside Cloud Run’s 10-second `SIGTERM` window. Cloud Run stays on request-based billing (`cpu_idle = true`, `min_instance_count = 0`).
 
 ---
 

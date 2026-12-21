@@ -32,6 +32,7 @@ resource "google_project_service" "services" {
     "cloudscheduler.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "monitoring.googleapis.com",
     "run.googleapis.com",
     "secretmanager.googleapis.com",
     "serviceusage.googleapis.com",
@@ -225,6 +226,11 @@ resource "google_cloud_run_v2_service" "app" {
   location            = var.region
   deletion_protection = true
   ingress             = "INGRESS_TRAFFIC_ALL"
+
+  scaling {
+    min_instance_count = 0
+    scaling_mode       = "AUTOMATIC"
+  }
 
   template {
     service_account = google_service_account.run.email
