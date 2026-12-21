@@ -7,8 +7,9 @@ export function pathForView(view: View): string {
   return view === "session-finder" ? "/" : `/${view}`;
 }
 
-export function gameDetailPath(groupId: number, gameId: number): string {
-  return `/groups/${groupId}/games/${gameId}`;
+export function gameDetailPath(groupId: number, gameId: number, from?: "session-finder"): string {
+  const path = `/groups/${groupId}/games/${gameId}`;
+  return from === "session-finder" ? `${path}?from=session-finder` : path;
 }
 
 export interface NavigationEnv {
@@ -100,7 +101,7 @@ function parseLocation(env: NavigationEnv): {
 
   if (gameMatch) {
     return {
-      view: "games",
+      view: params.get("from") === "session-finder" ? "session-finder" : "games",
       routedGroupId: Number(gameMatch[1]),
       routedGameId: Number(gameMatch[2]),
       inviteToken,
@@ -120,8 +121,17 @@ function parseLocation(env: NavigationEnv): {
   };
 }
 
+function splitPath(path: string): { pathname: string; search: string } {
+  const index = path.indexOf("?");
+  if (index === -1) {
+    return { pathname: path, search: "" };
+  }
+  return { pathname: path.slice(0, index), search: path.slice(index) };
+}
+
 function writePath(env: NavigationEnv, path: string, mode: "push" | "replace" = "push") {
-  if (env.getPathname() === path && env.getSearch() === "") {
+  const next = splitPath(path);
+  if (env.getPathname() === next.pathname && env.getSearch() === next.search) {
     return;
   }
   if (mode === "replace") {
@@ -145,6 +155,8 @@ export function useNavigation(options: {
   const [linkStatus, setLinkStatus] = useState<string | null>(initial.linkStatus);
   const [linkError, setLinkError] = useState<string | null>(initial.linkError);
   const scrubbedQuery = useRef(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const applyLocation = useCallback(
     (parsed: ReturnType<typeof parseLocation>, pendingInviteWinsView: boolean) => {
@@ -204,21 +216,27 @@ export function useNavigation(options: {
 
   const openGameRoute = useCallback(
     (groupId: number, gameId: number, updateHistory?: boolean) => {
-      setView("games");
+      const fromSessionFinder = viewRef.current === "session-finder";
+      setView(fromSessionFinder ? "session-finder" : "games");
       setRoutedGroupId(groupId);
       setRoutedGameId(gameId);
       if (updateHistory !== false) {
-        writePath(env, gameDetailPath(groupId, gameId));
+        writePath(
+          env,
+          gameDetailPath(groupId, gameId, fromSessionFinder ? "session-finder" : undefined),
+        );
       }
     },
     [env],
   );
 
   const closeGameRoute = useCallback(() => {
+    const parsed = parseLocation(env);
+    const fromSessionFinder = parsed.view === "session-finder" && parsed.routedGameId !== null;
     setRoutedGroupId(null);
     setRoutedGameId(null);
-    setView("games");
-    writePath(env, "/games");
+    setView(fromSessionFinder ? "session-finder" : "games");
+    writePath(env, fromSessionFinder ? pathForView("session-finder") : "/games");
   }, [env]);
 
   const finishInvite = useCallback(() => {

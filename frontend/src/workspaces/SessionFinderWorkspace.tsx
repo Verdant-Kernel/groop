@@ -26,6 +26,7 @@ export interface SessionFinderWorkspaceProps {
   userId: number;
   activeGroup: GroupListItem | null;
   groupDetail: GroupDetailBody | null;
+  onOpenGame?: (gameId: number) => void;
   onError: (message: string | null) => void;
 }
 
@@ -90,6 +91,7 @@ export function SessionFinderWorkspace({
   userId,
   activeGroup,
   groupDetail,
+  onOpenGame,
   onError,
 }: SessionFinderWorkspaceProps) {
   const [finderGames, setFinderGames] = useState<SessionFinderItem[]>([]);
@@ -743,87 +745,94 @@ export function SessionFinderWorkspace({
                 const marks = otherRosterMarks(game, userId, session, groupDetail, rosterIds);
                 return (
                   <li key={game.id} className={rowClass} data-testid={`session-row-${game.id}`}>
-                    <span className="session-rank" data-testid={`session-rank-${game.id}`}>
-                      {game.rank}
-                    </span>
-                    {game.coverUrl ? (
-                      <img className="game-cover" src={game.coverUrl} alt="" />
-                    ) : (
-                      <span className="game-cover placeholder" />
-                    )}
-                    <span className="game-row-body">
-                      <span className="game-title">
-                        {game.name}
-                        {game.groupStatus ? (
-                          <span className={`badge status-${game.groupStatus}`}>
-                            {formatDomainLabel(game.groupStatus)}
-                          </span>
-                        ) : null}
-                        <span
-                          className={`badge interest-${myInterest}`}
-                          data-testid={`session-my-interest-${game.id}`}
-                        >
-                          {standingInterestLabel(game.standingInterest)}
-                        </span>
-                        <GameBadges game={game} />
+                    <button
+                      type="button"
+                      className="session-open"
+                      data-testid={`session-open-${game.id}`}
+                      onClick={() => onOpenGame?.(game.id)}
+                    >
+                      <span className="session-rank" data-testid={`session-rank-${game.id}`}>
+                        {game.rank}
                       </span>
-                      <span className="game-meta" data-testid={`session-cap-${game.id}`}>
-                        {game.cap.value
-                          ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
-                          : "Player cap unknown"}
-                        {game.lastPlayedAt ? (
-                          <span data-testid={`session-last-played-${game.id}`}>
-                            {` · Last played ${formatTimestamp(game.lastPlayedAt)}`}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="owner-row" data-testid={`session-coverage-${game.id}`}>
-                        {(game.owners ?? []).map((owner) => (
+                      {game.coverUrl ? (
+                        <img className="game-cover" src={game.coverUrl} alt="" />
+                      ) : (
+                        <span className="game-cover placeholder" />
+                      )}
+                      <span className="game-row-body">
+                        <span className="game-title">
+                          {game.name}
+                          {game.groupStatus ? (
+                            <span className={`badge status-${game.groupStatus}`}>
+                              {formatDomainLabel(game.groupStatus)}
+                            </span>
+                          ) : null}
                           <span
-                            key={owner.userId}
-                            className="owner-avatar"
-                            title={owner.displayName}
+                            className={`badge interest-${myInterest}`}
+                            data-testid={`session-my-interest-${game.id}`}
                           >
-                            {owner.displayName.slice(0, 1)}
+                            {standingInterestLabel(game.standingInterest)}
                           </span>
-                        ))}
-                        <span>
-                          {game.rosterCoverage}/{game.rosterSize} own
+                          <GameBadges game={game} />
                         </span>
-                      </span>
-                      {marks.length > 0 ? (
-                        <span className="session-member-strip">
-                          {marks.map((mark) => (
+                        <span className="game-meta" data-testid={`session-cap-${game.id}`}>
+                          {game.cap.value
+                            ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
+                            : "Player cap unknown"}
+                          {game.lastPlayedAt ? (
+                            <span data-testid={`session-last-played-${game.id}`}>
+                              {` · Last played ${formatTimestamp(game.lastPlayedAt)}`}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="owner-row" data-testid={`session-coverage-${game.id}`}>
+                          {(game.owners ?? []).map((owner) => (
                             <span
-                              key={mark.userId}
-                              className="session-member-chip"
-                              data-testid={`session-member-chip-${game.id}-${mark.userId}`}
+                              key={owner.userId}
+                              className="owner-avatar"
+                              title={owner.displayName}
                             >
-                              <span className="owner-avatar">{mark.name.slice(0, 1)}</span>
-                              {mark.name}
-                              {mark.interest ? (
-                                <span className={`interest-label interest-${mark.interest}`}>
-                                  {formatDomainLabel(mark.interest)}
-                                </span>
-                              ) : null}
-                              {mark.signal ? <span>{formatDomainLabel(mark.signal)}</span> : null}
+                              {owner.displayName.slice(0, 1)}
                             </span>
                           ))}
+                          <span>
+                            {game.rosterCoverage}/{game.rosterSize} own
+                          </span>
                         </span>
-                      ) : null}
-                      {summary.length > 0 ? (
-                        <span
-                          className="session-summary"
-                          data-testid={`session-consensus-${game.id}`}
-                        >
-                          {summary.map((item) => (
-                            <span key={item.label} className={item.className}>
-                              {item.count} {item.label}
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </span>
+                        {marks.length > 0 ? (
+                          <span className="session-member-strip">
+                            {marks.map((mark) => (
+                              <span
+                                key={mark.userId}
+                                className="session-member-chip"
+                                data-testid={`session-member-chip-${game.id}-${mark.userId}`}
+                              >
+                                <span className="owner-avatar">{mark.name.slice(0, 1)}</span>
+                                {mark.name}
+                                {mark.interest ? (
+                                  <span className={`interest-label interest-${mark.interest}`}>
+                                    {formatDomainLabel(mark.interest)}
+                                  </span>
+                                ) : null}
+                                {mark.signal ? <span>{formatDomainLabel(mark.signal)}</span> : null}
+                              </span>
+                            ))}
+                          </span>
+                        ) : null}
+                        {summary.length > 0 ? (
+                          <span
+                            className="session-summary"
+                            data-testid={`session-consensus-${game.id}`}
+                          >
+                            {summary.map((item) => (
+                              <span key={item.label} className={item.className}>
+                                {item.count} {item.label}
+                              </span>
+                            ))}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
                     {onRoster ? (
                       <span className="session-actions">
                         <button

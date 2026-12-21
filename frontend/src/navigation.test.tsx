@@ -45,16 +45,18 @@ function createMemoryEnv(init?: {
     getSearch: () => search,
     pushState(path: string) {
       pushCount += 1;
-      pathname = path;
-      search = "";
+      const query = path.indexOf("?");
+      pathname = query === -1 ? path : path.slice(0, query);
+      search = query === -1 ? "" : path.slice(query);
       stack.splice(index + 1);
       stack.push({ pathname, search });
       index += 1;
     },
     replaceState(path: string) {
       replaceCount += 1;
-      pathname = path;
-      search = "";
+      const query = path.indexOf("?");
+      pathname = query === -1 ? path : path.slice(0, query);
+      search = query === -1 ? "" : path.slice(query);
       stack[index] = { pathname, search };
     },
     subscribePopState(listener: () => void) {
@@ -168,6 +170,77 @@ test("deep-linked Game routes parse and open/close without duplicate history wri
     result.current.closeGameRoute();
   });
   expect(env.pushCount).toBe(2);
+});
+
+test("Game URL with Session Finder origin parses as Session Finder and close returns there", () => {
+  const env = createMemoryEnv({ pathname: "/groups/2/games/9", search: "?from=session-finder" });
+  const { result } = renderNav(env);
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGroupId).toBe(2);
+  expect(result.current.routedGameId).toBe(9);
+
+  act(() => {
+    result.current.closeGameRoute();
+  });
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGroupId).toBeNull();
+  expect(result.current.routedGameId).toBeNull();
+  expect(env.getPathname()).toBe("/");
+  expect(env.getSearch()).toBe("");
+});
+
+test("opening Game detail from Session Finder keeps Session Finder and encodes origin", () => {
+  const env = createMemoryEnv({ pathname: "/" });
+  const { result } = renderNav(env);
+  expect(result.current.view).toBe("session-finder");
+
+  act(() => {
+    result.current.openGameRoute(2, 9);
+  });
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGroupId).toBe(2);
+  expect(result.current.routedGameId).toBe(9);
+  expect(env.getPathname()).toBe("/groups/2/games/9");
+  expect(env.getSearch()).toBe("?from=session-finder");
+
+  act(() => {
+    result.current.closeGameRoute();
+  });
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGameId).toBeNull();
+  expect(env.getPathname()).toBe("/");
+  expect(env.getSearch()).toBe("");
+});
+
+test("popstate Back from Session Finder Game detail restores Session Finder", () => {
+  const env = createMemoryEnv({ pathname: "/" });
+  const { result } = renderNav(env);
+
+  act(() => {
+    result.current.openGameRoute(2, 9);
+  });
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGameId).toBe(9);
+  const pushesAfterOpen = env.pushCount;
+
+  act(() => {
+    env.goBack();
+  });
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGroupId).toBeNull();
+  expect(result.current.routedGameId).toBeNull();
+  expect(env.getPathname()).toBe("/");
+  expect(env.pushCount).toBe(pushesAfterOpen);
+
+  act(() => {
+    env.goForward();
+  });
+  expect(result.current.view).toBe("session-finder");
+  expect(result.current.routedGroupId).toBe(2);
+  expect(result.current.routedGameId).toBe(9);
+  expect(env.getPathname()).toBe("/groups/2/games/9");
+  expect(env.getSearch()).toBe("?from=session-finder");
+  expect(env.pushCount).toBe(pushesAfterOpen);
 });
 
 test("popstate Back/Forward syncs views and Game detail without extra pushState", () => {
