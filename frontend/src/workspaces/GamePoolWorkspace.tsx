@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import { errorDetail, setOrClearGroupGameStatus, setOrClearStandingInterest } from "../api/client";
 import {
   addGroupGameTag,
@@ -23,6 +24,7 @@ import {
   formatDomainLabel,
   GameBadges,
   GROUP_STATUSES,
+  ICON_PROPS,
   SearchField,
   STANDING_INTERESTS,
 } from "../ui";
@@ -90,6 +92,7 @@ export function GamePoolWorkspace({
   const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
   const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
   const [gamesBusy, setGamesBusy] = useState(false);
+  const [gamesLoading, setGamesLoading] = useState(true);
   const [customTagDraft, setCustomTagDraft] = useState("");
   const [needsOnlineMax, setNeedsOnlineMax] = useState<Record<number, string>>({});
   const [needsCoopMax, setNeedsCoopMax] = useState<Record<number, string>>({});
@@ -134,33 +137,40 @@ export function GamePoolWorkspace({
   const loadGroupGames = useCallback(
     async (id: number) => {
       const gen = ++gamesGenRef.current;
-      const result = await listGroupGames({
-        path: { id },
-        query: {
-          q: gamesSearch || undefined,
-          includeSinglePlayer: showSinglePlayer,
-          status: statusFilter || undefined,
-          interest: interestFilter || undefined,
-          tag: tagFilter || undefined,
-          showDismissed,
-        },
-      });
-      if (stale(gamesGenRef, gen)) {
-        return;
-      }
-      if (result.data) {
-        setGroupGames(result.data);
-        const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
-        if (!statusFilter && !interestFilter && !tagFilter) {
-          setKnownCustomTags(tags);
-        } else {
-          setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
+      setGamesLoading(true);
+      try {
+        const result = await listGroupGames({
+          path: { id },
+          query: {
+            q: gamesSearch || undefined,
+            includeSinglePlayer: showSinglePlayer,
+            status: statusFilter || undefined,
+            interest: interestFilter || undefined,
+            tag: tagFilter || undefined,
+            showDismissed,
+          },
+        });
+        if (stale(gamesGenRef, gen)) {
+          return;
         }
-        return;
-      }
-      setGroupGames([]);
-      if (result.error) {
-        onErrorRef.current(errorDetail(result.error, "Could not load Games"));
+        if (result.data) {
+          setGroupGames(result.data);
+          const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
+          if (!statusFilter && !interestFilter && !tagFilter) {
+            setKnownCustomTags(tags);
+          } else {
+            setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
+          }
+          return;
+        }
+        setGroupGames([]);
+        if (result.error) {
+          onErrorRef.current(errorDetail(result.error, "Could not load Games"));
+        }
+      } finally {
+        if (!stale(gamesGenRef, gen)) {
+          setGamesLoading(false);
+        }
       }
     },
     [gamesSearch, showSinglePlayer, statusFilter, interestFilter, tagFilter, showDismissed],
@@ -711,7 +721,7 @@ export function GamePoolWorkspace({
   }
 
   return (
-    <section className="card wide" data-testid="view-games">
+    <section className="card wide" data-testid="view-games" aria-busy={gamesLoading}>
       {detailOnly ? null : <h1>Games</h1>}
       {!activeGroup ? (
         detailOnly ? null : (
@@ -722,12 +732,20 @@ export function GamePoolWorkspace({
           {detailOnly ? null : (
             <>
               <div className="settings-row games-toolbar">
-                <SearchField
-                  testId="games-search"
-                  value={gamesSearch}
-                  placeholder="Search Games…"
-                  onChange={setGamesSearch}
-                />
+                <div className={gamesLoading ? "games-search busy" : "games-search"}>
+                  <SearchField
+                    testId="games-search"
+                    value={gamesSearch}
+                    placeholder="Search Games…"
+                    onChange={setGamesSearch}
+                  />
+                  {gamesLoading ? (
+                    <p className="lede games-loading" data-testid="games-loading">
+                      <LoaderCircle {...ICON_PROPS} className="spin" />
+                      Loading Games…
+                    </p>
+                  ) : null}
+                </div>
                 <button
                   type="button"
                   className="btn"
@@ -1071,70 +1089,79 @@ export function GamePoolWorkspace({
             >
               {gameDetailBackLabel}
             </button>
-          ) : detailOnly ? null : groupGames.length === 0 ? (
-            <p className="lede" data-testid="games-empty">
-              No Games in this Group pool yet. Connect Steam or mark Ownership.
-            </p>
-          ) : (
-            <ul className="games-list" data-testid="games-list">
-              {groupGames.map((game) => (
-                <li key={game.id}>
-                  <button
-                    type="button"
-                    className="game-row"
-                    data-testid={`game-row-${game.id}`}
-                    onClick={() => void openGame(game.id)}
-                  >
-                    {game.coverUrl ? (
-                      <img className="game-cover" src={game.coverUrl} alt="" />
-                    ) : (
-                      <span className="game-cover placeholder" />
-                    )}
-                    <span className="game-row-body">
-                      <span className="game-title">
-                        {game.name}
-                        {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
-                        <GameBadges game={game} />
-                      </span>
-                      <span className="game-meta">
-                        {formatDomainLabel(game.releaseStage)}
-                        {game.standingInterest ? (
-                          <>
-                            {" · "}
-                            <span className={`interest-label interest-${game.standingInterest}`}>
-                              {formatDomainLabel(game.standingInterest)}
-                            </span>
-                          </>
-                        ) : null}
-                        {(game.customTags ?? []).length > 0
-                          ? ` · ${(game.customTags ?? []).join(", ")}`
-                          : ""}
-                        {(game.tags ?? []).length > 0 ? ` · ${(game.tags ?? []).join(", ")}` : ""}
-                      </span>
-                      <span className="game-meta" data-testid={`game-cap-${game.id}`}>
-                        {game.cap.value
-                          ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
-                          : "Player cap unknown"}
-                      </span>
-                      <span className="owner-row" data-testid={`game-owners-${game.id}`}>
-                        {(game.owners ?? []).map((owner) => (
-                          <span
-                            key={owner.userId}
-                            className="owner-avatar"
-                            title={owner.displayName}
-                          >
-                            {owner.displayName.slice(0, 1)}
+          ) : detailOnly ? null : (
+            <>
+              {!gamesLoading && groupGames.length === 0 ? (
+                <p className="lede" data-testid="games-empty">
+                  No Games in this Group pool yet. Connect Steam or mark Ownership.
+                </p>
+              ) : groupGames.length > 0 ? (
+                <ul className="games-list" data-testid="games-list">
+                  {groupGames.map((game) => (
+                    <li key={game.id}>
+                      <button
+                        type="button"
+                        className="game-row"
+                        data-testid={`game-row-${game.id}`}
+                        onClick={() => void openGame(game.id)}
+                      >
+                        {game.coverUrl ? (
+                          <img className="game-cover" src={game.coverUrl} alt="" />
+                        ) : (
+                          <span className="game-cover placeholder" />
+                        )}
+                        <span className="game-row-body">
+                          <span className="game-title">
+                            {game.name}
+                            {game.groupStatus ? ` · ${formatDomainLabel(game.groupStatus)}` : ""}
+                            <GameBadges game={game} />
                           </span>
-                        ))}
-                        <span>
-                          {game.ownerCount} {game.ownerCount === 1 ? "Member owns" : "Members own"}
+                          <span className="game-meta">
+                            {formatDomainLabel(game.releaseStage)}
+                            {game.standingInterest ? (
+                              <>
+                                {" · "}
+                                <span
+                                  className={`interest-label interest-${game.standingInterest}`}
+                                >
+                                  {formatDomainLabel(game.standingInterest)}
+                                </span>
+                              </>
+                            ) : null}
+                            {(game.customTags ?? []).length > 0
+                              ? ` · ${(game.customTags ?? []).join(", ")}`
+                              : ""}
+                            {(game.tags ?? []).length > 0
+                              ? ` · ${(game.tags ?? []).join(", ")}`
+                              : ""}
+                          </span>
+                          <span className="game-meta" data-testid={`game-cap-${game.id}`}>
+                            {game.cap.value
+                              ? `Up to ${game.cap.value} ${game.cap.kind ?? "players"} · ${game.cap.source}`
+                              : "Player cap unknown"}
+                          </span>
+                          <span className="owner-row" data-testid={`game-owners-${game.id}`}>
+                            {(game.owners ?? []).map((owner) => (
+                              <span
+                                key={owner.userId}
+                                className="owner-avatar"
+                                title={owner.displayName}
+                              >
+                                {owner.displayName.slice(0, 1)}
+                              </span>
+                            ))}
+                            <span>
+                              {game.ownerCount}{" "}
+                              {game.ownerCount === 1 ? "Member owns" : "Members own"}
+                            </span>
+                          </span>
                         </span>
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </>
           )}
         </>
       )}
