@@ -392,6 +392,39 @@ test("remounting GamePoolWorkspace by Group id drops Custom Tag choices and filt
   expect(screen.getByTestId("game-row-1")).toBeDefined();
 });
 
+test("Game detail shows thumbnail, description, and Steam page apart from Group properties", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail")).toBeDefined();
+  });
+
+  const info = screen.getByTestId("game-detail-info");
+  const properties = screen.getByTestId("game-detail-properties");
+  expect(info.contains(screen.getByTestId("game-detail-name"))).toBe(true);
+  expect(info.contains(screen.getByTestId("game-detail-thumb"))).toBe(true);
+  expect((screen.getByTestId("game-detail-thumb") as HTMLImageElement).src).toContain(
+    "helldivers.jpg",
+  );
+  expect(screen.getByTestId("game-detail-description").textContent).toContain("Galaxy is at war");
+  expect((screen.getByTestId("game-detail-steam") as HTMLAnchorElement).href).toBe(
+    "https://store.steampowered.com/app/553850",
+  );
+  expect(info.contains(screen.getByTestId("game-detail-cap"))).toBe(true);
+  expect(properties.contains(screen.getByTestId("group-status-backlog"))).toBe(true);
+  expect(properties.contains(screen.getByTestId("standing-interest-keen"))).toBe(true);
+  expect(properties.contains(screen.getByTestId("custom-tag-input"))).toBe(true);
+  expect(
+    screen.getByTestId("game-detail-back").compareDocumentPosition(info) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(info.compareDocumentPosition(properties) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 test("Game detail curates Group Status, Standing Interest, and Custom Tags", async () => {
   install();
   render(<Host activeGroup={groupOne} view="games" />);

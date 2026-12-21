@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,10 +32,11 @@ func NewSteamStore() *SteamStoreProvider {
 type steamAppDetails struct {
 	Success bool `json:"success"`
 	Data    *struct {
-		Name        string `json:"name"`
-		IsFree      bool   `json:"is_free"`
-		HeaderImage string `json:"header_image"`
-		Categories  []struct {
+		Name             string `json:"name"`
+		IsFree           bool   `json:"is_free"`
+		HeaderImage      string `json:"header_image"`
+		ShortDescription string `json:"short_description"`
+		Categories       []struct {
 			Description string `json:"description"`
 		} `json:"categories"`
 		Genres []struct {
@@ -96,7 +98,8 @@ func (p *SteamStoreProvider) fetchOne(ctx context.Context, appID int64) (ports.S
 	}
 	data := item.Data
 	rec := ports.SourceRecord{
-		CoverURL: data.HeaderImage,
+		CoverURL:    data.HeaderImage,
+		Description: html.UnescapeString(strings.TrimSpace(data.ShortDescription)),
 		FreeToPlay: func() *bool {
 			v := data.IsFree
 			return &v

@@ -205,7 +205,8 @@ function catalogGames(): GroupGameListItem[] {
     {
       id: 1,
       name: "HELLDIVERS 2",
-      coverUrl: "",
+      steamAppId: 553850,
+      coverUrl: "https://cdn.example/helldivers.jpg",
       releaseStage: "released",
       tags: ["TPS"],
       owners,
@@ -536,6 +537,10 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       attribution: { cap: listed.cap.source ?? "PCGamingWiki" },
       sources,
       customTags: listed.customTags ?? [],
+      description:
+        listed.id === 1
+          ? "The Galaxy is at war. Dive, fight, and extract with up to four friends."
+          : undefined,
     };
     if (correction) {
       detail.correction = correction;

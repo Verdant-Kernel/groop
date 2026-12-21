@@ -38,6 +38,8 @@ type Resolved struct {
 	ModNote               string
 	CoverURL              string
 	CoverSource           string
+	Description           string
+	DescriptionSource     string
 	Tags                  []string
 	TagsSource            string
 	ReleaseStage          string
@@ -65,13 +67,39 @@ func PCGWTerminal(rec ports.SourceRecord) bool {
 	return rec.Checked || rec.NotFound
 }
 
+// RecordHasDescriptionField reports whether stored source JSON already includes description.
+func RecordHasDescriptionField(raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return false
+	}
+	_, ok := payload["description"]
+	return ok
+}
+
 // EncodeRecord stores a source record as JSON.
 func EncodeRecord(rec ports.SourceRecord) string {
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return ""
 	}
-	return string(b)
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(b, &payload); err != nil {
+		return string(b)
+	}
+	desc, err := json.Marshal(rec.Description)
+	if err != nil {
+		return string(b)
+	}
+	payload["description"] = desc
+	out, err := json.Marshal(payload)
+	if err != nil {
+		return string(b)
+	}
+	return string(out)
 }
 
 // Resolve applies PCGamingWiki > IGDB > Steam Store precedence.
@@ -87,6 +115,7 @@ func Resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
 		out.FreeToPlaySource = src
 	}
 	out.CoverURL, out.CoverSource = pickString(pcgw.CoverURL, igdb.CoverURL, steam.CoverURL)
+	out.Description, out.DescriptionSource = pickString(pcgw.Description, igdb.Description, steam.Description)
 	out.Tags, out.TagsSource = pickStrings(mergeTags(pcgw), mergeTags(igdb), mergeTags(steam))
 	if stage, src := pickString(pcgw.ReleaseStage, igdb.ReleaseStage, steam.ReleaseStage); stage != "" {
 		out.ReleaseStage = stage

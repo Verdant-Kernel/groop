@@ -844,223 +844,261 @@ export function GamePoolWorkspace({
               >
                 {gameDetailBackLabel}
               </button>
-              <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
-              <GameBadges game={selectedGame} detail />
-              <p data-testid="game-detail-status">
-                Group Status:{" "}
-                {selectedGame.groupStatus ? formatDomainLabel(selectedGame.groupStatus) : "Unset"}
-              </p>
-              <div className="filter-row">
-                {GROUP_STATUSES.map((status) => (
+              <section className="game-detail-info" data-testid="game-detail-info">
+                <div className="game-detail-hero">
+                  {selectedGame.coverUrl ? (
+                    <img
+                      className="game-detail-thumb"
+                      data-testid="game-detail-thumb"
+                      src={selectedGame.coverUrl}
+                      alt={selectedGame.name}
+                    />
+                  ) : (
+                    <span
+                      className="game-detail-thumb placeholder"
+                      data-testid="game-detail-thumb"
+                    />
+                  )}
+                  <div className="game-detail-copy">
+                    <h2 data-testid="game-detail-name">{selectedGame.name}</h2>
+                    <GameBadges game={selectedGame} detail />
+                    {selectedGame.description ? (
+                      <p data-testid="game-detail-description">{selectedGame.description}</p>
+                    ) : null}
+                    {selectedGame.steamAppId ? (
+                      <a
+                        className="game-detail-steam"
+                        data-testid="game-detail-steam"
+                        href={`https://store.steampowered.com/app/${selectedGame.steamAppId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Steam page
+                      </a>
+                    ) : null}
+                    <p data-testid="game-detail-cap">
+                      {selectedGame.cap.value
+                        ? `Up to ${selectedGame.cap.value} ${selectedGame.cap.kind ?? "players"} · ${selectedGame.cap.source}`
+                        : "Player cap unknown"}
+                    </p>
+                  </div>
+                </div>
+                <ul className="source-list" data-testid="game-detail-sources">
+                  {(selectedGame.sources ?? []).map((source) => (
+                    <li key={source.source} data-testid={`game-source-${source.source}`}>
+                      <strong>{source.source}</strong>
+                      <span>{formatSourceRecord(source.record)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <section className="game-detail-properties" data-testid="game-detail-properties">
+                <p data-testid="game-detail-status">
+                  Group Status:{" "}
+                  {selectedGame.groupStatus ? formatDomainLabel(selectedGame.groupStatus) : "Unset"}
+                </p>
+                <div className="filter-row">
+                  {GROUP_STATUSES.map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      className={`chip status-${status}${selectedGame.groupStatus === status ? " active" : ""}`}
+                      aria-pressed={selectedGame.groupStatus === status}
+                      data-testid={`group-status-${status}`}
+                      onClick={() => void handleGroupStatus(status)}
+                    >
+                      {formatDomainLabel(status)}
+                    </button>
+                  ))}
                   <button
-                    key={status}
-                    type="button"
-                    className={`chip status-${status}${selectedGame.groupStatus === status ? " active" : ""}`}
-                    aria-pressed={selectedGame.groupStatus === status}
-                    data-testid={`group-status-${status}`}
-                    onClick={() => void handleGroupStatus(status)}
-                  >
-                    {formatDomainLabel(status)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="chip"
-                  data-testid="group-status-unset"
-                  onClick={() => void handleGroupStatus(null)}
-                >
-                  Clear status
-                </button>
-              </div>
-              <p data-testid="game-detail-interest">
-                Standing Interest:{" "}
-                {selectedGame.standingInterest
-                  ? formatDomainLabel(selectedGame.standingInterest)
-                  : "Unset"}
-              </p>
-              <div className="filter-row">
-                {STANDING_INTERESTS.map((interest) => (
-                  <button
-                    key={interest}
-                    type="button"
-                    className={`chip interest-${interest}${selectedGame.standingInterest === interest ? " active" : ""}`}
-                    aria-pressed={selectedGame.standingInterest === interest}
-                    data-testid={`standing-interest-${interest}`}
-                    onClick={() => void handleStandingInterest(interest)}
-                  >
-                    {formatDomainLabel(interest)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="chip"
-                  data-testid="standing-interest-unset"
-                  onClick={() => void handleStandingInterest(null)}
-                >
-                  Clear Standing Interest
-                </button>
-              </div>
-              <div className="settings-row">
-                <input
-                  data-testid="custom-tag-input"
-                  value={customTagDraft}
-                  placeholder="Custom Tag"
-                  onChange={(event) => setCustomTagDraft(event.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="custom-tag-add"
-                  onClick={() => void handleAddCustomTag()}
-                >
-                  Add Custom Tag
-                </button>
-              </div>
-              <div className="filter-row" data-testid="game-detail-tags">
-                {(selectedGame.customTags ?? []).map((tag) => (
-                  <button
-                    key={tag}
                     type="button"
                     className="chip"
-                    data-testid={`custom-tag-${tag}`}
-                    onClick={() => void handleRemoveCustomTag(tag)}
+                    data-testid="group-status-unset"
+                    onClick={() => void handleGroupStatus(null)}
                   >
-                    {tag} ×
+                    Clear status
                   </button>
-                ))}
-              </div>
-              <p data-testid="game-detail-cap">
-                {selectedGame.cap.value
-                  ? `Up to ${selectedGame.cap.value} ${selectedGame.cap.kind ?? "players"} · ${selectedGame.cap.source}`
-                  : "Player cap unknown"}
-              </p>
-              <div className="correction-form" data-testid="correction-form">
-                <label>
-                  Online max
+                </div>
+                <p data-testid="game-detail-interest">
+                  Standing Interest:{" "}
+                  {selectedGame.standingInterest
+                    ? formatDomainLabel(selectedGame.standingInterest)
+                    : "Unset"}
+                </p>
+                <div className="filter-row">
+                  {STANDING_INTERESTS.map((interest) => (
+                    <button
+                      key={interest}
+                      type="button"
+                      className={`chip interest-${interest}${selectedGame.standingInterest === interest ? " active" : ""}`}
+                      aria-pressed={selectedGame.standingInterest === interest}
+                      data-testid={`standing-interest-${interest}`}
+                      onClick={() => void handleStandingInterest(interest)}
+                    >
+                      {formatDomainLabel(interest)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="chip"
+                    data-testid="standing-interest-unset"
+                    onClick={() => void handleStandingInterest(null)}
+                  >
+                    Clear Standing Interest
+                  </button>
+                </div>
+                <div className="settings-row">
                   <input
-                    data-testid="correction-online-max"
-                    inputMode="numeric"
-                    value={correctionOnlineMax}
-                    onChange={(event) => setCorrectionOnlineMax(event.target.value)}
+                    data-testid="custom-tag-input"
+                    value={customTagDraft}
+                    placeholder="Custom Tag"
+                    onChange={(event) => setCustomTagDraft(event.target.value)}
                   />
-                </label>
-                <label>
-                  Online co-op max
-                  <input
-                    data-testid="correction-online-coop-max"
-                    inputMode="numeric"
-                    value={correctionCoopMax}
-                    onChange={(event) => setCorrectionCoopMax(event.target.value)}
-                  />
-                </label>
-                <label>
-                  LAN max
-                  <input
-                    data-testid="correction-lan-max"
-                    inputMode="numeric"
-                    value={correctionLanMax}
-                    onChange={(event) => setCorrectionLanMax(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Local max
-                  <input
-                    data-testid="correction-local-max"
-                    inputMode="numeric"
-                    value={correctionLocalMax}
-                    onChange={(event) => setCorrectionLocalMax(event.target.value)}
-                  />
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    data-testid="correction-free-to-play"
-                    checked={correctionFreeToPlay}
-                    onChange={(event) => setCorrectionFreeToPlay(event.target.checked)}
-                  />
-                  Free to Play
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    data-testid="correction-friends-pass"
-                    checked={correctionFriendsPass}
-                    onChange={(event) => setCorrectionFriendsPass(event.target.checked)}
-                  />
-                  Friend&apos;s Pass
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    data-testid="correction-multiplayer-via-mod"
-                    checked={correctionViaMod}
-                    onChange={(event) => setCorrectionViaMod(event.target.checked)}
-                  />
-                  Multiplayer via mod
-                </label>
-                <label>
-                  Mod note
-                  <input
-                    data-testid="correction-mod-note"
-                    value={correctionModNote}
-                    onChange={(event) => setCorrectionModNote(event.target.value)}
-                  />
-                </label>
-                {selectedGame.correction ? (
-                  <p data-testid="correction-audit">
-                    Last edited by {selectedGame.correction.updatedByDisplayName} at{" "}
-                    {selectedGame.correction.updatedAt}
-                  </p>
-                ) : null}
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="custom-tag-add"
+                    onClick={() => void handleAddCustomTag()}
+                  >
+                    Add Custom Tag
+                  </button>
+                </div>
+                <div className="filter-row" data-testid="game-detail-tags">
+                  {(selectedGame.customTags ?? []).map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="chip"
+                      data-testid={`custom-tag-${tag}`}
+                      onClick={() => void handleRemoveCustomTag(tag)}
+                    >
+                      {tag} ×
+                    </button>
+                  ))}
+                </div>
+                <div className="correction-form" data-testid="correction-form">
+                  <label>
+                    Online max
+                    <input
+                      data-testid="correction-online-max"
+                      inputMode="numeric"
+                      value={correctionOnlineMax}
+                      onChange={(event) => setCorrectionOnlineMax(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Online co-op max
+                    <input
+                      data-testid="correction-online-coop-max"
+                      inputMode="numeric"
+                      value={correctionCoopMax}
+                      onChange={(event) => setCorrectionCoopMax(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    LAN max
+                    <input
+                      data-testid="correction-lan-max"
+                      inputMode="numeric"
+                      value={correctionLanMax}
+                      onChange={(event) => setCorrectionLanMax(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Local max
+                    <input
+                      data-testid="correction-local-max"
+                      inputMode="numeric"
+                      value={correctionLocalMax}
+                      onChange={(event) => setCorrectionLocalMax(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      data-testid="correction-free-to-play"
+                      checked={correctionFreeToPlay}
+                      onChange={(event) => setCorrectionFreeToPlay(event.target.checked)}
+                    />
+                    Free to Play
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      data-testid="correction-friends-pass"
+                      checked={correctionFriendsPass}
+                      onChange={(event) => setCorrectionFriendsPass(event.target.checked)}
+                    />
+                    Friend&apos;s Pass
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      data-testid="correction-multiplayer-via-mod"
+                      checked={correctionViaMod}
+                      onChange={(event) => setCorrectionViaMod(event.target.checked)}
+                    />
+                    Multiplayer via mod
+                  </label>
+                  <label>
+                    Mod note
+                    <input
+                      data-testid="correction-mod-note"
+                      value={correctionModNote}
+                      onChange={(event) => setCorrectionModNote(event.target.value)}
+                    />
+                  </label>
+                  {selectedGame.correction ? (
+                    <p data-testid="correction-audit">
+                      Last edited by {selectedGame.correction.updatedByDisplayName} at{" "}
+                      {selectedGame.correction.updatedAt}
+                    </p>
+                  ) : null}
+                  <div className="settings-row">
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="save-correction"
+                      onClick={() => void handleSaveCorrection()}
+                    >
+                      Save Metadata Correction
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="reset-correction"
+                      onClick={() => void handleResetCorrection()}
+                    >
+                      Reset Metadata Correction
+                    </button>
+                  </div>
+                </div>
                 <div className="settings-row">
                   <button
                     type="button"
                     className="btn"
-                    data-testid="save-correction"
-                    onClick={() => void handleSaveCorrection()}
+                    aria-pressed={selectedGame.manualOwnedByMe}
+                    data-testid="game-detail-ownership"
+                    onClick={() =>
+                      void handleToggleManualOwnership(
+                        selectedGame.id,
+                        selectedGame.manualOwnedByMe,
+                      )
+                    }
                   >
-                    Save Metadata Correction
+                    {selectedGame.manualOwnedByMe ? "Remove manual Ownership" : "Mark owned"}
                   </button>
                   <button
                     type="button"
                     className="btn"
-                    data-testid="reset-correction"
-                    onClick={() => void handleResetCorrection()}
+                    data-testid="refresh-metadata"
+                    disabled={gamesBusy}
+                    onClick={() => void handleRefreshMetadata()}
                   >
-                    Reset Metadata Correction
+                    Refresh metadata
                   </button>
                 </div>
-              </div>
-              <ul className="source-list" data-testid="game-detail-sources">
-                {(selectedGame.sources ?? []).map((source) => (
-                  <li key={source.source} data-testid={`game-source-${source.source}`}>
-                    <strong>{source.source}</strong>
-                    <span>{formatSourceRecord(source.record)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="settings-row">
-                <button
-                  type="button"
-                  className="btn"
-                  aria-pressed={selectedGame.manualOwnedByMe}
-                  data-testid="game-detail-ownership"
-                  onClick={() =>
-                    void handleToggleManualOwnership(selectedGame.id, selectedGame.manualOwnedByMe)
-                  }
-                >
-                  {selectedGame.manualOwnedByMe ? "Remove manual Ownership" : "Mark owned"}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="refresh-metadata"
-                  disabled={gamesBusy}
-                  onClick={() => void handleRefreshMetadata()}
-                >
-                  Refresh metadata
-                </button>
-              </div>
+              </section>
             </div>
           ) : detailOnly && routedGameId !== null ? (
             <button
