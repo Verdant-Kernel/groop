@@ -301,11 +301,13 @@ button.chip:focus-visible {
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-content: start;
+  align-items: start;
   gap: 12px;
 }
 
 .settings-side .member-list,
-.settings-side .settings-row {
+.settings-side .settings-row,
+.settings-side .play-log {
   grid-column: 1 / -1;
   margin: 0;
 }

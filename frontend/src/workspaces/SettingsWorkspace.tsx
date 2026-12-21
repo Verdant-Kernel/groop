@@ -598,37 +598,6 @@ export function SettingsWorkspace({
                       </li>
                     ))}
                   </ul>
-                  {deleteConfirming ? (
-                    <div className="settings-row" data-testid="delete-group-confirm">
-                      <p>Delete this Group? This cannot be undone.</p>
-                      <button
-                        ref={cancelDeleteRef}
-                        type="button"
-                        className="btn"
-                        data-testid="cancel-delete-group"
-                        onClick={() => setDeleteConfirming(false)}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn danger"
-                        data-testid="confirm-delete-group"
-                        onClick={() => void deleteActiveGroup()}
-                      >
-                        <LabeledIcon icon={Trash2}>Delete Group</LabeledIcon>
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn danger"
-                      data-testid="delete-group"
-                      onClick={() => setDeleteConfirming(true)}
-                    >
-                      <LabeledIcon icon={Trash2}>Delete Group</LabeledIcon>
-                    </button>
-                  )}
                 </>
               ) : (
                 <ul className="member-list" data-testid="member-list">
@@ -667,6 +636,39 @@ export function SettingsWorkspace({
                   </ul>
                 )}
               </div>
+              {isOwner ? (
+                deleteConfirming ? (
+                  <div className="settings-row" data-testid="delete-group-confirm">
+                    <p>Delete this Group? This cannot be undone.</p>
+                    <button
+                      ref={cancelDeleteRef}
+                      type="button"
+                      className="btn"
+                      data-testid="cancel-delete-group"
+                      onClick={() => setDeleteConfirming(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn danger"
+                      data-testid="confirm-delete-group"
+                      onClick={() => void deleteActiveGroup()}
+                    >
+                      <LabeledIcon icon={Trash2}>Delete Group</LabeledIcon>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn danger"
+                    data-testid="delete-group"
+                    onClick={() => setDeleteConfirming(true)}
+                  >
+                    <LabeledIcon icon={Trash2}>Delete Group</LabeledIcon>
+                  </button>
+                )
+              ) : null}
               <button
                 type="button"
                 className="btn"
