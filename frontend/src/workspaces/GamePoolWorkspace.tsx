@@ -1062,6 +1062,15 @@ export function GamePoolWorkspace({
                 </button>
               </div>
             </div>
+          ) : detailOnly && routedGameId !== null ? (
+            <button
+              type="button"
+              className="btn"
+              data-testid="game-detail-back"
+              onClick={() => closeGame()}
+            >
+              {gameDetailBackLabel}
+            </button>
           ) : detailOnly ? null : groupGames.length === 0 ? (
             <p className="lede" data-testid="games-empty">
               No Games in this Group pool yet. Connect Steam or mark Ownership.
