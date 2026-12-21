@@ -47,12 +47,18 @@ GitHub Actions runs `make check` and `make docker-build` on every pull request a
 
 ## Production
 
-The live Cloud Run HTTPS URL is recorded after the first bootstrap apply as Tofu output `cloud_run_uri` and in `.env.bootstrap`. Local `DEV_MODE=true` defaults stay unchanged.
+The live Cloud Run HTTPS URL is recorded after the first bootstrap apply as Tofu output `cloud_run_uri` and in `.env.bootstrap`. After the custom-domain wizard, the public origin is `https://groop.verdantkernel.se`. Local `DEV_MODE=true` defaults stay unchanged.
 
 Bootstrap, CD approval, the scale-to-zero **User**-survival check, and digest rollback are in [deploy/README.md](deploy/README.md). First-time setup:
 
 ```bash
 ./scripts/bootstrap-wizard.sh
+```
+
+After production is live, map `groop.verdantkernel.se` and switch sign-in to that origin with:
+
+```bash
+./scripts/custom-domain-wizard.sh
 ```
 
 After Discord Tofu is on `main` and the production apply has created `groop-discord-client-secret`, add Discord (and Steam, when that secret exists) with:
@@ -98,6 +104,7 @@ Keep the production email allowlist in gitignored `.env.allowed-emails`, one add
 - `frontend/` — React + Bun
 - `deploy/` — OpenTofu, Litestream, and production runbook
 - `scripts/bootstrap-wizard.sh` — first production apply and GitHub Environment
+- `scripts/custom-domain-wizard.sh` — map `groop.verdantkernel.se` and switch production sign-in to that origin
 - `scripts/credentials-wizard.sh` — Discord OAuth2 secret and optional Steam Web API key
 - `scripts/steam-key-wizard.sh` — post-merge Steam Web API key and Cloud Run mount
 - `scripts/igdb-wizard.sh` — post-merge IGDB Twitch credentials and Cloud Run mount

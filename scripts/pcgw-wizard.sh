@@ -252,6 +252,22 @@ cloud_run_uri() {
   strip_slash "$uri"
 }
 
+live_public_base_url() {
+  bash "$CD_SCRIPT" discover-tofu-vars | sed -n 's/^TF_VAR_public_base_url=//p' | tail -n1
+}
+
+record_public_origin() {
+  local live_public
+  CLOUD_RUN_URI="$(cloud_run_uri)"
+  [[ -n "$CLOUD_RUN_URI" ]] || die "Could not read the Cloud Run HTTPS URL."
+  live_public="$(live_public_base_url || true)"
+  if [[ -n "$live_public" ]]; then
+    PUBLIC_BASE_URL="$(strip_slash "$live_public")"
+  else
+    PUBLIC_BASE_URL="$CLOUD_RUN_URI"
+  fi
+}
+
 pcgw_secret_exists() {
   gcloud secrets describe "$PCGW_SECRET_ID" --project="$PROJECT_ID" >/dev/null 2>&1
 }
@@ -450,14 +466,14 @@ if ! pcgw_secret_exists; then
 fi
 say "Cloud Run ${SERVICE_NAME} and secret ${PCGW_SECRET_ID} are present."
 
-# ── 2. Canonical Cloud Run host ───────────────────────────────────────────
-stage "Read the live Cloud Run host"
-CLOUD_RUN_URI="$(cloud_run_uri)"
-[[ -n "$CLOUD_RUN_URI" ]] || die "Could not read the Cloud Run HTTPS URL."
-say "Canonical Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
+# ── 2. Live public origin ─────────────────────────────────────────────────
+stage "Read the live public origin"
+record_public_origin
+say "Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
+say "Public Groop origin: ${PUBLIC_BASE_URL}"
 write_env CLOUD_RUN_URI "$CLOUD_RUN_URI"
-write_env PUBLIC_BASE_URL "$CLOUD_RUN_URI"
-open_url "$CLOUD_RUN_URI"
+write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
+open_url "$PUBLIC_BASE_URL"
 pause "Press Enter after you have confirmed this is the live Groop origin."
 
 # ── 3. PCGamingWiki bot password ──────────────────────────────────────────
@@ -515,7 +531,7 @@ if [[ -f "$WIZARD_ROOT/.env.live" ]] && confirm "Also write these PCGamingWiki c
   write_env PCGW_BOT_PASSWORD "$PCGW_BOT_PASSWORD"
   ENV_FILE="$WIZARD_ROOT/.env.bootstrap"
 fi
-open_url "$CLOUD_RUN_URI"
+open_url "$PUBLIC_BASE_URL"
 step "Sign in as an allowlisted User."
 step "Open Among Us, press Refresh metadata, and confirm PCGamingWiki source fields populate."
 step "After that works, drain remaining error Games with repeated authenticated POST /api/internal/sync calls."

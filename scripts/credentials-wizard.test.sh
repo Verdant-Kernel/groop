@@ -53,3 +53,23 @@ else
   echo "FAIL wizard does not apply enable_discord=true" >&2
   exit 1
 fi
+
+if grep -q 'write_env PUBLIC_BASE_URL "$CLOUD_RUN_URI"' "$SCRIPT"; then
+  echo "FAIL credentials wizard overwrites PUBLIC_BASE_URL with the Cloud Run URL" >&2
+  exit 1
+fi
+echo "ok wizard keeps the live public origin"
+
+if grep -q 'live_public_base_url' "$SCRIPT"; then
+  echo "ok wizard reads public_base_url from live Cloud Run"
+else
+  echo "FAIL wizard does not read the live public origin" >&2
+  exit 1
+fi
+
+if grep -q 'no leading or trailing spaces' "$SCRIPT"; then
+  echo "ok wizard requires an exact Discord redirect with no extra spaces"
+else
+  echo "FAIL wizard does not warn about Discord redirect whitespace" >&2
+  exit 1
+fi

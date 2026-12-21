@@ -342,6 +342,21 @@ cloud_run_exists() {
     --region="$REGION" >/dev/null 2>&1
 }
 
+url_host() {
+  python3 -c 'from urllib.parse import urlparse; import sys; print(urlparse(sys.argv[1]).hostname or "")' "$1"
+}
+
+is_run_app_url() {
+  local host
+  host="$(url_host "$1")"
+  [[ "$host" == *.run.app ]]
+}
+
+live_public_base_url() {
+  bash "$WIZARD_ROOT/.github/scripts/production-cd.sh" discover-tofu-vars |
+    sed -n 's/^TF_VAR_public_base_url=//p' | tail -n1
+}
+
 # GitHub Environment variables, not repo variables. The library set_var helper
 # cannot target an Environment, so this stays below the STAGES marker.
 set_production_var() {
@@ -605,45 +620,54 @@ write_env DEPLOY_SERVICE_ACCOUNT "$DEPLOY_SERVICE_ACCOUNT"
 pause "Press Enter after the Environment approval gate and variables look right."
 
 # ── 12. Canonical URL ─────────────────────────────────────────────────────
-stage "Set public_base_url from the canonical Cloud Run URL"
+stage "Set public_base_url from the live public origin"
 CLOUD_RUN_URI="$(strip_slash "$(tofu_output cloud_run_uri)")"
 [[ -n "$CLOUD_RUN_URI" ]] || die "Tofu output cloud_run_uri is empty."
-say "Canonical Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
-say "Google callback must be: ${CLOUD_RUN_URI}${CALLBACK_PATH}"
-say "Authorized JavaScript origin must be: ${CLOUD_RUN_URI}"
+LIVE_PUBLIC_BASE_URL="$(strip_slash "$(live_public_base_url || true)")"
+say "Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
 write_env CLOUD_RUN_URI "$CLOUD_RUN_URI"
-open_url "$CLOUD_RUN_URI"
-if [[ "$CLOUD_RUN_URI" != "$PUBLIC_BASE_URL" ]]; then
-  warn "The first public_base_url guess does not match the canonical Cloud Run URL."
+if [[ -n "$LIVE_PUBLIC_BASE_URL" ]] && ! is_run_app_url "$LIVE_PUBLIC_BASE_URL"; then
+  PUBLIC_BASE_URL="$LIVE_PUBLIC_BASE_URL"
+  say "Production already uses custom origin ${PUBLIC_BASE_URL}."
+  say "Leave public_base_url on that origin. Use ./scripts/custom-domain-wizard.sh to change it."
 else
-  say "public_base_url already matches the canonical Cloud Run URL."
+  if [[ "$CLOUD_RUN_URI" != "$PUBLIC_BASE_URL" ]]; then
+    warn "The first public_base_url guess does not match the canonical Cloud Run URL."
+  else
+    say "public_base_url already matches the canonical Cloud Run URL."
+  fi
+  PUBLIC_BASE_URL="$CLOUD_RUN_URI"
 fi
-PUBLIC_BASE_URL="$CLOUD_RUN_URI"
+say "Google callback must be: ${PUBLIC_BASE_URL}${CALLBACK_PATH}"
+say "Authorized JavaScript origin must be: ${PUBLIC_BASE_URL}"
 write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
-pause "Press Enter after you have recorded the canonical URL."
+open_url "$PUBLIC_BASE_URL"
+pause "Press Enter after you have recorded the live public origin."
 
 # ── 13. Google redirect ───────────────────────────────────────────────────
 stage "Register the Google redirect and origin"
 say "Edit the Web client so Google sign-in matches the live HTTPS origin exactly."
 open_url "https://console.cloud.google.com/auth/clients?project=${PROJECT_ID}"
 step "Open the Groop Web client."
-step "Authorized JavaScript origins: ${CLOUD_RUN_URI}"
-step "Authorized redirect URIs: ${CLOUD_RUN_URI}${CALLBACK_PATH}"
+step "Authorized JavaScript origins: ${PUBLIC_BASE_URL}"
+step "Authorized redirect URIs: ${PUBLIC_BASE_URL}${CALLBACK_PATH}"
+if [[ "$PUBLIC_BASE_URL" != "$CLOUD_RUN_URI" ]]; then
+  step "Keep the Cloud Run origin ${CLOUD_RUN_URI} and its callback as well."
+fi
 step "Save the client. Leave publishing status on Testing."
 pause "Press Enter after the origin and callback are saved."
-confirm "Google origin is ${CLOUD_RUN_URI} and redirect is ${CLOUD_RUN_URI}${CALLBACK_PATH}?" \
-  || die "Google sign-in needs the canonical origin and callback."
-write_env GOOGLE_AUTHORIZED_ORIGIN "$CLOUD_RUN_URI"
-write_env GOOGLE_REDIRECT_URI "${CLOUD_RUN_URI}${CALLBACK_PATH}"
+confirm "Google origin is ${PUBLIC_BASE_URL} and redirect is ${PUBLIC_BASE_URL}${CALLBACK_PATH}?" \
+  || die "Google sign-in needs the live origin and callback."
+write_env GOOGLE_AUTHORIZED_ORIGIN "$PUBLIC_BASE_URL"
+write_env GOOGLE_REDIRECT_URI "${PUBLIC_BASE_URL}${CALLBACK_PATH}"
 
 # ── 14. Re-apply if the first URL guess was wrong ─────────────────────────
 stage "Re-apply if the first URL guess was wrong"
-if [[ "$FIRST_APPLY_PUBLIC_BASE_URL" == "$CLOUD_RUN_URI" ]]; then
-  say "The first apply already used the canonical URL ${CLOUD_RUN_URI}."
+if [[ "$FIRST_APPLY_PUBLIC_BASE_URL" == "$PUBLIC_BASE_URL" ]]; then
+  say "The first apply already used the live origin ${PUBLIC_BASE_URL}."
 else
   say "First apply used ${FIRST_APPLY_PUBLIC_BASE_URL}."
-  say "Canonical URL is ${CLOUD_RUN_URI}."
-  PUBLIC_BASE_URL="$CLOUD_RUN_URI"
+  say "Live origin is ${PUBLIC_BASE_URL}."
   write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
   plan_and_apply "Re-apply Tofu with public_base_url=${PUBLIC_BASE_URL}?" "Re-apply cancelled; Google sign-in will not match the live URL."
   CLOUD_RUN_URI="$(strip_slash "$(tofu_output cloud_run_uri)")"
@@ -654,15 +678,15 @@ fi
 stage "Record production acceptance checks"
 say "These checks are manual. Cloud Run, Litestream restore, and live Google login cannot be proven offline."
 say "Allowlisted email for the first deploy: ${EMAIL_ALLOWLIST}"
-open_url "$CLOUD_RUN_URI"
-step "Open ${CLOUD_RUN_URI} and sign in with ${EMAIL_ALLOWLIST}."
+open_url "$PUBLIC_BASE_URL"
+step "Open ${PUBLIC_BASE_URL} and sign in with ${EMAIL_ALLOWLIST}."
 record_check ACCEPT_ALLOWLISTED_SIGNIN "Allowlisted User signed in over HTTPS?"
 step "Sign out, then try a Google account that is not on the allowlist."
 record_check ACCEPT_NON_ALLOWLISTED_REFUSED "Non-allowlisted Google sign-in was refused?"
 step "Wait until Cloud Run has scaled to zero, or deploy a new revision, then sign in again as ${EMAIL_ALLOWLIST}."
 step "The same User must still exist after that cold start."
 record_check ACCEPT_USER_SURVIVES_SCALE_TO_ZERO "The same User still exists after scale-to-zero or a new revision?"
-open_url "${CLOUD_RUN_URI}/docs"
+open_url "${PUBLIC_BASE_URL}/docs"
 step "Optional: confirm /docs and /openapi remain reachable on the live origin."
 pause "Press Enter to finish."
 

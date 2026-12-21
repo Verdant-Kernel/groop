@@ -257,6 +257,24 @@ cloud_run_host() {
   printf '%s' "${uri%%/*}"
 }
 
+live_public_base_url() {
+  bash "$CD_SCRIPT" discover-tofu-vars | sed -n 's/^TF_VAR_public_base_url=//p' | tail -n1
+}
+
+record_public_origin() {
+  local live_public
+  CLOUD_RUN_URI="$(cloud_run_uri)"
+  [[ -n "$CLOUD_RUN_URI" ]] || die "Could not read the Cloud Run HTTPS URL."
+  live_public="$(live_public_base_url || true)"
+  if [[ -n "$live_public" ]]; then
+    PUBLIC_BASE_URL="$(strip_slash "$live_public")"
+  else
+    PUBLIC_BASE_URL="$CLOUD_RUN_URI"
+  fi
+  PUBLIC_HOST="$(cloud_run_host "$PUBLIC_BASE_URL")"
+  [[ -n "$PUBLIC_HOST" ]] || die "Could not read the public Groop host."
+}
+
 steam_secret_exists() {
   gcloud secrets describe "$STEAM_SECRET_ID" --project="$PROJECT_ID" >/dev/null 2>&1
 }
@@ -405,17 +423,15 @@ if ! steam_secret_exists; then
 fi
 say "Cloud Run ${SERVICE_NAME} and secret ${STEAM_SECRET_ID} are present."
 
-# ── 2. Canonical Cloud Run host ───────────────────────────────────────────
-stage "Read the live Cloud Run host"
-CLOUD_RUN_URI="$(cloud_run_uri)"
-[[ -n "$CLOUD_RUN_URI" ]] || die "Could not read the Cloud Run HTTPS URL."
-CLOUD_RUN_HOST="$(cloud_run_host "$CLOUD_RUN_URI")"
-[[ -n "$CLOUD_RUN_HOST" ]] || die "Could not read the Cloud Run host."
-say "Canonical Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
-say "Steam Web API key Domain Name must be: ${CLOUD_RUN_HOST}"
+# ── 2. Live public origin ─────────────────────────────────────────────────
+stage "Read the live public origin"
+record_public_origin
+say "Cloud Run HTTPS URL: ${CLOUD_RUN_URI}"
+say "Public Groop origin: ${PUBLIC_BASE_URL}"
+say "Steam Web API key Domain Name must be: ${PUBLIC_HOST}"
 write_env CLOUD_RUN_URI "$CLOUD_RUN_URI"
-write_env PUBLIC_BASE_URL "$CLOUD_RUN_URI"
-open_url "$CLOUD_RUN_URI"
+write_env PUBLIC_BASE_URL "$PUBLIC_BASE_URL"
+open_url "$PUBLIC_BASE_URL"
 pause "Press Enter after you have confirmed this is the live Groop origin."
 
 # ── 3. Steam Web API key ──────────────────────────────────────────────────
@@ -425,9 +441,9 @@ say "The Steam account must not be limited. Limited accounts have spent under \$
 open_url "$STEAM_KEY_URL"
 step "Sign in with the Steam account that will own the key."
 step "If the page says the account is restricted, spend \$5.00 USD on Steam, then reopen this page."
-step "If a registration form appears, set Domain Name to ${CLOUD_RUN_HOST}, accept the terms, and Register."
+step "If a registration form appears, set Domain Name to ${PUBLIC_HOST}, accept the terms, and Register."
 step "Confirm in Steam Guard if Steam asks."
-step "If a key is already shown, copy that key. Then set Domain Name to ${CLOUD_RUN_HOST} if the page lets you update it."
+step "If a key is already shown, copy that key. Then set Domain Name to ${PUBLIC_HOST} if the page lets you update it."
 ask_secret STEAM_WEB_API_KEY "Paste the Steam Web API key:"
 [[ -n "$STEAM_WEB_API_KEY" ]] || die "Steam Web API key is required."
 if [[ ! "$STEAM_WEB_API_KEY" =~ ^[[:xdigit:]]{32}$ ]]; then
@@ -438,8 +454,8 @@ check_steam_key || die "Steam rejected this key. Copy it again from ${STEAM_KEY_
 say "Steam accepted the key."
 write_env STEAM_WEB_API_KEY "$STEAM_WEB_API_KEY"
 note "The Steam Web API key stays in ${ENV_FILE} and Secret Manager. It is never written to GitHub or Tofu variables."
-confirm "Steam Web API key domain matches ${CLOUD_RUN_HOST}?" \
-  || die "Set the Steam key Domain Name to ${CLOUD_RUN_HOST}, then re-run."
+confirm "Steam Web API key domain matches ${PUBLIC_HOST}?" \
+  || die "Set the Steam key Domain Name to ${PUBLIC_HOST}, then re-run."
 
 # ── 4. Write Secret Manager version ───────────────────────────────────────
 stage "Write Steam Web API key to Secret Manager"
@@ -474,7 +490,7 @@ plan_and_apply "Apply this Tofu plan and mount STEAM_WEB_API_KEY on Cloud Run?" 
 stage "Verify production Steam linking"
 cloud_run_mounts_steam_key || die "Cloud Run is not mounting STEAM_WEB_API_KEY yet."
 say "Cloud Run now mounts STEAM_WEB_API_KEY from ${STEAM_SECRET_ID}."
-open_url "$CLOUD_RUN_URI"
+open_url "$PUBLIC_BASE_URL"
 step "Sign in as an allowlisted User."
 step "Open Profile Settings and confirm Connect Steam is available."
 step "Connect Steam and confirm the Platform Account appears."

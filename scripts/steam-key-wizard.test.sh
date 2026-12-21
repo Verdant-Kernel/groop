@@ -68,3 +68,16 @@ else
   echo "FAIL wizard would unmount PCGW by omitting enable_pcgw" >&2
   exit 1
 fi
+
+if grep -q 'write_env PUBLIC_BASE_URL "$CLOUD_RUN_URI"' "$SCRIPT"; then
+  echo "FAIL Steam wizard overwrites PUBLIC_BASE_URL with the Cloud Run URL" >&2
+  exit 1
+fi
+echo "ok wizard keeps the live public origin"
+
+if grep -q 'Domain Name to ${PUBLIC_HOST}' "$SCRIPT"; then
+  echo "ok Steam Domain Name follows the live public host"
+else
+  echo "FAIL Steam wizard still binds Domain Name to the Cloud Run host" >&2
+  exit 1
+fi
