@@ -496,7 +496,9 @@ export type UpdateGroupSessionInputBody = {
    * A URL to the JSON Schema for this object.
    */
   readonly $schema?: string;
-  memberIds: Array<number> | null;
+  addUserId?: number;
+  memberIds?: Array<number> | null;
+  removeUserId?: number;
 };
 
 export type UpdateMemberInputBody = {
@@ -744,7 +746,9 @@ export type UpdateGroupInputBodyWritable = {
 };
 
 export type UpdateGroupSessionInputBodyWritable = {
-  memberIds: Array<number> | null;
+  addUserId?: number;
+  memberIds?: Array<number> | null;
+  removeUserId?: number;
 };
 
 export type UpdateMemberInputBodyWritable = {

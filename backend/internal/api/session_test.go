@@ -236,6 +236,85 @@ func TestTwoStepPickClearVsConfirmWritesPlayLog(t *testing.T) {
 	}
 }
 
+func TestOffRosterMemberCannotSignalAndJoinDoesNotReviveARejectedVeto(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	casey := devLogin(t, srv.URL, "casey")
+	_ = devConnectSteam(t, srv.URL, ada)
+	adaID, blakeID, caseyID := groupMemberIDs(t, srv.URL, ada)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	if status := putSessionSignalStatus(t, srv.URL, casey, hell, "veto"); status != http.StatusForbidden {
+		t.Fatalf("off-roster Casey Veto status %d, want 403", status)
+	}
+	ranked := findFinderSignals(listFinderSignals(t, srv.URL, ada, "ownership=any"), hell)
+	if ranked != nil && ranked.VetoCount != 0 {
+		t.Fatalf("off-roster Veto ranked: %+v", ranked)
+	}
+
+	joined := startSession(t, srv.URL, casey, []int64{adaID, blakeID})
+	if !containsID(joined.Roster, caseyID) {
+		t.Fatalf("Join should add Casey: %+v", joined)
+	}
+	afterJoin := findFinderSignals(listFinderSignals(t, srv.URL, ada, "ownership=any"), hell)
+	if afterJoin != nil && afterJoin.VetoCount != 0 {
+		t.Fatalf("Join revived an off-roster Veto: %+v", afterJoin)
+	}
+}
+
+func TestRemovingRosterMemberDropsTheirSignals(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+	adaID, blakeID, _ := groupMemberIDs(t, srv.URL, ada)
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID})
+	putSessionSignal(t, srv.URL, blake, hell, "veto")
+	removed := patchSessionRosterChange(t, srv.URL, ada, map[string]any{"removeUserId": blakeID})
+	if containsID(removed.Roster, blakeID) {
+		t.Fatalf("Blake still on roster: %+v", removed.Roster)
+	}
+	for _, signal := range removed.Signals {
+		if signal.UserID == blakeID {
+			t.Fatalf("removed Member Session Signal still present: %+v", signal)
+		}
+	}
+	ranked := findFinderSignals(listFinderSignals(t, srv.URL, ada, "ownership=any"), hell)
+	if ranked != nil && ranked.VetoCount != 0 {
+		t.Fatalf("removed Member Veto still ranks: %+v", ranked)
+	}
+
+	added := patchSessionRosterChange(t, srv.URL, ada, map[string]any{"addUserId": blakeID})
+	if !containsID(added.Roster, blakeID) {
+		t.Fatalf("Blake was not added back: %+v", added.Roster)
+	}
+	revived := findFinderSignals(listFinderSignals(t, srv.URL, ada, "ownership=any"), hell)
+	if revived != nil && revived.VetoCount != 0 {
+		t.Fatalf("re-adding Blake revived the old Veto: %+v", revived)
+	}
+}
+
+func TestIncrementalRosterUpdatesKeepConcurrentEdits(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	adaID, blakeID, caseyID := groupMemberIDs(t, srv.URL, ada)
+
+	startSession(t, srv.URL, ada, []int64{adaID, blakeID, caseyID})
+	_ = patchSessionRosterChange(t, srv.URL, ada, map[string]any{"removeUserId": caseyID})
+	updated := patchSessionRosterChange(t, srv.URL, blake, map[string]any{"removeUserId": adaID})
+	if containsID(updated.Roster, adaID) || containsID(updated.Roster, caseyID) {
+		t.Fatalf("concurrent roster edits restored a removed Member: %+v", updated.Roster)
+	}
+	if !containsID(updated.Roster, blakeID) || len(updated.Roster) != 1 {
+		t.Fatalf("roster=%v, want only Blake", updated.Roster)
+	}
+}
+
 func TestConcurrentSessionStartsShareOneActiveSession(t *testing.T) {
 	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
 	ada := devLogin(t, srv.URL, "ada")
@@ -309,11 +388,16 @@ func getSession(t *testing.T, base string, session *http.Cookie) groupSession {
 
 func patchSessionRoster(t *testing.T, base string, session *http.Cookie, roster []int64) groupSession {
 	t.Helper()
-	resp := doJSON(t, http.MethodPatch, base+"/api/groups/1/session", session, map[string]any{"memberIds": roster})
+	return patchSessionRosterChange(t, base, session, map[string]any{"memberIds": roster})
+}
+
+func patchSessionRosterChange(t *testing.T, base string, session *http.Cookie, body map[string]any) groupSession {
+	t.Helper()
+	resp := doJSON(t, http.MethodPatch, base+"/api/groups/1/session", session, body)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("patch session status %d body %s", resp.StatusCode, body)
+		raw, _ := io.ReadAll(resp.Body)
+		t.Fatalf("patch session status %d body %s", resp.StatusCode, raw)
 	}
 	return decodeSession(t, resp)
 }
@@ -330,12 +414,16 @@ func closeSession(t *testing.T, base string, session *http.Cookie) {
 
 func putSessionSignal(t *testing.T, base string, session *http.Cookie, gameID int64, signal string) {
 	t.Helper()
+	if status := putSessionSignalStatus(t, base, session, gameID, signal); status != http.StatusOK && status != http.StatusNoContent {
+		t.Fatalf("put signal status %d", status)
+	}
+}
+
+func putSessionSignalStatus(t *testing.T, base string, session *http.Cookie, gameID int64, signal string) int {
+	t.Helper()
 	resp := doJSON(t, http.MethodPut, base+"/api/groups/1/session/games/"+strconv.FormatInt(gameID, 10)+"/signal", session, map[string]any{"signal": signal})
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("put signal status %d body %s", resp.StatusCode, body)
-	}
+	return resp.StatusCode
 }
 
 func clearSessionSignal(t *testing.T, base string, session *http.Cookie, gameID int64) {

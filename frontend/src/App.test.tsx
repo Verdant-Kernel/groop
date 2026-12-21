@@ -790,6 +790,36 @@ test("Session Finder Boost, Veto, and two-step pick confirmation", async () => {
   });
 });
 
+test("off-roster Member must Join Session before Boost Veto or Pick", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("session-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("roster-member-3"));
+  fireEvent.click(screen.getByTestId("start-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+    expect(screen.getByTestId("roster-member-3").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-casey"));
+  await waitFor(() => {
+    expect(screen.getByTestId("user-footer").textContent).toContain("Casey");
+    expect(screen.getByTestId("join-session")).toBeDefined();
+  });
+  expect(screen.queryByTestId("session-boost-1")).toBeNull();
+  expect(screen.queryByTestId("session-veto-1")).toBeNull();
+  expect(screen.queryByTestId("session-pick-1")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("join-session"));
+  await waitFor(() => {
+    expect(screen.getByTestId("session-boost-1")).toBeDefined();
+    expect(screen.getByTestId("close-session")).toBeDefined();
+  });
+});
+
 test("Session Finder polls remote roster, Signals, proposal, and closure", async () => {
   const api = install({ signedIn: ada });
   render(<App />);

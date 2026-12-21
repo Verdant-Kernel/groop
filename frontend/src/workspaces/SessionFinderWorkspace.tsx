@@ -63,11 +63,12 @@ export function SessionFinderWorkspace({
   const [session, setSession] = useState<GroupSessionBody | null>(null);
   const mountedRef = useRef(true);
   const groupIdRef = useRef<number | null>(activeGroup?.id ?? null);
+  const sessionGenRef = useRef(0);
   groupIdRef.current = activeGroup?.id ?? null;
 
   const applySession = useCallback((next: GroupSessionBody) => {
     setSession(next);
-    if (next.active && (next.roster ?? []).length > 0) {
+    if (next.active) {
       setRosterIds((prev) => {
         const roster = next.roster ?? [];
         return prev.length === roster.length && prev.every((id, index) => id === roster[index])
@@ -79,8 +80,9 @@ export function SessionFinderWorkspace({
 
   const loadSession = useCallback(
     async (groupId: number) => {
+      const gen = sessionGenRef.current;
       const result = await getGroupSession({ path: { id: groupId } });
-      if (!mountedRef.current || groupIdRef.current !== groupId) {
+      if (!mountedRef.current || groupIdRef.current !== groupId || sessionGenRef.current !== gen) {
         return null;
       }
       if (result.data) {
@@ -125,6 +127,10 @@ export function SessionFinderWorkspace({
           includeUnknownPlayerCount: unknown,
         },
       });
+      if (members.length === 0) {
+        setFinderGames([]);
+        return;
+      }
       if (!mountedRef.current || groupIdRef.current !== groupId) {
         return;
       }
@@ -270,6 +276,7 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
+    sessionGenRef.current += 1;
     const result = await startGroupSession({
       path: { id: activeGroup.id },
       body: { memberIds: rosterIds },
@@ -287,6 +294,7 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
+    sessionGenRef.current += 1;
     const result = await closeGroupSession({ path: { id: activeGroup.id } });
     if (result.error) {
       onError(errorDetail(result.error, "Could not close Session"));
@@ -306,9 +314,10 @@ export function SessionFinderWorkspace({
     if (!activeGroup || !session?.active) {
       return;
     }
+    sessionGenRef.current += 1;
     const result = await updateGroupSession({
       path: { id: activeGroup.id },
-      body: { memberIds: next },
+      body: next.includes(memberId) ? { addUserId: memberId } : { removeUserId: memberId },
     });
     if (!result.data) {
       onError(errorDetail(result.error, "Could not update Session roster"));
@@ -322,6 +331,7 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
+    sessionGenRef.current += 1;
     const current = mySignal(session, userId, gameId);
     const result =
       current === signal
@@ -343,6 +353,7 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
+    sessionGenRef.current += 1;
     const result = await proposeGroupSessionGame({
       path: { id: activeGroup.id },
       body: { gameId },
@@ -359,6 +370,7 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
+    sessionGenRef.current += 1;
     const result = await clearGroupSessionProposal({ path: { id: activeGroup.id } });
     if (!result.data) {
       onError(errorDetail(result.error, "Could not clear pick"));
@@ -372,6 +384,7 @@ export function SessionFinderWorkspace({
       return;
     }
     onError(null);
+    sessionGenRef.current += 1;
     const result = await confirmGroupSession({ path: { id: activeGroup.id } });
     if (!result.data) {
       onError(errorDetail(result.error, "Could not confirm Game"));
@@ -382,6 +395,7 @@ export function SessionFinderWorkspace({
   }
 
   const proposedId = session?.active ? session.proposedGameId : undefined;
+  const onRoster = Boolean(session?.active && (session.roster ?? []).includes(userId));
 
   return (
     <section className="card wide" data-testid="view-session-finder">
@@ -451,22 +465,26 @@ export function SessionFinderWorkspace({
                 {session.proposedByDisplayName ?? "A Member"} picked{" "}
                 {session.proposedGameName ?? "a Game"} — ready to lock it in?
               </p>
-              <button
-                type="button"
-                className="btn primary"
-                data-testid="session-confirm"
-                onClick={() => void confirmProposal()}
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className="btn"
-                data-testid="session-clear"
-                onClick={() => void clearProposal()}
-              >
-                Clear
-              </button>
+              {onRoster ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    data-testid="session-confirm"
+                    onClick={() => void confirmProposal()}
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="session-clear"
+                    onClick={() => void clearProposal()}
+                  >
+                    Clear
+                  </button>
+                </>
+              ) : null}
             </div>
           ) : null}
           <div className="filter-bar" data-testid="session-filters">
@@ -668,7 +686,7 @@ export function SessionFinderWorkspace({
                         {game.passCount} Pass
                       </span>
                     </span>
-                    {session?.active ? (
+                    {onRoster ? (
                       <span className="session-actions">
                         <button
                           type="button"

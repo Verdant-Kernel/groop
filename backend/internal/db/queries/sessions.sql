@@ -61,6 +61,15 @@ WHERE session_id = ? AND user_id = ? AND game_id = ?;
 DELETE FROM group_session_signals
 WHERE session_id = ? AND user_id = ?;
 
+-- name: DeleteGroupSessionSignalsNotOnRoster :exec
+DELETE FROM group_session_signals
+WHERE group_session_signals.session_id = sqlc.arg(session_id)
+  AND group_session_signals.user_id NOT IN (
+    SELECT group_session_roster.user_id
+    FROM group_session_roster
+    WHERE group_session_roster.session_id = sqlc.arg(roster_session_id)
+  );
+
 -- name: ListGroupSessionSignals :many
 SELECT user_id, game_id, signal
 FROM group_session_signals

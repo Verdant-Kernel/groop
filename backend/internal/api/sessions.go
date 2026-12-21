@@ -151,7 +151,9 @@ type updateGroupSessionInput struct {
 	Session http.Cookie `cookie:"groop_session"`
 	ID      int64       `path:"id"`
 	Body    struct {
-		MemberIDs []int64 `json:"memberIds"`
+		MemberIDs    []int64 `json:"memberIds,omitempty"`
+		AddUserID    *int64  `json:"addUserId,omitempty"`
+		RemoveUserID *int64  `json:"removeUserId,omitempty"`
 	}
 }
 
@@ -252,13 +254,26 @@ func (s *Server) updateGroupSession(ctx context.Context, in *updateGroupSessionI
 	if _, _, _, err := s.requireMember(ctx, in.Session.Value, in.ID); err != nil {
 		return nil, err
 	}
-	roster, err := s.sessionRosterIDs(ctx, in.ID, in.Body.MemberIDs)
-	if err != nil {
-		return nil, err
-	}
 	session, err := s.requireActiveSession(ctx, in.ID)
 	if err != nil {
 		return nil, err
+	}
+	var roster []int64
+	switch {
+	case in.Body.AddUserID != nil || in.Body.RemoveUserID != nil:
+		if in.Body.AddUserID != nil {
+			if _, rosterErr := s.finderRoster(ctx, in.ID, strconv.FormatInt(*in.Body.AddUserID, 10)); rosterErr != nil {
+				return nil, rosterErr
+			}
+		}
+	case len(in.Body.MemberIDs) > 0:
+		var rosterErr error
+		roster, rosterErr = s.sessionRosterIDs(ctx, in.ID, in.Body.MemberIDs)
+		if rosterErr != nil {
+			return nil, rosterErr
+		}
+	default:
+		return nil, huma.Error400BadRequest("memberIds, addUserId, or removeUserId required")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -266,8 +281,25 @@ func (s *Server) updateGroupSession(ctx context.Context, in *updateGroupSessionI
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	if err := replaceSessionRoster(ctx, q, session.ID, roster); err != nil {
-		return nil, err
+	switch {
+	case in.Body.AddUserID != nil || in.Body.RemoveUserID != nil:
+		if in.Body.AddUserID != nil {
+			if err := q.InsertGroupSessionRosterMember(ctx, gendb.InsertGroupSessionRosterMemberParams{
+				SessionID: session.ID,
+				UserID:    *in.Body.AddUserID,
+			}); err != nil {
+				return nil, huma.Error500InternalServerError("session update failed")
+			}
+		}
+		if in.Body.RemoveUserID != nil {
+			if err := removeSessionRosterMember(ctx, q, session.ID, *in.Body.RemoveUserID); err != nil {
+				return nil, err
+			}
+		}
+	default:
+		if err := replaceSessionRoster(ctx, q, session.ID, roster); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, huma.Error500InternalServerError("session update failed")
@@ -310,7 +342,7 @@ func (s *Server) putGroupSessionSignal(ctx context.Context, in *putGroupSessionS
 	if signal != "boost" && signal != "veto" {
 		return nil, huma.Error400BadRequest("signal must be boost or veto")
 	}
-	session, err := s.requireActiveSession(ctx, in.ID)
+	session, err := s.requireRosterSession(ctx, in.ID, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -335,7 +367,7 @@ func (s *Server) clearGroupSessionSignal(ctx context.Context, in *groupSessionGa
 	if err != nil {
 		return nil, err
 	}
-	session, err := s.requireActiveSession(ctx, in.ID)
+	session, err := s.requireRosterSession(ctx, in.ID, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +389,7 @@ func (s *Server) proposeGroupSessionGame(ctx context.Context, in *proposeGroupSe
 	if err := s.requirePoolGame(ctx, in.ID, in.Body.GameID); err != nil {
 		return nil, err
 	}
-	session, err := s.requireActiveSession(ctx, in.ID)
+	session, err := s.requireRosterSession(ctx, in.ID, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -376,10 +408,11 @@ func (s *Server) proposeGroupSessionGame(ctx context.Context, in *proposeGroupSe
 }
 
 func (s *Server) clearGroupSessionProposal(ctx context.Context, in *groupIDInput) (*groupSessionOutput, error) {
-	if _, _, _, err := s.requireMember(ctx, in.Session.Value, in.ID); err != nil {
+	user, _, _, err := s.requireMember(ctx, in.Session.Value, in.ID)
+	if err != nil {
 		return nil, err
 	}
-	session, err := s.requireActiveSession(ctx, in.ID)
+	session, err := s.requireRosterSession(ctx, in.ID, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +427,8 @@ func (s *Server) clearGroupSessionProposal(ctx context.Context, in *groupIDInput
 }
 
 func (s *Server) confirmGroupSession(ctx context.Context, in *groupIDInput) (*groupSessionOutput, error) {
-	if _, _, _, err := s.requireMember(ctx, in.Session.Value, in.ID); err != nil {
+	user, _, _, err := s.requireMember(ctx, in.Session.Value, in.ID)
+	if err != nil {
 		return nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -410,6 +444,9 @@ func (s *Server) confirmGroupSession(ctx context.Context, in *groupIDInput) (*gr
 	}
 	if session == nil {
 		return nil, huma.Error404NotFound("no active session")
+	}
+	if err := s.requireOnRoster(ctx, q, session.ID, user.ID); err != nil {
+		return nil, err
 	}
 	if !session.ProposedGameID.Valid {
 		return nil, huma.Error400BadRequest("session has no proposed Game")
@@ -548,6 +585,30 @@ func (s *Server) requireActiveSession(ctx context.Context, groupID int64) (gendb
 	return *session, nil
 }
 
+func (s *Server) requireRosterSession(ctx context.Context, groupID, userID int64) (gendb.GroupSession, error) {
+	session, err := s.requireActiveSession(ctx, groupID)
+	if err != nil {
+		return gendb.GroupSession{}, err
+	}
+	if err := s.requireOnRoster(ctx, s.q, session.ID, userID); err != nil {
+		return gendb.GroupSession{}, err
+	}
+	return session, nil
+}
+
+func (s *Server) requireOnRoster(ctx context.Context, q *gendb.Queries, sessionID, userID int64) error {
+	roster, err := q.ListGroupSessionRoster(ctx, sessionID)
+	if err != nil {
+		return huma.Error500InternalServerError("session lookup failed")
+	}
+	for _, id := range roster {
+		if id == userID {
+			return nil
+		}
+	}
+	return huma.Error403Forbidden("join the Session roster first")
+}
+
 func (s *Server) activeSession(ctx context.Context, q *gendb.Queries, groupID int64) (*gendb.GroupSession, error) {
 	session, err := q.GetActiveGroupSession(ctx, groupID)
 	if err != nil {
@@ -599,6 +660,28 @@ func replaceSessionRoster(ctx context.Context, q *gendb.Queries, sessionID int64
 		}); err != nil {
 			return huma.Error500InternalServerError("session update failed")
 		}
+	}
+	if err := q.DeleteGroupSessionSignalsNotOnRoster(ctx, gendb.DeleteGroupSessionSignalsNotOnRosterParams{
+		SessionID:       sessionID,
+		RosterSessionID: sessionID,
+	}); err != nil {
+		return huma.Error500InternalServerError("session update failed")
+	}
+	return nil
+}
+
+func removeSessionRosterMember(ctx context.Context, q *gendb.Queries, sessionID, userID int64) error {
+	if err := q.DeleteGroupSessionRosterMember(ctx, gendb.DeleteGroupSessionRosterMemberParams{
+		SessionID: sessionID,
+		UserID:    userID,
+	}); err != nil {
+		return huma.Error500InternalServerError("session update failed")
+	}
+	if err := q.DeleteGroupSessionSignalsForMember(ctx, gendb.DeleteGroupSessionSignalsForMemberParams{
+		SessionID: sessionID,
+		UserID:    userID,
+	}); err != nil {
+		return huma.Error500InternalServerError("session update failed")
 	}
 	return nil
 }

@@ -1288,7 +1288,10 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
             rosterCoverage = roster.length;
           }
           const session = sessionFor(groupId);
-          const signals = session.active ? (session.signals ?? []) : [];
+          const rosterIds = session.active ? (session.roster ?? []) : [];
+          const signals = session.active
+            ? (session.signals ?? []).filter((signal) => rosterIds.includes(signal.userId))
+            : [];
           const item: SessionFinderItem = {
             ...game,
             rosterSize: roster.length,
@@ -1372,8 +1375,30 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       if (!current.active) {
         return errorResponse(404, "Not Found", "no active session");
       }
-      const parsed = parseBody<{ memberIds?: number[] }>(raw);
-      current.roster = parsed.memberIds ?? current.roster;
+      const parsed = parseBody<{
+        memberIds?: number[];
+        addUserId?: number;
+        removeUserId?: number;
+      }>(raw);
+      let roster = current.roster ?? [];
+      if (parsed.addUserId) {
+        if (!roster.includes(parsed.addUserId)) {
+          roster = [...roster, parsed.addUserId];
+        }
+      }
+      if (parsed.removeUserId) {
+        roster = roster.filter((id) => id !== parsed.removeUserId);
+        current.signals = (current.signals ?? []).filter(
+          (signal) => signal.userId !== parsed.removeUserId,
+        );
+      }
+      if (parsed.memberIds) {
+        roster = parsed.memberIds;
+        current.signals = (current.signals ?? []).filter((signal) =>
+          roster.includes(signal.userId),
+        );
+      }
+      current.roster = roster;
       sessions[groupId] = current;
       return jsonResponse(200, current);
     }
@@ -1391,6 +1416,9 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const current = sessionFor(groupId);
       if (!current.active) {
         return errorResponse(404, "Not Found", "no active session");
+      }
+      if (!(current.roster ?? []).includes(currentUser.id)) {
+        return errorResponse(403, "Forbidden", "join the Session roster first");
       }
       const nextSignals = (current.signals ?? []).filter(
         (signal) => !(signal.userId === currentUser.id && signal.gameId === gameId),

@@ -110,6 +110,26 @@ func (q *Queries) DeleteGroupSessionSignalsForMember(ctx context.Context, arg De
 	return err
 }
 
+const deleteGroupSessionSignalsNotOnRoster = `-- name: DeleteGroupSessionSignalsNotOnRoster :exec
+DELETE FROM group_session_signals
+WHERE group_session_signals.session_id = ?1
+  AND group_session_signals.user_id NOT IN (
+    SELECT group_session_roster.user_id
+    FROM group_session_roster
+    WHERE group_session_roster.session_id = ?2
+  )
+`
+
+type DeleteGroupSessionSignalsNotOnRosterParams struct {
+	SessionID       int64 `json:"session_id"`
+	RosterSessionID int64 `json:"roster_session_id"`
+}
+
+func (q *Queries) DeleteGroupSessionSignalsNotOnRoster(ctx context.Context, arg DeleteGroupSessionSignalsNotOnRosterParams) error {
+	_, err := q.db.ExecContext(ctx, deleteGroupSessionSignalsNotOnRoster, arg.SessionID, arg.RosterSessionID)
+	return err
+}
+
 const getActiveGroupSession = `-- name: GetActiveGroupSession :one
 SELECT id, group_id, created_by_user_id, status, proposed_game_id, proposed_by_user_id, decided_game_id, expires_at, created_at, closed_at
 FROM group_sessions
