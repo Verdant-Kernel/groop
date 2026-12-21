@@ -118,6 +118,7 @@ jobs:
           tofu show -no-color tfplan > plan.txt
           bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted "$RUNNER_TEMP/tofu-plan.log"
           bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted plan.txt
+          bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" summarize-plan tfplan > "$RUNNER_TEMP/plan-summary.md"
           tfplan_uri="gs://${TFSTATE_BUCKET}/cd/${GITHUB_RUN_ID}/tfplan"
           gcloud storage cp tfplan "$tfplan_uri"
           rm -f tfplan
@@ -128,6 +129,8 @@ jobs:
         run: |
           {
             echo "## Tofu plan"
+            echo
+            cat "$RUNNER_TEMP/plan-summary.md"
             echo
             echo "Review this plan, then approve the \`production\` Environment to apply this saved plan and deploy."
             echo

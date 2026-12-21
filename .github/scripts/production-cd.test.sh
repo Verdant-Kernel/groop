@@ -249,3 +249,96 @@ write_planned_allowlist "dr.horv@gmail.com"
 expect_fail "failed Cloud Run read does not assume the default allowlist" bash -c '
   GCLOUD_DESCRIBE_FAIL=1 PLANNED_TOFU_JSON="$0/planned.json" PATH="$0/bin:$PATH" GCLOUD_LOG="$0/gcloud.log" bash "$1" assert-plan-allowlist "$0/tfplan"
 ' "$WORKDIR" "$SCRIPT"
+
+OLD_IMAGE="europe-north1-docker.pkg.dev/vk-groop/groop/groop@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+NEW_IMAGE="europe-north1-docker.pkg.dev/vk-groop/groop/groop@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+write_plan_changes() {
+  cat > "$WORKDIR/planned.json"
+}
+
+expect_summary() {
+  local name="$1" want="$2"
+  local out
+  : > "$WORKDIR/tfplan"
+  if ! out="$(PLANNED_TOFU_JSON="$WORKDIR/planned.json" PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" bash "$SCRIPT" summarize-plan "$WORKDIR/tfplan")"; then
+    echo "FAIL $name: summarize-plan failed: $out" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$out" | grep -Fq -- "$want"; then
+    echo "FAIL $name: expected summary to contain $want, got: $out" >&2
+    exit 1
+  fi
+  echo "ok $name"
+}
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_storage_bucket.litestream","change":{"actions":["no-op"],"before":{"name":"vk-groop-litestream"},"after":{"name":"vk-groop-litestream"}}},
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"scaling":[{"manual_instance_count":0,"min_instance_count":0}],"template":[{"containers":[{"image":"$OLD_IMAGE","env":[{"name":"SESSION_SECRET","value":"super-secret"}]}]}]},
+    "after":{"scaling":[{"manual_instance_count":null,"min_instance_count":null}],"template":[{"containers":[{"image":"$NEW_IMAGE","env":[{"name":"SESSION_SECRET","value":"super-secret"}]}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "image and scaling drift is image-only" "**Image-only deploy.**"
+expect_summary "image-only summary names scaling drift" "provider drift"
+if PLANNED_TOFU_JSON="$WORKDIR/planned.json" PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" bash "$SCRIPT" summarize-plan "$WORKDIR/tfplan" | grep -Fq "super-secret"; then
+  echo "FAIL image-only summary leaked a secret value" >&2
+  exit 1
+fi
+echo "ok image-only summary does not print secret values"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"template":[{"containers":[{"image":"$NEW_IMAGE"}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "image change without drift is image-only" "**Image-only deploy.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"template":[{"containers":[{"image":"$OLD_IMAGE","env":[{"name":"EMAIL_ALLOWLIST","value":"ada@example.com"}]}]}]},
+    "after":{"template":[{"containers":[{"image":"$NEW_IMAGE","env":[{"name":"EMAIL_ALLOWLIST","value":"ada@example.com,bob@example.com"}]}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "allowlist change is not image-only" "**Review the full plan.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"template":[{"containers":[{"image":"$OLD_IMAGE"}],"scaling":[{"max_instance_count":1}]}]},
+    "after":{"template":[{"containers":[{"image":"$NEW_IMAGE"}],"scaling":[{"max_instance_count":2}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "max instances change is not image-only" "**Review the full plan.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["update"],
+    "before":{"template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after_unknown":{}}},
+  {"address":"google_cloud_scheduler_job.sync","change":{"actions":["update"],
+    "before":{"schedule":"0 0 * * *"},
+    "after":{"schedule":"0 1 * * *"},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "another resource change is not image-only" "**Review the full plan.**"
+
+write_plan_changes <<EOF
+{"resource_changes":[
+  {"address":"google_cloud_run_v2_service.app","change":{"actions":["no-op"],
+    "before":{"template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after":{"template":[{"containers":[{"image":"$OLD_IMAGE"}]}]},
+    "after_unknown":{}}}
+]}
+EOF
+expect_summary "empty plan is no changes" "**No changes.**"
