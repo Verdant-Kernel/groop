@@ -155,6 +155,7 @@ export function SessionFinderWorkspace({
         return;
       }
       if (result.data) {
+        onError(null);
         setFinderGames(result.data);
         const nextTags = [
           ...new Set(
@@ -356,6 +357,7 @@ export function SessionFinderWorkspace({
     } finally {
       endSessionWrite();
     }
+    await refreshFinder();
   }
 
   async function toggleSignal(gameId: number, signal: "boost" | "veto") {

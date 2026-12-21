@@ -181,6 +181,13 @@ func TestLeavingGroupRemovesSessionRosterAndSignals(t *testing.T) {
 	if ranked != nil && ranked.VetoCount != 0 {
 		t.Fatalf("leaving Member Veto still ranks: %+v", ranked)
 	}
+	stale := findFinderSignals(
+		listFinderSignals(t, srv.URL, ada, fmt.Sprintf("memberIds=%d,%d&ownership=any", adaID, blakeID)),
+		hell,
+	)
+	if stale == nil {
+		t.Fatal("stale memberIds after leave should still load Session Finder")
+	}
 }
 
 func TestTwoStepPickClearVsConfirmWritesPlayLog(t *testing.T) {
