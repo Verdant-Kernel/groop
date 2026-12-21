@@ -478,6 +478,39 @@ test("popping onto an Invite Link while signed in previews and joins the Group",
   expect(window.location.pathname).toBe("/invite/dev-invite");
 });
 
+test("reselecting the same development persona does not join the Invite Link again", async () => {
+  window.history.replaceState({}, "", "/invite/dev-invite");
+  const api = install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("invite-joined").textContent).toContain("Dev Group");
+  });
+  const joins = () =>
+    api.requests.filter(
+      (request) => request.method === "POST" && request.path === "/api/invites/dev-invite/join",
+    ).length;
+  const before = joins();
+  expect(before).toBeGreaterThan(0);
+
+  const loginCount = () =>
+    api.requests.filter((request) => request.method === "POST" && request.path === "/api/dev/login")
+      .length;
+  const groupsCount = () =>
+    api.requests.filter((request) => request.method === "GET" && request.path === "/api/groups")
+      .length;
+  const loginsBefore = loginCount();
+  const groupsBefore = groupsCount();
+
+  fireEvent.click(screen.getByTestId("sidebar-dev-user-ada"));
+  await waitFor(() => {
+    expect(loginCount()).toBeGreaterThan(loginsBefore);
+    expect(groupsCount()).toBeGreaterThan(groupsBefore);
+    expect(screen.getByTestId("invite-joined").textContent).toContain("Dev Group");
+  });
+  expect(joins()).toBe(before);
+});
+
 test("Settings Steam connect updates the sidebar Steam status", async () => {
   install({ signedIn: ada });
   render(<App />);

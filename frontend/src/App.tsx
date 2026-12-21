@@ -381,22 +381,23 @@ export function App() {
   }, [applyActiveGroup, loadGroupDetail, loadGroups, loadPlatformStatus]);
 
   useEffect(() => {
-    if (!user || !nav.inviteToken) {
+    const signedIn = userRef.current;
+    if (!signedIn || !nav.inviteToken) {
       clearInviteState();
       return;
     }
-    const inviteKey = `${user.id}:${nav.inviteToken}`;
+    const inviteKey = `${signedIn.id}:${nav.inviteToken}`;
     if (acceptedInviteKeyRef.current === inviteKey) {
       return;
     }
     acceptedInviteKeyRef.current = inviteKey;
     const gen = ++inviteGenRef.current;
-    void acceptInvite(nav.inviteToken, user, gen);
+    void acceptInvite(nav.inviteToken, signedIn, gen);
     return () => {
       inviteGenRef.current += 1;
       acceptedInviteKeyRef.current = null;
     };
-  }, [acceptInvite, clearInviteState, nav.inviteToken, user]);
+  }, [acceptInvite, clearInviteState, nav.inviteToken, user?.id]);
 
   useEffect(() => {
     if (!visibleGroupDetail) {
