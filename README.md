@@ -43,7 +43,7 @@ make docker-build
 3. Open a pull request against `main`. UI changes include hosted before and after screenshots in the PR Evidence section (`make pr-media` uploads to shared bucket `vk-repo-media`).
 4. Merge after the `check` CI job passes.
 
-GitHub Actions runs `make check` and `make docker-build` on every pull request and on pushes to `main`. The job also fails if `make gen` rewrites tracked files. After a successful `main` CI run, production CD waits for `production` Environment approval; see `deploy/README.md`.
+GitHub Actions runs `make check` and `make docker-build` on every pull request and on pushes to `main`. The job also fails if `make gen` rewrites tracked files. After a successful `main` CI run, production CD waits for `production` Environment approval; a newer successful `main` CI cancels an older CD that has not started applying. See `deploy/README.md`.
 
 ## Production
 

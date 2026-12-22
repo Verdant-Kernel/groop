@@ -9,10 +9,7 @@ on:
 permissions:
   contents: read
   id-token: write
-
-concurrency:
-  group: production
-  cancel-in-progress: false
+  actions: write
 
 env:
   GCP_PROJECT_ID: vk-groop
@@ -49,6 +46,11 @@ jobs:
         run: |
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$HEAD_SHA" origin/main
+
+      - name: Cancel superseded CD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/cancel-stale-cd.sh
 
       # Plan runs before production approval, so it cannot read Environment
       # variables. The same non-secret WIF identifiers are also stored on the
@@ -112,9 +114,9 @@ jobs:
         run: |
           set -euo pipefail
           export TF_VAR_image="${IMAGE}@${DIGEST}"
-          tofu init -input=false
+          tofu init -input=false -lock-timeout=10m
           # Keep plan output off the public job log until the redaction check passes.
-          tofu plan -input=false -no-color -out=tfplan > "$RUNNER_TEMP/tofu-plan.log"
+          tofu plan -input=false -lock-timeout=10m -no-color -out=tfplan > "$RUNNER_TEMP/tofu-plan.log"
           tofu show -no-color tfplan > plan.txt
           bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted "$RUNNER_TEMP/tofu-plan.log"
           bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-redacted plan.txt
@@ -152,6 +154,9 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -186,14 +191,14 @@ jobs:
         working-directory: ${{ env.TOFU_DIR }}
         run: |
           set -euo pipefail
-          tofu init -input=false
+          tofu init -input=false -lock-timeout=10m
           bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" assert-plan-allowlist tfplan
 
       - name: Apply the published Tofu plan
         working-directory: ${{ env.TOFU_DIR }}
         run: |
           set -euo pipefail
-          tofu init -input=false
+          tofu init -input=false -lock-timeout=10m
           bash "$GITHUB_WORKSPACE/.github/scripts/production-cd.sh" with-drain \
             bash "$GITHUB_WORKSPACE/.github/scripts/apply-drained-plan.sh"
 
