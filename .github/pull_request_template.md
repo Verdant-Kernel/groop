@@ -2,7 +2,7 @@
 
 ## Evidence
 
-UI changes: replace the placeholders with externally hosted Before and After viewport stills. GCS (`https://storage.googleapis.com/...`) and GitHub `user-attachments` URLs are valid.
+UI changes: replace the placeholders with externally hosted Before and After viewport stills from `make pr-media` (`https://storage.googleapis.com/vk-repo-media/groop/...`). GitHub `user-attachments` URLs are also valid.
 Other changes: test output is enough.
 
 ![Before](...)

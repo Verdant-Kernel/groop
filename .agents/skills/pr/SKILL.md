@@ -165,7 +165,7 @@ Capture each changed screen and each new interaction state (hover only if the ch
 
 1. Run `make dev` with clean, seeded `DEV_MODE` fixtures.
 2. Capture viewport-only stills (and optional ≤ 15s silent clips) into `/tmp/pr-media/`.
-3. Run `make pr-media PREFIX=<branch-or-issue> FILES="/tmp/pr-media/..."` and copy the printed Markdown snippets into the PR `## Evidence` section.
+3. Run `make pr-media PREFIX=<branch-or-issue> FILES="/tmp/pr-media/..."` to upload into shared bucket `vk-repo-media` under `groop/<prefix>/`, then copy the printed Markdown snippets into the PR `## Evidence` section.
 4. Verify `git status` contains no untracked or staged media binaries before pushing.
 
 Keep tests in Evidence as well.

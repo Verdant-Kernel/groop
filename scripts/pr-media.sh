@@ -7,7 +7,7 @@ die() {
   exit 1
 }
 
-PR_MEDIA_BUCKET="${PR_MEDIA_BUCKET:-verdantkernel-groop-pr-media}"
+PR_MEDIA_BUCKET="${PR_MEDIA_BUCKET:-vk-repo-media}"
 FILES="${FILES:-}"
 PREFIX="${PREFIX:-}"
 
@@ -38,7 +38,7 @@ if [[ -z "$PREFIX" ]]; then
   [[ "$PREFIX" != "HEAD" ]] || die "detached HEAD: set PREFIX"
 fi
 
-# Keep a single GCS prefix segment (issue-38/...), including when the git branch contains /.
+# Keep a single GCS context segment (issue-38/...), including when the git branch contains /.
 PREFIX="${PREFIX//[!A-Za-z0-9._-]/-}"
 while [[ "$PREFIX" == *--* ]]; do
   PREFIX="${PREFIX//--/-}"
@@ -54,7 +54,7 @@ for file in "${files[@]}"; do
   ext="${basename##*.}"
   ext="$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')"
   label="${basename%.*}"
-  key="${PREFIX}/${TIMESTAMP}-${basename}"
+  key="groop/${PREFIX}/${TIMESTAMP}-${basename}"
 
   gcloud storage cp "$file" "gs://${PR_MEDIA_BUCKET}/${key}"
 

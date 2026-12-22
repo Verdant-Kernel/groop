@@ -64,13 +64,13 @@ printf 'png-bytes' > "$WORKDIR/after.png"
 : > "$WORKDIR/gcloud.log"
 png_out="$(
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
-    PR_MEDIA_BUCKET="verdantkernel-groop-pr-media" PREFIX="issue-76" \
+    PR_MEDIA_BUCKET="vk-repo-media" PREFIX="issue-76" \
     FILES="$WORKDIR/after.png" bash "$SCRIPT"
 )"
-grep -qx "storage cp $WORKDIR/after.png gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-after.png" \
+grep -qx "storage cp $WORKDIR/after.png gs://vk-repo-media/groop/issue-76/20261222-143012-after.png" \
   "$WORKDIR/gcloud.log" \
   || fail "png upload used the wrong gcloud args: $(cat "$WORKDIR/gcloud.log")"
-[[ "$png_out" == '![after](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-after.png)' ]] \
+[[ "$png_out" == '![after](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-after.png)' ]] \
   || fail "png markdown mismatch: $png_out"
 ok "png upload prints image markdown"
 
@@ -78,13 +78,13 @@ printf 'mp4-bytes' > "$WORKDIR/clip.mp4"
 : > "$WORKDIR/gcloud.log"
 mp4_out="$(
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
-    PR_MEDIA_BUCKET="verdantkernel-groop-pr-media" PREFIX="issue-76" \
+    PR_MEDIA_BUCKET="vk-repo-media" PREFIX="issue-76" \
     FILES="$WORKDIR/clip.mp4" bash "$SCRIPT"
 )"
-grep -qx "storage cp $WORKDIR/clip.mp4 gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.mp4" \
+grep -qx "storage cp $WORKDIR/clip.mp4 gs://vk-repo-media/groop/issue-76/20261222-143012-clip.mp4" \
   "$WORKDIR/gcloud.log" \
   || fail "mp4 upload used the wrong gcloud args: $(cat "$WORKDIR/gcloud.log")"
-[[ "$mp4_out" == '[clip](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.mp4)' ]] \
+[[ "$mp4_out" == '[clip](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-clip.mp4)' ]] \
   || fail "mp4 markdown mismatch: $mp4_out"
 ok "mp4 upload prints a markdown link"
 
@@ -94,13 +94,13 @@ git -C "$WORKDIR/repo" -c user.email=test@example.com -c user.name=test commit -
 prefix_out="$(
   cd "$WORKDIR/repo"
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
-    PR_MEDIA_BUCKET="verdantkernel-groop-pr-media" \
+    PR_MEDIA_BUCKET="vk-repo-media" \
     FILES="$WORKDIR/after.png" bash "$SCRIPT"
 )"
-grep -qx "storage cp $WORKDIR/after.png gs://verdantkernel-groop-pr-media/t3-implement-issue-76-spec/20261222-143012-after.png" \
+grep -qx "storage cp $WORKDIR/after.png gs://vk-repo-media/groop/t3-implement-issue-76-spec/20261222-143012-after.png" \
   "$WORKDIR/gcloud.log" \
   || fail "default PREFIX did not sanitize the git branch: $(cat "$WORKDIR/gcloud.log")"
-[[ "$prefix_out" == '![after](https://storage.googleapis.com/verdantkernel-groop-pr-media/t3-implement-issue-76-spec/20261222-143012-after.png)' ]] \
+[[ "$prefix_out" == '![after](https://storage.googleapis.com/vk-repo-media/groop/t3-implement-issue-76-spec/20261222-143012-after.png)' ]] \
   || fail "sanitized PREFIX markdown mismatch: $prefix_out"
 ok "default PREFIX sanitizes the current git branch"
 
@@ -116,10 +116,10 @@ unsafe_out="$(
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
     PREFIX="issue 38/foo" FILES="$WORKDIR/after.png" bash "$SCRIPT"
 )"
-grep -qx "storage cp $WORKDIR/after.png gs://verdantkernel-groop-pr-media/issue-38-foo/20261222-143012-after.png" \
+grep -qx "storage cp $WORKDIR/after.png gs://vk-repo-media/groop/issue-38-foo/20261222-143012-after.png" \
   "$WORKDIR/gcloud.log" \
   || fail "explicit PREFIX was not sanitized to one segment: $(cat "$WORKDIR/gcloud.log")"
-[[ "$unsafe_out" == '![after](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-38-foo/20261222-143012-after.png)' ]] \
+[[ "$unsafe_out" == '![after](https://storage.googleapis.com/vk-repo-media/groop/issue-38-foo/20261222-143012-after.png)' ]] \
   || fail "sanitized explicit PREFIX markdown mismatch: $unsafe_out"
 ok "explicit PREFIX is sanitized to one segment"
 
@@ -129,12 +129,12 @@ default_bucket_out="$(
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
     PREFIX="issue-76" FILES="$WORKDIR/after.png" bash "$SCRIPT"
 )"
-grep -qx "storage cp $WORKDIR/after.png gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-after.png" \
+grep -qx "storage cp $WORKDIR/after.png gs://vk-repo-media/groop/issue-76/20261222-143012-after.png" \
   "$WORKDIR/gcloud.log" \
   || fail "default bucket was not used: $(cat "$WORKDIR/gcloud.log")"
-[[ "$default_bucket_out" == '![after](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-after.png)' ]] \
+[[ "$default_bucket_out" == '![after](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-after.png)' ]] \
   || fail "default bucket markdown mismatch: $default_bucket_out"
-ok "default bucket is verdantkernel-groop-pr-media"
+ok "default bucket is vk-repo-media"
 
 printf 'nope' > "$WORKDIR/notes.txt"
 : > "$WORKDIR/gcloud.log"
@@ -152,10 +152,10 @@ for image in jpg jpeg webp gif PNG; do
     PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
       PREFIX="issue-76" FILES="$WORKDIR/shot.$image" bash "$SCRIPT"
   )"
-  grep -qx "storage cp $WORKDIR/shot.$image gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-shot.$image" \
+  grep -qx "storage cp $WORKDIR/shot.$image gs://vk-repo-media/groop/issue-76/20261222-143012-shot.$image" \
     "$WORKDIR/gcloud.log" \
     || fail "$image upload used the wrong gcloud args: $(cat "$WORKDIR/gcloud.log")"
-  [[ "$image_out" == "![shot](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-shot.$image)" ]] \
+  [[ "$image_out" == "![shot](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-shot.$image)" ]] \
     || fail "$image markdown mismatch: $image_out"
 done
 ok "remaining image types print image markdown"
@@ -167,10 +167,10 @@ for video in mov webm; do
     PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
       PREFIX="issue-76" FILES="$WORKDIR/clip.$video" bash "$SCRIPT"
   )"
-  grep -qx "storage cp $WORKDIR/clip.$video gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.$video" \
+  grep -qx "storage cp $WORKDIR/clip.$video gs://vk-repo-media/groop/issue-76/20261222-143012-clip.$video" \
     "$WORKDIR/gcloud.log" \
     || fail "$video upload used the wrong gcloud args: $(cat "$WORKDIR/gcloud.log")"
-  [[ "$video_out" == "[clip](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.$video)" ]] \
+  [[ "$video_out" == "[clip](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-clip.$video)" ]] \
     || fail "$video markdown mismatch: $video_out"
 done
 ok "remaining video types print markdown links"
@@ -180,15 +180,15 @@ make_out="$(
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
     make --no-print-directory -C "$ROOT" pr-media PREFIX="issue-76" FILES="$WORKDIR/after.png $WORKDIR/clip.mp4"
 )"
-grep -qx "storage cp $WORKDIR/after.png gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-after.png" \
+grep -qx "storage cp $WORKDIR/after.png gs://vk-repo-media/groop/issue-76/20261222-143012-after.png" \
   "$WORKDIR/gcloud.log" \
   || fail "make pr-media did not upload the png: $(cat "$WORKDIR/gcloud.log")"
-grep -qx "storage cp $WORKDIR/clip.mp4 gs://verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.mp4" \
+grep -qx "storage cp $WORKDIR/clip.mp4 gs://vk-repo-media/groop/issue-76/20261222-143012-clip.mp4" \
   "$WORKDIR/gcloud.log" \
   || fail "make pr-media did not upload the mp4: $(cat "$WORKDIR/gcloud.log")"
-printf '%s\n' "$make_out" | grep -Fqx '![after](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-after.png)' \
+printf '%s\n' "$make_out" | grep -Fqx '![after](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-after.png)' \
   || fail "make pr-media png markdown missing: $make_out"
-printf '%s\n' "$make_out" | grep -Fqx '[clip](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.mp4)' \
+printf '%s\n' "$make_out" | grep -Fqx '[clip](https://storage.googleapis.com/vk-repo-media/groop/issue-76/20261222-143012-clip.mp4)' \
   || fail "make pr-media mp4 markdown missing: $make_out"
 ok "make pr-media uploads FILES and prints markdown"
 

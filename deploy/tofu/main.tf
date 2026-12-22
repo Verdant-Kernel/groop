@@ -57,32 +57,6 @@ resource "google_storage_bucket" "litestream" {
   depends_on = [google_project_service.services]
 }
 
-resource "google_storage_bucket" "pr_media" {
-  name                        = var.pr_media_bucket_name
-  location                    = "us-east1"
-  storage_class               = "STANDARD"
-  uniform_bucket_level_access = true
-  force_destroy               = false
-  public_access_prevention    = "inherited"
-
-  lifecycle_rule {
-    condition {
-      age = 180
-    }
-    action {
-      type = "Delete"
-    }
-  }
-
-  depends_on = [google_project_service.services]
-}
-
-resource "google_storage_bucket_iam_member" "pr_media_public_read" {
-  bucket = google_storage_bucket.pr_media.name
-  role   = "roles/storage.objectViewer"
-  member = "allUsers"
-}
-
 resource "google_artifact_registry_repository" "images" {
   location      = var.region
   repository_id = var.service_name

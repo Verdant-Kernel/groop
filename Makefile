@@ -1,6 +1,6 @@
 .PHONY: install gen check dev dev-live docker-build pr-media
 
-PR_MEDIA_BUCKET ?= verdantkernel-groop-pr-media
+PR_MEDIA_BUCKET ?= vk-repo-media
 
 install:
 	cd frontend && bun install

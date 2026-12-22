@@ -38,7 +38,7 @@ This repository is a single-repo full-stack web application designed for autonom
    - **High-Level Ingestion Pattern**: Because production runs on Cloud Run (where CPU is throttled outside active HTTP requests), never spawn detached background polling goroutines. Expose data ingestion and refresh workflows via bounded, request-scoped service methods and authenticated internal trigger endpoints (e.g., `POST /api/internal/sync`) that Cloud Scheduler can invoke periodically.
 
 6. **Production Hosting & Persistence (`europe-north1`)**:
-   - Region: `europe-north1` (Cloud Run Tier-1 Always Free eligible; GCS bucket co-located in `europe-north1` for low-latency backups). Production Cloud Run and Litestream stay in `europe-north1`; the public PR-media bucket is in `us-east1` because issue #76 requires it for Always Free storage.
+   - Region: `europe-north1` (Cloud Run Tier-1 Always Free eligible; GCS bucket co-located in `europe-north1` for low-latency backups).
    - Cloud Run configured with `max_instance_count = 1` so only one writer ever accesses the SQLite file. Production deploys drain the current instance before starting a new revision, because Cloud Run otherwise overlaps writers.
    - Production container entrypoint runs Litestream (`litestream replicate -exec "/app/server" -config /etc/litestream.yml`) with `sync-interval: 1s` and `shutdown-sync-timeout: 8s`. The Go server handles `SIGTERM` by shutting down HTTP and closing SQLite before Litestream’s final sync, which must finish inside Cloud Run’s 10-second `SIGTERM` window. Cloud Run stays on request-based billing (`cpu_idle = true`, `min_instance_count = 0`).
 
