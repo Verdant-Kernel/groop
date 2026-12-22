@@ -605,9 +605,13 @@ wait_for_cloud_run_drain() {
   local timeout="${DRAIN_WAIT_SECONDS:-90}"
   local poll="${DRAIN_POLL_SECONDS:-2}"
   local grace="${DRAIN_IDLE_GRACE_SECONDS:-15}"
-  # Consecutive zero/empty Monitoring samples after --scaling=0 prove the writer is gone
+  # Consecutive zero/empty Monitoring samples after a writer was seen prove it is gone
   # even when Litestream never logs "shut down" (failed flush on an older image).
+  # Do not use this streak to skip idle grace when no writer was observed.
   local zero_needed="${DRAIN_ZERO_POLLS:-3}"
+  if (( zero_needed < 1 )); then
+    zero_needed=1
+  fi
   local deadline=$((SECONDS + timeout))
   local grace_at=$((SECONDS + grace))
   local shut_rc count_rc count saw_writer=0 zero_streak=0
@@ -647,12 +651,8 @@ wait_for_cloud_run_drain() {
       fi
     fi
     # Writer gone: stable zeros beat a sticky saw_writer latch when flush was not logged.
-    if (( zero_streak >= zero_needed )); then
-      if (( saw_writer == 1 )); then
-        echo "Cloud Run drained after instance_count stayed 0 (Litestream shutdown not observed; last flush not proved)"
-      else
-        echo "Cloud Run already had no running instance"
-      fi
+    if (( saw_writer == 1 && zero_streak >= zero_needed )); then
+      echo "Cloud Run drained after instance_count stayed 0 (Litestream shutdown not observed; last flush not proved)"
       return 0
     fi
     sleep "$poll"

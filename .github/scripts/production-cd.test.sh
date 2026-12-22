@@ -728,6 +728,27 @@ echo "ok stable instance_count 0 after writer applies with flush warning"
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
 set +e
+early_idle_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=30 DRAIN_ZERO_POLLS=3 \
+    GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=empty \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+early_idle_status=$?
+set -e
+if [[ "$early_idle_status" -eq 0 ]]; then
+  echo "FAIL zero streak must not skip idle grace when no writer was seen, got: $early_idle_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran before idle grace without a writer" >&2
+  exit 1
+fi
+echo "ok zero streak without writer still waits for idle grace"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
 metric_fail_out="$(
   PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
     DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 \
