@@ -191,3 +191,17 @@ printf '%s\n' "$make_out" | grep -Fqx '![after](https://storage.googleapis.com/v
 printf '%s\n' "$make_out" | grep -Fqx '[clip](https://storage.googleapis.com/verdantkernel-groop-pr-media/issue-76/20261222-143012-clip.mp4)' \
   || fail "make pr-media mp4 markdown missing: $make_out"
 ok "make pr-media uploads FILES and prints markdown"
+
+mkdir -p "$WORKDIR/desktop" "$WORKDIR/mobile"
+printf 'desktop-bytes' > "$WORKDIR/desktop/after.png"
+printf 'mobile-bytes' > "$WORKDIR/mobile/after.png"
+: > "$WORKDIR/gcloud.log"
+if PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+  PREFIX="issue-76" FILES="$WORKDIR/desktop/after.png $WORKDIR/mobile/after.png" \
+  bash "$SCRIPT" >/dev/null 2>"$WORKDIR/err"; then
+  fail "duplicate file names must fail"
+fi
+[[ ! -s "$WORKDIR/gcloud.log" ]] || fail "duplicate file names must not call gcloud: $(cat "$WORKDIR/gcloud.log")"
+grep -qx 'duplicate file name: after.png' "$WORKDIR/err" \
+  || fail "duplicate file names must report the basename: $(cat "$WORKDIR/err")"
+ok "duplicate basenames are rejected before upload"

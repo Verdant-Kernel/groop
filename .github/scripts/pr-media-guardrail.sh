@@ -4,7 +4,7 @@ set -euo pipefail
 
 offenders=()
 
-while IFS= read -r path || [[ -n "${path:-}" ]]; do
+while IFS= read -r -d '' path || [[ -n "${path:-}" ]]; do
   [[ -n "$path" ]] || continue
   case "${path,,}" in
     *.png|*.jpg|*.jpeg|*.webp|*.gif|*.mp4|*.mov|*.webm)

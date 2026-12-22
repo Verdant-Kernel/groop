@@ -17,9 +17,14 @@ PREFIX="${PREFIX:-}"
 read -r -a files <<<"$FILES"
 [[ ${#files[@]} -gt 0 ]] || die "FILES is empty"
 
+seen_basenames=()
 for file in "${files[@]}"; do
   [[ -f "$file" ]] || die "file does not exist: $file"
   basename="${file##*/}"
+  for seen in "${seen_basenames[@]}"; do
+    [[ "$seen" != "$basename" ]] || die "duplicate file name: $basename"
+  done
+  seen_basenames+=("$basename")
   ext="${basename##*.}"
   ext="$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')"
   case "$ext" in
