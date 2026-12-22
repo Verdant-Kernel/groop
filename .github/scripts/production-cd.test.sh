@@ -500,12 +500,23 @@ if [[ "${GCLOUD_METRIC_MODE:-count}" == "empty" ]]; then
   printf '{}\n'
   exit 0
 fi
-printf '{"timeSeries":[{"points":[{"value":{"int64Value":"%s"}}]}]}\n' \
-  "${GCLOUD_INSTANCE_COUNT:-0}"
+count="${GCLOUD_INSTANCE_COUNT:-0}"
+if [[ -n "${GCLOUD_INSTANCE_COUNT_FILE:-}" && -f "${GCLOUD_INSTANCE_COUNT_FILE}" ]]; then
+  count="$(head -n 1 "${GCLOUD_INSTANCE_COUNT_FILE}")"
+  rest="$(tail -n +2 "${GCLOUD_INSTANCE_COUNT_FILE}" || true)"
+  if [[ -n "$rest" ]]; then
+    printf '%s\n' "$rest" > "${GCLOUD_INSTANCE_COUNT_FILE}"
+  else
+    # Stick on the last sample so a short wait still sees stable zeros.
+    printf '%s\n' "$count" > "${GCLOUD_INSTANCE_COUNT_FILE}"
+  fi
+fi
+printf '{"timeSeries":[{"points":[{"value":{"int64Value":"%s"}}]}]}\n' "$count"
 EOF
 chmod +x "$WORKDIR/bin/curl"
 export DRAIN_IAM_WAIT_SECONDS=0
 export DRAIN_RESTORE_RETRY_SECONDS=0
+export DRAIN_ZERO_POLLS=3
 export GCLOUD_INSTANCE_COUNT=0
 export GCLOUD_METRIC_MODE=count
 
@@ -686,6 +697,54 @@ if grep -q applied "$WORKDIR/apply.log"; then
   exit 1
 fi
 echo "ok instance_count>0 without shut log aborts apply"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+printf '1\n0\n0\n0\n' > "$WORKDIR/instance-counts"
+set +e
+writer_then_zero_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=5 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=0 DRAIN_ZERO_POLLS=3 \
+    GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=count \
+    GCLOUD_INSTANCE_COUNT_FILE="$WORKDIR/instance-counts" \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+writer_then_zero_status=$?
+set -e
+if [[ "$writer_then_zero_status" -ne 0 ]]; then
+  echo "FAIL stable zeros after a writer should apply, got: $writer_then_zero_out" >&2
+  exit 1
+fi
+grep -q applied "$WORKDIR/apply.log" || {
+  echo "FAIL stable-zero drain did not apply" >&2
+  exit 1
+}
+if ! printf '%s\n' "$writer_then_zero_out" | grep -q 'last flush not proved'; then
+  echo "FAIL stable-zero path should warn that flush was not proved: $writer_then_zero_out" >&2
+  exit 1
+fi
+echo "ok stable instance_count 0 after writer applies with flush warning"
+
+: > "$WORKDIR/gcloud.log"
+: > "$WORKDIR/apply.log"
+set +e
+early_idle_out="$(
+  PATH="$WORKDIR/bin:$PATH" GCLOUD_LOG="$WORKDIR/gcloud.log" \
+    DRAIN_WAIT_SECONDS=1 DRAIN_POLL_SECONDS=0 DRAIN_IDLE_GRACE_SECONDS=30 DRAIN_ZERO_POLLS=3 \
+    GCLOUD_LOGS_MODE=idle GCLOUD_METRIC_MODE=empty \
+    bash "$SCRIPT" with-drain bash -c "echo applied >> \"$WORKDIR/apply.log\"" 2>&1
+)"
+early_idle_status=$?
+set -e
+if [[ "$early_idle_status" -eq 0 ]]; then
+  echo "FAIL zero streak must not skip idle grace when no writer was seen, got: $early_idle_out" >&2
+  exit 1
+fi
+if grep -q applied "$WORKDIR/apply.log"; then
+  echo "FAIL apply ran before idle grace without a writer" >&2
+  exit 1
+fi
+echo "ok zero streak without writer still waits for idle grace"
 
 : > "$WORKDIR/gcloud.log"
 : > "$WORKDIR/apply.log"
