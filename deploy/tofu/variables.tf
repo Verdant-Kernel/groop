@@ -38,6 +38,12 @@ variable "litestream_bucket_name" {
   default     = "vk-groop-litestream"
 }
 
+variable "pr_media_bucket_name" {
+  description = "Public GCS bucket for PR screenshots and recordings in us-east1."
+  type        = string
+  default     = "verdantkernel-groop-pr-media"
+}
+
 variable "tfstate_bucket_name" {
   description = "GCS bucket that stores Tofu state. Created during bootstrap, not by this stack."
   type        = string
