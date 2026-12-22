@@ -654,6 +654,11 @@ ensure_drain_log_access() {
   if ! printf '%s' "$perms" | grep -q 'logging.logEntries.list'; then
     missing+=(logging.logEntries.list)
   fi
+  # gcloud logging read resolves log views; logEntries.list alone returns
+  # "Permission denied for all log views".
+  if ! printf '%s' "$perms" | grep -q 'logging.views.access'; then
+    missing+=(logging.views.access)
+  fi
   if ! printf '%s' "$perms" | grep -q 'monitoring.timeSeries.list'; then
     missing+=(monitoring.timeSeries.list)
   fi
