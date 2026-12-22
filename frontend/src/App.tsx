@@ -33,6 +33,8 @@ import {
   DevUserButtons,
   formatDomainLabel,
   formatTimestamp,
+  GroopLockup,
+  GroopMark,
   LabeledIcon,
   LOGIN_PROVIDERS,
   providerLabel,
@@ -517,6 +519,7 @@ export function App() {
   if (!ready) {
     return (
       <main className="boot" data-testid="app-loading">
+        <GroopMark size={28} role="img" aria-label="Groop" />
         Loading…
       </main>
     );
@@ -527,7 +530,7 @@ export function App() {
     return (
       <main className="sign-in" data-testid="sign-in-screen">
         <div className="sign-in-card">
-          <p className="brand">Groop</p>
+          <GroopLockup className="brand" size={26} />
           <h1>Sign in</h1>
           <p className="lede">
             {nav.inviteToken
@@ -589,10 +592,10 @@ export function App() {
         >
           Menu
         </button>
-        <span className="brand">Groop</span>
+        <GroopLockup className="brand" size={22} />
       </header>
       <aside className="sidebar" data-testid="sidebar">
-        <div className="sidebar-brand">Groop</div>
+        <GroopLockup className="sidebar-brand" size={24} />
         <div className="group-switcher-wrap">
           <button
             type="button"

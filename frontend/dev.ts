@@ -21,6 +21,13 @@ Bun.serve({
       return Response.redirect(canonical, 302);
     }
     const url = new URL(req.url);
+    const publicName = url.pathname.replace(/^\//, "");
+    if (publicName && !publicName.includes("/") && !publicName.includes("..")) {
+      const publicFile = Bun.file(new URL(`./public/${publicName}`, import.meta.url));
+      if (await publicFile.exists()) {
+        return new Response(publicFile);
+      }
+    }
     if (
       url.pathname.startsWith("/api") ||
       url.pathname.startsWith("/docs") ||
