@@ -102,3 +102,27 @@ status=$?
 set -e
 [[ "$status" -ne 0 ]] || fail "NUL-delimited png before a text path must fail, got status $status: $out"
 ok "NUL-delimited png before a later text path fails"
+
+REPO_ROOT="$(cd "$ROOT/../.." && pwd)"
+grep -q 'git diff --name-only -z --diff-filter=AMR' "$REPO_ROOT/.github/workflows/ci.yml" \
+  || fail "CI must feed NUL-delimited git diff paths to the guardrail"
+ok "CI workflow uses git diff --name-only -z"
+
+FIXTURE="$(mktemp -d)"
+trap 'rm -rf "$FIXTURE"' EXIT
+git -C "$FIXTURE" init -q
+git -C "$FIXTURE" config user.email "guardrail@example.test"
+git -C "$FIXTURE" config user.name "Guardrail Test"
+printf 'base\n' > "$FIXTURE/README.md"
+git -C "$FIXTURE" add README.md
+git -C "$FIXTURE" commit -q -m "base"
+mkdir -p "$FIXTURE/evidence"
+printf 'png-bytes' > "$FIXTURE/evidence/after.png"
+git -C "$FIXTURE" add evidence/after.png
+git -C "$FIXTURE" commit -q -m "add screenshot"
+set +e
+out="$(git -C "$FIXTURE" diff --name-only -z --diff-filter=AMR HEAD~1...HEAD | bash "$SCRIPT" 2>&1)"
+status=$?
+set -e
+[[ "$status" -ne 0 ]] || fail "CI git diff -z pipeline must fail for a committed png, got status $status: $out"
+ok "CI git diff -z pipeline fails a committed png"
