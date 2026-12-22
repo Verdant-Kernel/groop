@@ -149,7 +149,7 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### Pull requests
 
-UI-changing pull requests include before and after screenshots in Evidence. Follow `.agents/skills/pr/SKILL.md`.
+UI-changing pull requests include hosted before and after screenshots in Evidence. Follow `.agents/skills/pr/SKILL.md`.
 
 ### Setup wizards
 
