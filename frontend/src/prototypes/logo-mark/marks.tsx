@@ -1,5 +1,5 @@
-// Prototype: five Groop mark alternatives at real sizes, switchable via ?logo=.
-// Throwaway — do not ship as-is.
+// Prototype: Groop mark as a venn cluster with one singled-out pick.
+// Not a face. Throwaway — do not ship as-is.
 
 export type LogoVariant = "A" | "B" | "C" | "D" | "E";
 
@@ -10,28 +10,28 @@ export const LOGO_VARIANTS: {
 }[] = [
   {
     id: "A",
-    name: "Baseline",
-    note: "Current mark. Head ring + shoulder path; reads as a frown at 16–28px.",
+    name: "Source venn",
+    note: "Closest to the generated art: pale members overlap, violet pick is translucent with a concentric ring.",
   },
   {
     id: "B",
-    name: "Faceless pick",
-    note: "Same cluster, violet pick with no person glyph. Nothing to frown.",
+    name: "Opaque pick",
+    note: "Same clover, but the violet pick is solid. Cleaner at 16px; less glass, still a singled-out set.",
   },
   {
     id: "C",
-    name: "Solid person",
-    note: "Filled white head + body on violet. No stroke face; reads as a member.",
+    name: "Ring stack",
+    note: "Stroke-only overlapping rings. The violet ring is the pick; no filled face-like disk.",
   },
   {
     id: "D",
-    name: "Overlapping oo",
-    note: "Two pale rings (the wordmark oo) with a violet pick ring. More abstract.",
+    name: "Soft multiply",
+    note: "All four circles share the same opacity so every lens shows. Stronger venn read.",
   },
   {
     id: "E",
-    name: "Three dots",
-    note: "Three pale members + one violet. Built for 16px favicon first.",
+    name: "Favicon clover",
+    note: "Tighter overlap and a thicker pick ring, tuned so 16px still reads as group + singled-out.",
   },
 ];
 
@@ -42,19 +42,35 @@ const MARK_PROPS = {
   focusable: false as const,
 };
 
+/** Shared clover geometry from the generated mark. */
+const L = { cx: 21, cy: 35, r: 16 };
+const R = { cx: 43, cy: 35, r: 16 };
+const Btm = { cx: 32, cy: 47, r: 15 };
+const Top = { cx: 32, cy: 24, r: 16.5 };
+
+function PaleMembers({ opacity = 1 }: { opacity?: number }) {
+  return (
+    <>
+      <circle cx={L.cx} cy={L.cy} r={L.r} fill="#f7f5f9" fillOpacity={opacity} />
+      <circle cx={R.cx} cy={R.cy} r={R.r} fill="#f7f5f9" fillOpacity={opacity} />
+      <circle cx={Btm.cx} cy={Btm.cy} r={Btm.r} fill="#f7f5f9" fillOpacity={opacity} />
+    </>
+  );
+}
+
 function MarkA() {
   return (
-    <svg {...MARK_PROPS} fill="none">
-      <circle cx="20.8" cy="34.6" r="15.6" fill="#f7f5f9" />
-      <circle cx="43.2" cy="34.6" r="15.6" fill="#f7f5f9" />
-      <circle cx="32" cy="47.6" r="14.8" fill="#f7f5f9" />
-      <circle cx="32" cy="23.8" r="16.8" fill="#8455c7" />
-      <circle cx="32" cy="19.6" r="4.35" stroke="#efe6fb" strokeWidth="1.9" />
-      <path
-        d="M24 34.1c1.8-4.7 4.8-7 8-7s6.2 2.3 8 7"
-        stroke="#efe6fb"
-        strokeWidth="1.9"
-        strokeLinecap="round"
+    <svg {...MARK_PROPS}>
+      <PaleMembers opacity={0.94} />
+      <circle cx={Top.cx} cy={Top.cy} r={Top.r} fill="#8455c7" fillOpacity={0.72} />
+      <circle
+        cx={Top.cx}
+        cy={Top.cy - 1.2}
+        r="5.2"
+        fill="none"
+        stroke="#2a1840"
+        strokeOpacity={0.55}
+        strokeWidth="2.4"
       />
     </svg>
   );
@@ -62,11 +78,10 @@ function MarkA() {
 
 function MarkB() {
   return (
-    <svg {...MARK_PROPS} fill="none">
-      <circle cx="20.8" cy="34.6" r="15.6" fill="#f7f5f9" />
-      <circle cx="43.2" cy="34.6" r="15.6" fill="#f7f5f9" />
-      <circle cx="32" cy="47.6" r="14.8" fill="#f7f5f9" />
-      <circle cx="32" cy="23.8" r="16.8" fill="#8455c7" />
+    <svg {...MARK_PROPS}>
+      <PaleMembers />
+      <circle cx={Top.cx} cy={Top.cy} r={Top.r} fill="#8455c7" />
+      <circle cx={Top.cx} cy={Top.cy - 1} r="5.4" fill="none" stroke="#efe6fb" strokeWidth="2.6" />
     </svg>
   );
 }
@@ -74,33 +89,41 @@ function MarkB() {
 function MarkC() {
   return (
     <svg {...MARK_PROPS} fill="none">
-      <circle cx="20.8" cy="34.6" r="15.6" fill="#f7f5f9" />
-      <circle cx="43.2" cy="34.6" r="15.6" fill="#f7f5f9" />
-      <circle cx="32" cy="47.6" r="14.8" fill="#f7f5f9" />
-      <circle cx="32" cy="23.8" r="16.8" fill="#8455c7" />
-      <circle cx="32" cy="17.8" r="5.4" fill="#efe6fb" />
-      <path d="M22.2 36.2c0-7.2 4.2-11 9.8-11s9.8 3.8 9.8 11z" fill="#efe6fb" />
+      <circle cx={L.cx} cy={L.cy} r={L.r - 1} stroke="#f7f5f9" strokeWidth="5.5" />
+      <circle cx={R.cx} cy={R.cy} r={R.r - 1} stroke="#f7f5f9" strokeWidth="5.5" />
+      <circle cx={Btm.cx} cy={Btm.cy} r={Btm.r - 1} stroke="#f7f5f9" strokeWidth="5.5" />
+      <circle cx={Top.cx} cy={Top.cy} r={Top.r - 1} stroke="#8455c7" strokeWidth="5.5" />
+      <circle cx={Top.cx} cy={Top.cy - 1} r="4.8" stroke="#8455c7" strokeWidth="2.4" />
     </svg>
   );
 }
 
 function MarkD() {
   return (
-    <svg {...MARK_PROPS} fill="none">
-      <circle cx="24" cy="34" r="17" stroke="#f7f5f9" strokeWidth="7" />
-      <circle cx="40" cy="34" r="17" stroke="#f7f5f9" strokeWidth="7" />
-      <circle cx="32" cy="22" r="12.5" stroke="#8455c7" strokeWidth="6.5" />
+    <svg {...MARK_PROPS}>
+      <PaleMembers opacity={0.78} />
+      <circle cx={Top.cx} cy={Top.cy} r={Top.r} fill="#8455c7" fillOpacity={0.62} />
+      <circle
+        cx={Top.cx}
+        cy={Top.cy - 1.2}
+        r="5"
+        fill="none"
+        stroke="#1a0f28"
+        strokeOpacity={0.65}
+        strokeWidth="2.6"
+      />
     </svg>
   );
 }
 
 function MarkE() {
   return (
-    <svg {...MARK_PROPS} fill="none">
-      <circle cx="18" cy="40" r="11" fill="#f7f5f9" />
-      <circle cx="46" cy="40" r="11" fill="#f7f5f9" />
-      <circle cx="32" cy="48" r="10" fill="#f7f5f9" />
-      <circle cx="32" cy="20" r="13" fill="#8455c7" />
+    <svg {...MARK_PROPS}>
+      <circle cx="20" cy="36" r="14.5" fill="#f7f5f9" />
+      <circle cx="44" cy="36" r="14.5" fill="#f7f5f9" />
+      <circle cx="32" cy="46.5" r="13.5" fill="#f7f5f9" />
+      <circle cx="32" cy="23.5" r="15" fill="#8455c7" fillOpacity={0.88} />
+      <circle cx="32" cy="22.5" r="5.8" fill="none" stroke="#efe6fb" strokeWidth="3.2" />
     </svg>
   );
 }

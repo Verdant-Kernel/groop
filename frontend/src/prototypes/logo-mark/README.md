@@ -1,15 +1,17 @@
-# Prototype: Groop mark alternatives
+# Prototype: Groop mark alternatives (venn + pick)
 
-**Question:** Which mark reads cleanly at 16–28px without a frown, while still meaning “Group + pick”?
+**Question:** How should the mark read at 16–28px as a **venn-style Group cluster** with one **singled-out pick**, not a face?
+
+The generated art is four overlapping circles. Three pale members form the group; the violet circle on top is translucent and carries a concentric ring that marks the pick. The earlier “frown” came from misreading that ring (and a shoulder-like path) as a person.
 
 **Five variants**, switchable on the live shell via `?logo=A` … `?logo=E` (floating bar, ←/→).
 
-- **A Baseline** — current shipped mark (shows the frown problem)
-- **B Faceless pick** — violet circle on pale cluster, no person glyph
-- **C Solid person** — filled white silhouette on violet, no stroke face
-- **D Overlapping oo** — two pale rings with a violet pick ring (wordmark echo)
-- **E Three dots** — three pale members + one violet, ultra-simple for favicon
+- **A Source venn** — closest to the generated art (opacity + dark inner ring)
+- **B Opaque pick** — solid violet pick, light inner ring (cleaner small size)
+- **C Ring stack** — stroke-only overlapping rings
+- **D Soft multiply** — heavier shared opacity so every lens shows
+- **E Favicon clover** — tighter geometry, thicker pick ring for 16px
 
-Also open [`docs/prototypes/logo-mark/board.html`](../../../../docs/prototypes/logo-mark/board.html) for a size strip (16 / 22 / 28 / 64) on light and dark.
+Also open [`docs/prototypes/logo-mark/board.html`](../../../../docs/prototypes/logo-mark/board.html) for a size strip.
 
 Throwaway. Do not merge to main.
