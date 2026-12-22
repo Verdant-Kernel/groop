@@ -1,4 +1,6 @@
-.PHONY: install gen check dev dev-live docker-build
+.PHONY: install gen check dev dev-live docker-build pr-media
+
+PR_MEDIA_BUCKET ?= vk-repo-media
 
 install:
 	cd frontend && bun install
@@ -12,6 +14,7 @@ check: gen
 	cd backend && sqlc vet && golangci-lint run && go test -race ./...
 	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./index.html --outdir ./dist --public-path=/ && cp -a public/. dist/
 	bash .github/scripts/production-cd.test.sh
+	bash .github/scripts/pr-media-guardrail.test.sh
 	bash scripts/bootstrap-wizard.test.sh
 	bash scripts/custom-domain-wizard.test.sh
 	bash scripts/credentials-wizard.test.sh
@@ -21,6 +24,10 @@ check: gen
 	bash scripts/pcgw-sync-setup-wizard.test.sh
 	bash scripts/pcgw-sync.test.sh
 	bash scripts/update-allowed-emails.test.sh
+	bash scripts/pr-media.test.sh
+
+pr-media:
+	@PR_MEDIA_BUCKET="$(PR_MEDIA_BUCKET)" bash scripts/pr-media.sh
 
 # Mocked local defaults: .env.local, then legacy .env.
 DEV_FILE ?= $(shell if [ -f .env.local ]; then echo .env.local; elif [ -f .env ]; then echo .env; fi)

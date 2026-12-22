@@ -159,12 +159,16 @@ You may use one of these, you may use several, it is unlikely you will use all o
 
 Concrete evidence that the change works. Show a before and after.
 
-Screenshots are required when the change is user-visible UI. Capture them from the running app (`make dev`, sign in as a seeded persona such as Ada):
+UI-changing PRs require Before and After viewport-only stills (`.png` or `.webp`), embedded inline. Optional short recordings (≤ 15s, no audio). GitHub web `user-attachments` URLs remain valid when a human pastes media in the browser.
 
-1. Screenshot each changed screen and each new interaction state (hover only if the change is hover).
-2. Use the issue screenshot or `main` as Before when it already shows the old UI.
-3. Put the PNGs in `.github/pr-screenshots/<branch-or-issue>/`, commit them, and embed `https://raw.githubusercontent.com/<owner>/<repo>/<sha>/<path>` URLs in Evidence. `gh` cannot upload PNG files to a PR body.
-4. Keep tests in Evidence as well.
+Capture each changed screen and each new interaction state (hover only if the change is hover). Sign in as a seeded persona such as Ada. Use the issue screenshot or `main` as Before when it already shows the old UI. Never capture full-desktop screens, personal data, emails, credentials, or real user records.
+
+1. Run `make dev` with clean, seeded `DEV_MODE` fixtures.
+2. Capture viewport-only stills (and optional ≤ 15s silent clips) into `/tmp/pr-media/`.
+3. Run `make pr-media PREFIX=<branch-or-issue> FILES="/tmp/pr-media/..."` to upload into shared bucket `vk-repo-media` under `groop/<prefix>/`, then copy the printed Markdown snippets into the PR `## Evidence` section.
+4. Verify `git status` contains no untracked or staged media binaries before pushing.
+
+Keep tests in Evidence as well.
 
 Execution-based evidence is enough for non-UI changes. Show the exact test that now fails and passes, using pseudocode.
 
