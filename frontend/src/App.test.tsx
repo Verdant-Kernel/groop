@@ -110,6 +110,8 @@ test("signed-out User sees Google and Discord sign-in and the development person
   expect(screen.getByTestId("dev-user-blake")).toBeDefined();
   expect(screen.getByTestId("dev-user-casey")).toBeDefined();
   expect(screen.getByTestId("dev-user-drew")).toBeDefined();
+  expect(screen.getByTestId("sign-in-screen").textContent).toContain("Groop");
+  expect(screen.getByTestId("sign-in-screen").querySelector("svg")).not.toBeNull();
 });
 
 test("signed-out User without Google or Discord configured hides unconfigured buttons", async () => {
@@ -268,6 +270,7 @@ test("sidebar nav keeps labeled views beside decorative icons and toggles the mo
   expect(screen.getByTestId("nav-discover").textContent).toContain("Discover");
   expect(screen.getByTestId("nav-needs-info").textContent).toContain("Needs Info");
   expect(screen.getByTestId("nav-settings").textContent).toContain("Settings");
+  expect(screen.getByTestId("sidebar").textContent).toContain("Groop");
   decorativeIconsHidden(screen.getByTestId("sidebar"));
   expect(screen.getByTestId("sidebar").querySelectorAll("svg").length).toBeGreaterThan(0);
   expect(screen.getByTestId("nav-toggle").getAttribute("aria-expanded")).toBe("false");

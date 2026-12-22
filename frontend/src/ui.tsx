@@ -1,11 +1,57 @@
 import type { LucideIcon } from "lucide-react";
 import { Search } from "lucide-react";
+import type { SVGProps } from "react";
 import type {
   DevUserBody,
   GroupGameListItem,
   UpdateGroupGameStatusInputBodyWritable,
   UpdateStandingInterestInputBodyWritable,
 } from "./api/gen/types.gen";
+
+export function GroopMark({
+  size = 24,
+  className,
+  role,
+  "aria-label": ariaLabel,
+  "aria-hidden": ariaHidden,
+}: {
+  size?: number;
+  className?: string;
+  role?: SVGProps<SVGSVGElement>["role"];
+  "aria-label"?: string;
+  "aria-hidden"?: SVGProps<SVGSVGElement>["aria-hidden"];
+}) {
+  const standalone = ariaLabel != null || role === "img";
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      className={className ? `groop-mark ${className}` : "groop-mark"}
+      role={standalone ? (role ?? "img") : role}
+      aria-label={ariaLabel}
+      aria-hidden={standalone ? ariaHidden : (ariaHidden ?? true)}
+    >
+      <circle cx="11" cy="16" r="9.5" fill="#f7f5f9" />
+      <circle cx="21" cy="16" r="9.5" fill="#5c3994" />
+      <path d="M 16 7.922 A 9.5 9.5 0 0 1 16 24.078 A 9.5 9.5 0 0 1 16 7.922 Z" fill="#9b6fe0" />
+    </svg>
+  );
+}
+
+export function GroopLockup({ size = 24, className }: { size?: number; className?: string }) {
+  return (
+    <span
+      className={className ? `groop-lockup ${className}` : "groop-lockup"}
+      data-testid="groop-lockup"
+    >
+      <GroopMark size={size} aria-hidden="true" />
+      Groop
+    </span>
+  );
+}
 
 export function GameBadges({
   game,

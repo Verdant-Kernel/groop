@@ -53,6 +53,12 @@ a {
   padding: 24px;
 }
 
+.boot {
+  gap: 12px;
+  justify-items: center;
+  align-content: center;
+}
+
 .sign-in-card,
 .card {
   width: min(420px, 100%);
@@ -70,11 +76,24 @@ a {
   width: min(1040px, 100%);
 }
 
+.groop-mark {
+  flex-shrink: 0;
+  display: block;
+}
+
+.groop-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #f7f5f9;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
 .brand {
-  color: var(--ink-bright);
-  font-weight: 650;
-  letter-spacing: -0.2px;
   margin: 0 0 8px;
+  font-size: 16px;
 }
 
 h1 {
@@ -245,9 +264,7 @@ button.chip:focus-visible {
 }
 
 .sidebar-brand {
-  color: var(--ink-bright);
   font-size: 15px;
-  font-weight: 650;
 }
 
 .nav-item {
