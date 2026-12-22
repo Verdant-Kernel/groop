@@ -61,9 +61,13 @@ function expectGroopBrand(root: HTMLElement) {
   const brand = root.querySelector("[data-testid='groop-brand']");
   expect(brand).not.toBeNull();
   expect(brand?.textContent).toContain("Groop");
-  const mark = brand?.querySelector("img");
+  const mark = brand?.querySelector("img, svg");
   expect(mark).not.toBeNull();
-  expect(mark?.getAttribute("alt")).toBe("");
+  if (mark?.tagName.toLowerCase() === "img") {
+    expect(mark.getAttribute("alt")).toBe("");
+  } else {
+    expect(mark?.getAttribute("aria-hidden")).toBe("true");
+  }
 }
 
 function settingsOnlyPaths(requests: InstalledTestApiAdapter["requests"]) {

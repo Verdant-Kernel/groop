@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { CalendarClock, CircleHelp, Compass, Dices, Library, Settings } from "lucide-react";
-import groopMark from "./groop-mark.svg";
 import "./api/client";
 import "./App.css";
+import {
+  LogoMarkPrototypeBar,
+  useLogoPrototypeVariant,
+} from "./prototypes/logo-mark/LogoMarkPrototype";
+import { LogoMark, type LogoVariant } from "./prototypes/logo-mark/marks";
 import { errorDetail } from "./api/client";
 import {
   createGroup,
@@ -68,16 +72,17 @@ function isGamePoolView(view: View): view is "games" | "upcoming" | "needs-info"
   return view === "games" || view === "upcoming" || view === "needs-info";
 }
 
-function GroopBrand({ className }: { className: string }) {
+function GroopBrand({ className, variant }: { className: string; variant: LogoVariant }) {
   return (
     <span className={className} data-testid="groop-brand">
-      <img className="brand-mark" src={groopMark} alt="" />
+      <LogoMark variant={variant} />
       Groop
     </span>
   );
 }
 
 export function App() {
+  const logoVariant = useLogoPrototypeVariant();
   const [user, setUser] = useState<UserBody | null>(null);
   const [devUsers, setDevUsers] = useState<DevUserBody[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
@@ -522,49 +527,52 @@ export function App() {
   if (!user) {
     const signInProviders = LOGIN_PROVIDERS.filter((provider) => providers.includes(provider));
     return (
-      <main className="sign-in" data-testid="sign-in-screen">
-        <div className="sign-in-card">
-          <GroopBrand className="brand" />
-          <h1>Sign in</h1>
-          <p className="lede">
-            {nav.inviteToken
-              ? "Sign in to preview and join this Group."
-              : "Find games your group can play together."}
-          </p>
-          {error ? (
-            <p role="alert" className="error">
-              {error}
+      <>
+        <main className="sign-in" data-testid="sign-in-screen">
+          <div className="sign-in-card">
+            <GroopBrand className="brand" variant={logoVariant} />
+            <h1>Sign in</h1>
+            <p className="lede">
+              {nav.inviteToken
+                ? "Sign in to preview and join this Group."
+                : "Find games your group can play together."}
             </p>
-          ) : null}
-          {signInProviders.length > 0 ? (
-            <div className="provider-actions">
-              {signInProviders.map((provider) => (
-                <a
-                  key={provider}
-                  className="btn primary"
-                  href={`/api/auth/${provider}/start`}
-                  data-testid={`sign-in-${provider}`}
-                >
-                  Continue with {providerLabel(provider)}
-                </a>
-              ))}
-            </div>
-          ) : null}
-          {devUsers.length > 0 ? (
-            <div className="dev-switcher" data-testid="dev-switcher">
-              <p>Development Users</p>
-              <div className="dev-list">
-                <DevUserButtons
-                  users={devUsers}
-                  className="btn"
-                  testIdPrefix="dev-user-"
-                  onPick={(subject) => void signInDev(subject)}
-                />
+            {error ? (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            ) : null}
+            {signInProviders.length > 0 ? (
+              <div className="provider-actions">
+                {signInProviders.map((provider) => (
+                  <a
+                    key={provider}
+                    className="btn primary"
+                    href={`/api/auth/${provider}/start`}
+                    data-testid={`sign-in-${provider}`}
+                  >
+                    Continue with {providerLabel(provider)}
+                  </a>
+                ))}
               </div>
-            </div>
-          ) : null}
-        </div>
-      </main>
+            ) : null}
+            {devUsers.length > 0 ? (
+              <div className="dev-switcher" data-testid="dev-switcher">
+                <p>Development Users</p>
+                <div className="dev-list">
+                  <DevUserButtons
+                    users={devUsers}
+                    className="btn"
+                    testIdPrefix="dev-user-"
+                    onPick={(subject) => void signInDev(subject)}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </main>
+        <LogoMarkPrototypeBar variant={logoVariant} />
+      </>
     );
   }
 
@@ -575,438 +583,443 @@ export function App() {
   const showingFinderGame = nav.view === "session-finder" && routedGameId !== null;
 
   return (
-    <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
-      <header className="topbar">
-        <button
-          type="button"
-          className="btn nav-toggle"
-          data-testid="nav-toggle"
-          aria-expanded={navOpen}
-          onClick={() => setNavOpen((open) => !open)}
-        >
-          Menu
-        </button>
-        <GroopBrand className="brand" />
-      </header>
-      <aside className="sidebar" data-testid="sidebar">
-        <GroopBrand className="sidebar-brand" />
-        <div className="group-switcher-wrap">
+    <>
+      <div className={`shell${navOpen ? " nav-open" : ""}`} data-testid="app-shell">
+        <header className="topbar">
           <button
             type="button"
-            className="group-switcher"
-            data-testid="group-switcher"
-            aria-expanded={switcherOpen}
-            onClick={() => setSwitcherOpen((open) => !open)}
+            className="btn nav-toggle"
+            data-testid="nav-toggle"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen((open) => !open)}
           >
-            {activeGroup ? activeGroup.name : "No Group yet"}
+            Menu
           </button>
-          {switcherOpen ? (
-            <div className="group-switcher-menu" data-testid="group-switcher-menu">
-              {groups.map((group) => (
-                <button
-                  key={group.id}
-                  type="button"
-                  className="nav-item"
-                  data-testid={`group-option-${group.id}`}
-                  onClick={() => void selectGroup(group)}
-                >
-                  {group.name}
-                </button>
-              ))}
-              <input
-                data-testid="create-group-name"
-                value={newGroupName}
-                placeholder="New Group name"
-                onChange={(event) => setNewGroupName(event.target.value)}
-              />
-              <button
-                type="button"
-                className="btn"
-                data-testid="create-group"
-                onClick={() => void submitCreateGroup()}
-              >
-                Create Group
-              </button>
-            </div>
-          ) : null}
-        </div>
-        <nav aria-label="Primary">
-          {NAV.map((item) => (
+          <GroopBrand className="brand" variant={logoVariant} />
+        </header>
+        <aside className="sidebar" data-testid="sidebar">
+          <GroopBrand className="sidebar-brand" variant={logoVariant} />
+          <div className="group-switcher-wrap">
             <button
-              key={item.id}
               type="button"
-              className={item.id === nav.view ? "nav-item active" : "nav-item"}
-              data-testid={item.testId}
-              aria-current={item.id === nav.view ? "page" : undefined}
-              onClick={() => {
-                nav.navigateToView(item.id);
-                setNavOpen(false);
-              }}
+              className="group-switcher"
+              data-testid="group-switcher"
+              aria-expanded={switcherOpen}
+              onClick={() => setSwitcherOpen((open) => !open)}
             >
-              <LabeledIcon icon={item.icon}>{item.label}</LabeledIcon>
-              {item.id === "needs-info" ? (
-                <span className="nav-count" data-testid="needs-info-count">
-                  {needsInfoCount}
-                </span>
-              ) : null}
+              {activeGroup ? activeGroup.name : "No Group yet"}
             </button>
-          ))}
-        </nav>
-        <footer className="user-footer" data-testid="user-footer">
-          <div>
-            <strong>{user.displayName}</strong>
-            <span>{user.email}</span>
-          </div>
-          {!steamAccount ? (
-            <div className="footer-steam" data-testid="footer-steam-status">
-              <span className="status-dot muted" aria-hidden="true" />
-              <span>Steam not connected</span>
-            </div>
-          ) : steamAccount.privacyWarning ? (
-            <div className="footer-steam" data-testid="footer-steam-status">
-              <span
-                className="status-dot warn"
-                data-testid="footer-steam-warning"
-                title="Steam library is private"
-              >
-                !
-              </span>
-              <div className="footer-steam-meta">
-                <span>Steam library private</span>
-                {steamAccount.lastSyncedAt ? (
-                  <small data-testid="footer-steam-synced-at">
-                    {formatTimestamp(steamAccount.lastSyncedAt)}
-                  </small>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <div className="footer-steam" data-testid="footer-steam-status">
-              <span
-                className={`status-dot ${steamAccount.lastSyncStatus === "error" ? "warn" : "ok"}`}
-                aria-hidden="true"
-              />
-              <div className="footer-steam-meta">
-                <span>
-                  {steamAccount.lastSyncStatus === "error" ? "Steam sync error" : "Steam synced"}
-                </span>
-                {steamAccount.lastSyncedAt ? (
-                  <small data-testid="footer-steam-synced-at">
-                    {formatTimestamp(steamAccount.lastSyncedAt)}
-                  </small>
-                ) : null}
-              </div>
-            </div>
-          )}
-          {devUsers.length > 0 ? (
-            <div className="dev-switcher compact" data-testid="sidebar-dev-switcher">
-              <DevUserButtons
-                users={devUsers}
-                className="chip"
-                testIdPrefix="sidebar-dev-user-"
-                onPick={(subject) => void signInDev(subject)}
-              />
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className="btn"
-            data-testid="sign-out"
-            onClick={() => void signOut()}
-          >
-            Sign out
-          </button>
-        </footer>
-      </aside>
-      <main className="stage">
-        {error ? (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        ) : null}
-        {nav.inviteToken ? (
-          <section className="card" data-testid="invite-join">
-            <h1>Join Group</h1>
-            {inviteError ? (
-              <p role="alert" className="error" data-testid="invite-error">
-                {inviteError}
-              </p>
-            ) : null}
-            {invitePreview ? (
-              <>
-                <p>
-                  {invitePreview.member ? "You already belong to " : "You are invited to "}
-                  <strong data-testid="invite-group-name">{invitePreview.name}</strong>.
-                </p>
-                {inviteJoinedId !== null ? (
-                  <p data-testid="invite-joined">
-                    {invitePreview.member
-                      ? `You are in ${invitePreview.name}.`
-                      : `You joined ${invitePreview.name}.`}
-                  </p>
-                ) : null}
-                {inviteJoinedId !== null ? (
+            {switcherOpen ? (
+              <div className="group-switcher-menu" data-testid="group-switcher-menu">
+                {groups.map((group) => (
                   <button
+                    key={group.id}
                     type="button"
-                    className="btn primary"
-                    data-testid="invite-open-group"
-                    onClick={() => void openJoinedInvite()}
+                    className="nav-item"
+                    data-testid={`group-option-${group.id}`}
+                    onClick={() => void selectGroup(group)}
                   >
-                    Open Group
+                    {group.name}
                   </button>
-                ) : null}
-              </>
+                ))}
+                <input
+                  data-testid="create-group-name"
+                  value={newGroupName}
+                  placeholder="New Group name"
+                  onChange={(event) => setNewGroupName(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="create-group"
+                  onClick={() => void submitCreateGroup()}
+                >
+                  Create Group
+                </button>
+              </div>
             ) : null}
-            {inviteError || inviteJoinedId !== null ? (
+          </div>
+          <nav aria-label="Primary">
+            {NAV.map((item) => (
               <button
+                key={item.id}
                 type="button"
-                className="btn"
-                data-testid="invite-dismiss"
-                onClick={() => dismissInvite()}
+                className={item.id === nav.view ? "nav-item active" : "nav-item"}
+                data-testid={item.testId}
+                aria-current={item.id === nav.view ? "page" : undefined}
+                onClick={() => {
+                  nav.navigateToView(item.id);
+                  setNavOpen(false);
+                }}
               >
-                Back to Groups
+                <LabeledIcon icon={item.icon}>{item.label}</LabeledIcon>
+                {item.id === "needs-info" ? (
+                  <span className="nav-count" data-testid="needs-info-count">
+                    {needsInfoCount}
+                  </span>
+                ) : null}
               </button>
+            ))}
+          </nav>
+          <footer className="user-footer" data-testid="user-footer">
+            <div>
+              <strong>{user.displayName}</strong>
+              <span>{user.email}</span>
+            </div>
+            {!steamAccount ? (
+              <div className="footer-steam" data-testid="footer-steam-status">
+                <span className="status-dot muted" aria-hidden="true" />
+                <span>Steam not connected</span>
+              </div>
+            ) : steamAccount.privacyWarning ? (
+              <div className="footer-steam" data-testid="footer-steam-status">
+                <span
+                  className="status-dot warn"
+                  data-testid="footer-steam-warning"
+                  title="Steam library is private"
+                >
+                  !
+                </span>
+                <div className="footer-steam-meta">
+                  <span>Steam library private</span>
+                  {steamAccount.lastSyncedAt ? (
+                    <small data-testid="footer-steam-synced-at">
+                      {formatTimestamp(steamAccount.lastSyncedAt)}
+                    </small>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <div className="footer-steam" data-testid="footer-steam-status">
+                <span
+                  className={`status-dot ${steamAccount.lastSyncStatus === "error" ? "warn" : "ok"}`}
+                  aria-hidden="true"
+                />
+                <div className="footer-steam-meta">
+                  <span>
+                    {steamAccount.lastSyncStatus === "error" ? "Steam sync error" : "Steam synced"}
+                  </span>
+                  {steamAccount.lastSyncedAt ? (
+                    <small data-testid="footer-steam-synced-at">
+                      {formatTimestamp(steamAccount.lastSyncedAt)}
+                    </small>
+                  ) : null}
+                </div>
+              </div>
+            )}
+            {devUsers.length > 0 ? (
+              <div className="dev-switcher compact" data-testid="sidebar-dev-switcher">
+                <DevUserButtons
+                  users={devUsers}
+                  className="chip"
+                  testIdPrefix="sidebar-dev-user-"
+                  onPick={(subject) => void signInDev(subject)}
+                />
+              </div>
             ) : null}
-          </section>
-        ) : (
-          <>
-            <GamePoolWorkspace
-              key={`pool:${user.id}:${activeGroup?.id ?? "no-group"}`}
-              activeGroup={activeGroup}
-              view={isGamePoolView(nav.view) ? nav.view : "games"}
-              hidden={!(isGamePoolView(nav.view) || showingFinderGame)}
-              routedGameId={routedGameId}
-              onOpenGameRoute={nav.openGameRoute}
-              onCloseGameRoute={nav.closeGameRoute}
-              gameDetailBackLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
-              detailOnly={routedGameId !== null}
-              onNeedsInfoCountChange={setNeedsInfoCount}
-              onError={setError}
-            />
-            {nav.view === "settings" ? (
-              <SettingsWorkspace
-                key={`settings:${user.id}:${activeGroup?.id ?? "no-group"}`}
-                user={user}
-                providers={providers}
-                devMode={devUsers.length > 0}
+            <button
+              type="button"
+              className="btn"
+              data-testid="sign-out"
+              onClick={() => void signOut()}
+            >
+              Sign out
+            </button>
+          </footer>
+        </aside>
+        <main className="stage">
+          {error ? (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          ) : null}
+          {nav.inviteToken ? (
+            <section className="card" data-testid="invite-join">
+              <h1>Join Group</h1>
+              {inviteError ? (
+                <p role="alert" className="error" data-testid="invite-error">
+                  {inviteError}
+                </p>
+              ) : null}
+              {invitePreview ? (
+                <>
+                  <p>
+                    {invitePreview.member ? "You already belong to " : "You are invited to "}
+                    <strong data-testid="invite-group-name">{invitePreview.name}</strong>.
+                  </p>
+                  {inviteJoinedId !== null ? (
+                    <p data-testid="invite-joined">
+                      {invitePreview.member
+                        ? `You are in ${invitePreview.name}.`
+                        : `You joined ${invitePreview.name}.`}
+                    </p>
+                  ) : null}
+                  {inviteJoinedId !== null ? (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      data-testid="invite-open-group"
+                      onClick={() => void openJoinedInvite()}
+                    >
+                      Open Group
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+              {inviteError || inviteJoinedId !== null ? (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="invite-dismiss"
+                  onClick={() => dismissInvite()}
+                >
+                  Back to Groups
+                </button>
+              ) : null}
+            </section>
+          ) : (
+            <>
+              <GamePoolWorkspace
+                key={`pool:${user.id}:${activeGroup?.id ?? "no-group"}`}
                 activeGroup={activeGroup}
-                groupDetail={visibleGroupDetail}
-                platformStatus={platformStatus}
-                linkStatus={nav.linkStatus}
-                linkError={nav.linkError}
-                onGroupUpdated={handleGroupUpdated}
-                onGroupRemoved={handleGroupRemoved}
-                onPlatformChanged={handlePlatformChanged}
-                onOwnershipChanged={handleOwnershipChanged}
+                view={isGamePoolView(nav.view) ? nav.view : "games"}
+                hidden={!(isGamePoolView(nav.view) || showingFinderGame)}
+                routedGameId={routedGameId}
+                onOpenGameRoute={nav.openGameRoute}
+                onCloseGameRoute={nav.closeGameRoute}
+                gameDetailBackLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
+                detailOnly={routedGameId !== null}
+                onNeedsInfoCountChange={setNeedsInfoCount}
                 onError={setError}
               />
-            ) : isGamePoolView(nav.view) ? null : nav.view === "discover" ? (
-              <>
-                <section className="card wide" data-testid="view-discover">
-                  <h1>Discover</h1>
-                  {!activeGroup ? (
-                    <p>Create or join a Group to search IGDB.</p>
-                  ) : (
-                    <>
-                      <div className="settings-row games-toolbar">
-                        <SearchField
-                          testId="discover-q"
-                          value={discoverQ}
-                          placeholder="Search IGDB…"
-                          onChange={setDiscoverQ}
-                        />
-                        <input
-                          data-testid="discover-player-count"
-                          type="number"
-                          min={1}
-                          placeholder="Players"
-                          value={discoverPlayerCount}
-                          onChange={(event) => setDiscoverPlayerCount(event.target.value)}
-                        />
-                        <input
-                          data-testid="discover-genre"
-                          placeholder="Genre or theme"
-                          value={discoverGenre}
-                          onChange={(event) => setDiscoverGenre(event.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="btn"
-                          data-testid="discover-search"
-                          disabled={discoverBusy}
-                          onClick={() => {
-                            setError(null);
-                            setDiscoverBusy(true);
-                            void loadDiscover(activeGroup.id).finally(() => setDiscoverBusy(false));
-                          }}
-                        >
-                          Search
-                        </button>
-                      </div>
-                      <div className="filter-row" data-testid="discover-filters">
-                        <button
-                          type="button"
-                          className={discoverMode === "" ? "chip active" : "chip"}
-                          aria-pressed={discoverMode === ""}
-                          data-testid="discover-mode-any"
-                          onClick={() => setDiscoverMode("")}
-                        >
-                          Any mode
-                        </button>
-                        <button
-                          type="button"
-                          className={discoverMode === "multiplayer" ? "chip active" : "chip"}
-                          aria-pressed={discoverMode === "multiplayer"}
-                          data-testid="discover-mode-multiplayer"
-                          onClick={() => setDiscoverMode("multiplayer")}
-                        >
-                          Multiplayer
-                        </button>
-                        <button
-                          type="button"
-                          className={discoverMode === "coop" ? "chip active" : "chip"}
-                          aria-pressed={discoverMode === "coop"}
-                          data-testid="discover-mode-coop"
-                          onClick={() => setDiscoverMode("coop")}
-                        >
-                          Co-op
-                        </button>
-                        {(
-                          [
-                            ["", "Any Release Stage"],
-                            ["upcoming", "Upcoming"],
-                            ["early_access", "Early Access"],
-                            ["released", "Released"],
-                          ] as const
-                        ).map(([value, label]) => (
+              {nav.view === "settings" ? (
+                <SettingsWorkspace
+                  key={`settings:${user.id}:${activeGroup?.id ?? "no-group"}`}
+                  user={user}
+                  providers={providers}
+                  devMode={devUsers.length > 0}
+                  activeGroup={activeGroup}
+                  groupDetail={visibleGroupDetail}
+                  platformStatus={platformStatus}
+                  linkStatus={nav.linkStatus}
+                  linkError={nav.linkError}
+                  onGroupUpdated={handleGroupUpdated}
+                  onGroupRemoved={handleGroupRemoved}
+                  onPlatformChanged={handlePlatformChanged}
+                  onOwnershipChanged={handleOwnershipChanged}
+                  onError={setError}
+                />
+              ) : isGamePoolView(nav.view) ? null : nav.view === "discover" ? (
+                <>
+                  <section className="card wide" data-testid="view-discover">
+                    <h1>Discover</h1>
+                    {!activeGroup ? (
+                      <p>Create or join a Group to search IGDB.</p>
+                    ) : (
+                      <>
+                        <div className="settings-row games-toolbar">
+                          <SearchField
+                            testId="discover-q"
+                            value={discoverQ}
+                            placeholder="Search IGDB…"
+                            onChange={setDiscoverQ}
+                          />
+                          <input
+                            data-testid="discover-player-count"
+                            type="number"
+                            min={1}
+                            placeholder="Players"
+                            value={discoverPlayerCount}
+                            onChange={(event) => setDiscoverPlayerCount(event.target.value)}
+                          />
+                          <input
+                            data-testid="discover-genre"
+                            placeholder="Genre or theme"
+                            value={discoverGenre}
+                            onChange={(event) => setDiscoverGenre(event.target.value)}
+                          />
                           <button
-                            key={value || "any-stage"}
                             type="button"
-                            className={discoverStage === value ? "chip active" : "chip"}
-                            aria-pressed={discoverStage === value}
-                            data-testid={value ? `discover-stage-${value}` : "discover-stage-any"}
-                            onClick={() => setDiscoverStage(value)}
+                            className="btn"
+                            data-testid="discover-search"
+                            disabled={discoverBusy}
+                            onClick={() => {
+                              setError(null);
+                              setDiscoverBusy(true);
+                              void loadDiscover(activeGroup.id).finally(() =>
+                                setDiscoverBusy(false),
+                              );
+                            }}
                           >
-                            {label}
+                            Search
                           </button>
-                        ))}
-                      </div>
-                      {!discoverSearched ? (
-                        <p className="lede" data-testid="discover-empty">
-                          Search IGDB to discover Games for this Group.
-                        </p>
-                      ) : discoverHits.length === 0 ? (
-                        <p className="lede" data-testid="discover-no-results">
-                          No Discover results matched those filters.
-                        </p>
-                      ) : (
-                        <ul className="games-list" data-testid="discover-list">
-                          {discoverHits.map((hit) => (
-                            <li key={hit.igdbId}>
-                              <div
-                                className="game-row discover-row"
-                                data-testid={`discover-row-${hit.igdbId}`}
-                              >
-                                {hit.coverUrl ? (
-                                  <img className="game-cover" src={hit.coverUrl} alt="" />
-                                ) : (
-                                  <span className="game-cover placeholder" />
-                                )}
-                                <span className="game-row-body">
-                                  <span className="game-title">{hit.name}</span>
-                                  <span className="game-meta">
-                                    {formatDomainLabel(hit.releaseStage)}
-                                    {hit.modes?.length ? ` · ${hit.modes.join(", ")}` : ""}
-                                  </span>
-                                  <span className="badge-row">
-                                    {hit.inGroup ? (
-                                      <span
-                                        className="badge"
-                                        data-testid={`discover-in-group-${hit.igdbId}`}
-                                      >
-                                        In Group
-                                        {hit.groupStatus
-                                          ? ` · ${formatDomainLabel(hit.groupStatus)}`
-                                          : ""}
+                        </div>
+                        <div className="filter-row" data-testid="discover-filters">
+                          <button
+                            type="button"
+                            className={discoverMode === "" ? "chip active" : "chip"}
+                            aria-pressed={discoverMode === ""}
+                            data-testid="discover-mode-any"
+                            onClick={() => setDiscoverMode("")}
+                          >
+                            Any mode
+                          </button>
+                          <button
+                            type="button"
+                            className={discoverMode === "multiplayer" ? "chip active" : "chip"}
+                            aria-pressed={discoverMode === "multiplayer"}
+                            data-testid="discover-mode-multiplayer"
+                            onClick={() => setDiscoverMode("multiplayer")}
+                          >
+                            Multiplayer
+                          </button>
+                          <button
+                            type="button"
+                            className={discoverMode === "coop" ? "chip active" : "chip"}
+                            aria-pressed={discoverMode === "coop"}
+                            data-testid="discover-mode-coop"
+                            onClick={() => setDiscoverMode("coop")}
+                          >
+                            Co-op
+                          </button>
+                          {(
+                            [
+                              ["", "Any Release Stage"],
+                              ["upcoming", "Upcoming"],
+                              ["early_access", "Early Access"],
+                              ["released", "Released"],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value || "any-stage"}
+                              type="button"
+                              className={discoverStage === value ? "chip active" : "chip"}
+                              aria-pressed={discoverStage === value}
+                              data-testid={value ? `discover-stage-${value}` : "discover-stage-any"}
+                              onClick={() => setDiscoverStage(value)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {!discoverSearched ? (
+                          <p className="lede" data-testid="discover-empty">
+                            Search IGDB to discover Games for this Group.
+                          </p>
+                        ) : discoverHits.length === 0 ? (
+                          <p className="lede" data-testid="discover-no-results">
+                            No Discover results matched those filters.
+                          </p>
+                        ) : (
+                          <ul className="games-list" data-testid="discover-list">
+                            {discoverHits.map((hit) => (
+                              <li key={hit.igdbId}>
+                                <div
+                                  className="game-row discover-row"
+                                  data-testid={`discover-row-${hit.igdbId}`}
+                                >
+                                  {hit.coverUrl ? (
+                                    <img className="game-cover" src={hit.coverUrl} alt="" />
+                                  ) : (
+                                    <span className="game-cover placeholder" />
+                                  )}
+                                  <span className="game-row-body">
+                                    <span className="game-title">{hit.name}</span>
+                                    <span className="game-meta">
+                                      {formatDomainLabel(hit.releaseStage)}
+                                      {hit.modes?.length ? ` · ${hit.modes.join(", ")}` : ""}
+                                    </span>
+                                    <span className="badge-row">
+                                      {hit.inGroup ? (
+                                        <span
+                                          className="badge"
+                                          data-testid={`discover-in-group-${hit.igdbId}`}
+                                        >
+                                          In Group
+                                          {hit.groupStatus
+                                            ? ` · ${formatDomainLabel(hit.groupStatus)}`
+                                            : ""}
+                                        </span>
+                                      ) : null}
+                                      <span data-testid={`discover-owned-${hit.igdbId}`}>
+                                        Owned by {hit.ownerCount}
                                       </span>
-                                    ) : null}
-                                    <span data-testid={`discover-owned-${hit.igdbId}`}>
-                                      Owned by {hit.ownerCount}
                                     </span>
                                   </span>
-                                </span>
-                                <span className="discover-actions">
-                                  {(
-                                    [
+                                  <span className="discover-actions">
+                                    {(
                                       [
-                                        "watching",
-                                        "Track Watching",
-                                        `discover-track-watching-${hit.igdbId}`,
-                                      ],
-                                      [
-                                        "backlog",
-                                        "Track Backlog",
-                                        `discover-track-backlog-${hit.igdbId}`,
-                                      ],
-                                    ] as const
-                                  ).map(([status, label, testId]) => (
-                                    <button
-                                      key={status}
-                                      type="button"
-                                      className="btn"
-                                      data-testid={testId}
-                                      disabled={discoverBusy}
-                                      onClick={() => {
-                                        setError(null);
-                                        setDiscoverBusy(true);
-                                        void trackDiscoverGame({
-                                          path: { id: activeGroup.id },
-                                          body: { igdbId: hit.igdbId, status },
-                                        })
-                                          .then((result) => {
-                                            if (!result.data) {
-                                              setError(
-                                                errorDetail(result.error, "Could not Track Game"),
-                                              );
-                                              return;
-                                            }
-                                            void refreshNeedsInfoCount(activeGroup.id);
-                                            return loadDiscover(activeGroup.id);
+                                        [
+                                          "watching",
+                                          "Track Watching",
+                                          `discover-track-watching-${hit.igdbId}`,
+                                        ],
+                                        [
+                                          "backlog",
+                                          "Track Backlog",
+                                          `discover-track-backlog-${hit.igdbId}`,
+                                        ],
+                                      ] as const
+                                    ).map(([status, label, testId]) => (
+                                      <button
+                                        key={status}
+                                        type="button"
+                                        className="btn"
+                                        data-testid={testId}
+                                        disabled={discoverBusy}
+                                        onClick={() => {
+                                          setError(null);
+                                          setDiscoverBusy(true);
+                                          void trackDiscoverGame({
+                                            path: { id: activeGroup.id },
+                                            body: { igdbId: hit.igdbId, status },
                                           })
-                                          .finally(() => setDiscoverBusy(false));
-                                      }}
-                                    >
-                                      {label}
-                                    </button>
-                                  ))}
-                                </span>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
-                  )}
-                </section>
-              </>
-            ) : (
-              <SessionFinderWorkspace
-                key={`finder:${user.id}:${activeGroup?.id ?? "no-group"}`}
-                userId={user.id}
-                activeGroup={activeGroup}
-                groupDetail={visibleGroupDetail}
-                hidden={showingFinderGame}
-                onOpenGame={(gameId) => {
-                  if (activeGroup) {
-                    nav.openGameRoute(activeGroup.id, gameId);
-                  }
-                }}
-                onError={setError}
-              />
-            )}
-          </>
-        )}
-      </main>
-    </div>
+                                            .then((result) => {
+                                              if (!result.data) {
+                                                setError(
+                                                  errorDetail(result.error, "Could not Track Game"),
+                                                );
+                                                return;
+                                              }
+                                              void refreshNeedsInfoCount(activeGroup.id);
+                                              return loadDiscover(activeGroup.id);
+                                            })
+                                            .finally(() => setDiscoverBusy(false));
+                                        }}
+                                      >
+                                        {label}
+                                      </button>
+                                    ))}
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <SessionFinderWorkspace
+                  key={`finder:${user.id}:${activeGroup?.id ?? "no-group"}`}
+                  userId={user.id}
+                  activeGroup={activeGroup}
+                  groupDetail={visibleGroupDetail}
+                  hidden={showingFinderGame}
+                  onOpenGame={(gameId) => {
+                    if (activeGroup) {
+                      nav.openGameRoute(activeGroup.id, gameId);
+                    }
+                  }}
+                  onError={setError}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+      <LogoMarkPrototypeBar variant={logoVariant} />
+    </>
   );
 }

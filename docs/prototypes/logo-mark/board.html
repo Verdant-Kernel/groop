@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Groop mark prototype board</title>
+    <style>
+      :root {
+        --bg: #121015;
+        --ink: #f7f5f9;
+        --muted: #aaa4b2;
+        --violet: #8455c7;
+        --pale: #f7f5f9;
+        --face: #efe6fb;
+        --tile: #08070b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 28px 20px 48px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.45 "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        letter-spacing: -0.3px;
+      }
+      .lede {
+        color: var(--muted);
+        margin: 0 0 28px;
+        max-width: 56ch;
+      }
+      .grid {
+        display: grid;
+        gap: 18px;
+      }
+      .card {
+        background: #19161f;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        padding: 16px;
+      }
+      .card h2 {
+        margin: 0 0 4px;
+        font-size: 15px;
+      }
+      .card p {
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .rows {
+        display: grid;
+        gap: 10px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 14px;
+        border-radius: 10px;
+      }
+      .row.dark {
+        background: var(--tile);
+      }
+      .row.light {
+        background: #e8e8e8;
+        color: #121015;
+      }
+      .row span.label {
+        font-size: 11px;
+        color: inherit;
+        opacity: 0.7;
+        min-width: 4ch;
+      }
+      .sizes {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+      .size {
+        display: grid;
+        justify-items: center;
+        gap: 4px;
+        font-size: 10px;
+        opacity: 0.75;
+      }
+      .mark {
+        display: block;
+      }
+      .lockup {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 650;
+        letter-spacing: -0.2px;
+        color: var(--ink);
+      }
+      .row.light .lockup {
+        color: #121015;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Groop mark prototype board</h1>
+    <p class="lede">
+      Throwaway size strip for morning review. A is the current frown-prone baseline. Flip the live
+      shell with <code>?logo=A</code>…<code>E</code> and ←/→.
+    </p>
+    <div class="grid" id="grid"></div>
+    <script>
+      const variants = [
+        {
+          id: "A",
+          name: "Baseline",
+          note: "Current mark. Head ring + shoulder path; reads as a frown at 16–28px.",
+          svg(size) {
+            return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <circle cx="20.8" cy="34.6" r="15.6" fill="#f7f5f9"/>
+              <circle cx="43.2" cy="34.6" r="15.6" fill="#f7f5f9"/>
+              <circle cx="32" cy="47.6" r="14.8" fill="#f7f5f9"/>
+              <circle cx="32" cy="23.8" r="16.8" fill="#8455c7"/>
+              <circle cx="32" cy="19.6" r="4.35" stroke="#efe6fb" stroke-width="1.9"/>
+              <path d="M24 34.1c1.8-4.7 4.8-7 8-7s6.2 2.3 8 7" stroke="#efe6fb" stroke-width="1.9" stroke-linecap="round"/>
+            </svg>`;
+          },
+        },
+        {
+          id: "B",
+          name: "Faceless pick",
+          note: "Same cluster, violet pick with no person glyph. Nothing to frown.",
+          svg(size) {
+            return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <circle cx="20.8" cy="34.6" r="15.6" fill="#f7f5f9"/>
+              <circle cx="43.2" cy="34.6" r="15.6" fill="#f7f5f9"/>
+              <circle cx="32" cy="47.6" r="14.8" fill="#f7f5f9"/>
+              <circle cx="32" cy="23.8" r="16.8" fill="#8455c7"/>
+            </svg>`;
+          },
+        },
+        {
+          id: "C",
+          name: "Solid person",
+          note: "Filled white head + body on violet. No stroke face; reads as a member.",
+          svg(size) {
+            return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <circle cx="20.8" cy="34.6" r="15.6" fill="#f7f5f9"/>
+              <circle cx="43.2" cy="34.6" r="15.6" fill="#f7f5f9"/>
+              <circle cx="32" cy="47.6" r="14.8" fill="#f7f5f9"/>
+              <circle cx="32" cy="23.8" r="16.8" fill="#8455c7"/>
+              <circle cx="32" cy="17.8" r="5.4" fill="#efe6fb"/>
+              <path d="M22.2 36.2c0-7.2 4.2-11 9.8-11s9.8 3.8 9.8 11z" fill="#efe6fb"/>
+            </svg>`;
+          },
+        },
+        {
+          id: "D",
+          name: "Overlapping oo",
+          note: "Two pale rings (the wordmark oo) with a violet pick ring. More abstract.",
+          svg(size) {
+            return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <circle cx="24" cy="34" r="17" stroke="#f7f5f9" stroke-width="7"/>
+              <circle cx="40" cy="34" r="17" stroke="#f7f5f9" stroke-width="7"/>
+              <circle cx="32" cy="22" r="12.5" stroke="#8455c7" stroke-width="6.5"/>
+            </svg>`;
+          },
+        },
+        {
+          id: "E",
+          name: "Three dots",
+          note: "Three pale members + one violet. Built for 16px favicon first.",
+          svg(size) {
+            return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <circle cx="18" cy="40" r="11" fill="#f7f5f9"/>
+              <circle cx="46" cy="40" r="11" fill="#f7f5f9"/>
+              <circle cx="32" cy="48" r="10" fill="#f7f5f9"/>
+              <circle cx="32" cy="20" r="13" fill="#8455c7"/>
+            </svg>`;
+          },
+        },
+      ];
+
+      const sizes = [16, 22, 28, 64];
+      const grid = document.getElementById("grid");
+      for (const variant of variants) {
+        const card = document.createElement("section");
+        card.className = "card";
+        card.innerHTML = `
+          <h2>${variant.id} — ${variant.name}</h2>
+          <p>${variant.note}</p>
+          <div class="rows">
+            ${["dark", "light"]
+              .map(
+                (tone) => `
+              <div class="row ${tone}">
+                <span class="label">${tone}</span>
+                <div class="sizes">
+                  ${sizes
+                    .map(
+                      (size) => `
+                    <div class="size">
+                      ${variant.svg(size)}
+                      <span>${size}</span>
+                    </div>`,
+                    )
+                    .join("")}
+                  <span class="lockup">${variant.svg(22)} Groop</span>
+                </div>
+              </div>`,
+              )
+              .join("")}
+          </div>`;
+        grid.appendChild(card);
+      }
+    </script>
+  </body>
+</html>

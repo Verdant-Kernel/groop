@@ -1,0 +1,99 @@
+/* Throwaway logo-mark prototype chrome. */
+
+.logo-proto {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.logo-proto-strip,
+.logo-proto-bar {
+  pointer-events: auto;
+}
+
+.logo-proto-strip {
+  background: #17131d;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 12px 14px 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(420px, calc(100vw - 24px));
+}
+
+.logo-proto-strip-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.logo-proto-strip-dark {
+  background: #08070b;
+}
+
+.logo-proto-strip-light {
+  background: #e8e8e8;
+}
+
+.logo-proto-size {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.logo-proto-size .brand-mark {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.logo-proto-note {
+  margin: 0;
+  color: #aaa4b2;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.logo-proto-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #f7f5f9;
+  color: #121015;
+  border-radius: 999px;
+  padding: 8px 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.logo-proto-btn {
+  border: 1px solid rgba(18, 16, 21, 0.18);
+  background: #fff;
+  color: inherit;
+  border-radius: 999px;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.logo-proto-label {
+  min-width: 140px;
+  text-align: center;
+  white-space: nowrap;
+}
