@@ -107,7 +107,7 @@ if [[ "${1:-}" == "auth" && "${2:-}" == "print-access-token" ]]; then
   exit 0
 fi
 if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "describe" ]]; then
-  echo "logging.logEntries.list;monitoring.timeSeries.list"
+  echo "logging.logEntries.list;logging.views.access;monitoring.timeSeries.list"
   exit 0
 fi
 if [[ "${1:-}" == "logging" && "${2:-}" == "read" ]]; then
@@ -448,7 +448,7 @@ if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "update" ]]; th
 fi
 if [[ "${1:-}" == "iam" && "${2:-}" == "roles" && "${3:-}" == "describe" ]]; then
   if [[ "${GCLOUD_ROLE_HAS_LOGS:-1}" == "1" ]]; then
-    echo "logging.logEntries.list"
+    echo "logging.logEntries.list;logging.views.access;monitoring.timeSeries.list"
   else
     echo "run.services.get"
   fi
@@ -779,6 +779,11 @@ grep -q -- 'iam roles update groopDeploy' "$WORKDIR/gcloud.log" || {
 }
 grep -q 'logging.logEntries.list' "$WORKDIR/gcloud.log" || {
   echo "FAIL drain IAM grant missed logging.logEntries.list" >&2
+  cat "$WORKDIR/gcloud.log" >&2
+  exit 1
+}
+grep -q 'logging.views.access' "$WORKDIR/gcloud.log" || {
+  echo "FAIL drain IAM grant missed logging.views.access" >&2
   cat "$WORKDIR/gcloud.log" >&2
   exit 1
 }
