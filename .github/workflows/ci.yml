@@ -23,6 +23,23 @@ jobs:
       # v7 is required: this repo uses SHA-256 object IDs, which checkout@v4 cannot fetch.
       - uses: actions/checkout@v7
 
+      # checkout@v7 defaults to fetch-depth 1, which omits the base ref and merge-base.
+      - name: Reject committed PR media
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [[ -z "${GITHUB_BASE_REF}" ]]; then
+            echo "GITHUB_BASE_REF must be set for the PR media guardrail." >&2
+            exit 1
+          fi
+          if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+            git fetch --no-tags --unshallow origin
+          fi
+          git fetch --no-tags origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
+          git diff --name-only --diff-filter=AMR "origin/${GITHUB_BASE_REF}...HEAD" \
+            | bash .github/scripts/pr-media-guardrail.sh
+
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
