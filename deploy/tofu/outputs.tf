@@ -13,6 +13,16 @@ output "litestream_bucket" {
   value       = google_storage_bucket.litestream.name
 }
 
+output "pr_media_bucket" {
+  description = "Public GCS bucket for PR screenshots and recordings."
+  value       = google_storage_bucket.pr_media.name
+}
+
+output "pr_media_base_url" {
+  description = "Public HTTPS base URL for objects in the PR media bucket."
+  value       = "https://storage.googleapis.com/${google_storage_bucket.pr_media.name}"
+}
+
 output "session_secret_id" {
   description = "Secret Manager secret ID for SESSION_SECRET."
   value       = google_secret_manager_secret.session_secret.secret_id
