@@ -1250,18 +1250,6 @@ export function GamePoolWorkspace({
                           {tag}
                         </button>
                       ))}
-                    {pickerOnlySelected.map((tag) => (
-                      <button
-                        key={`selected-${tag}`}
-                        type="button"
-                        className="chip active"
-                        aria-pressed={true}
-                        data-testid={`filter-selected-tag-${tag}`}
-                        onClick={() => toggleTagFilter(tag)}
-                      >
-                        {tag} ×
-                      </button>
-                    ))}
                     <SearchField
                       testId="games-tag-picker"
                       value={tagPickerSearch}
@@ -1280,6 +1268,18 @@ export function GamePoolWorkspace({
                         }}
                       >
                         {tag}
+                      </button>
+                    ))}
+                    {pickerOnlySelected.map((tag) => (
+                      <button
+                        key={`selected-${tag}`}
+                        type="button"
+                        className="chip active"
+                        aria-pressed={true}
+                        data-testid={`filter-selected-tag-${tag}`}
+                        onClick={() => toggleTagFilter(tag)}
+                      >
+                        {tag} ×
                       </button>
                     ))}
                   </div>

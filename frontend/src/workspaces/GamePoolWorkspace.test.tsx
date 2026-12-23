@@ -463,6 +463,12 @@ test("Games filter groups keep Mode separate from Tags and toggle exclusive Mode
   expect(
     tags.querySelector(".filter-options")?.contains(screen.getByTestId("games-tag-picker")),
   ).toBe(true);
+  const lastShortcut = tags.querySelectorAll(".filter-options .chip");
+  expect(
+    lastShortcut[lastShortcut.length - 1]?.compareDocumentPosition(
+      screen.getByTestId("games-tag-picker"),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(
     screen
       .getByTestId("games-tag-picker")
@@ -569,6 +575,12 @@ test("Games tag picker selects a remaining tag as a removable chip and ANDs with
     expect(screen.getByTestId("filter-selected-tag-Shooter").getAttribute("aria-pressed")).toBe(
       "true",
     );
+    expect(
+      screen
+        .getByTestId("games-tag-picker")
+        .compareDocumentPosition(screen.getByTestId("filter-selected-tag-Shooter")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getByTestId("game-row-1")).toBeDefined();
     expect(screen.queryByTestId("game-row-4")).toBeNull();
     expect(screen.queryByTestId("game-row-9")).toBeNull();
