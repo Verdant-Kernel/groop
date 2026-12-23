@@ -5,6 +5,7 @@ import {
   clearGroupSessionSignal,
   closeGroupSession,
   confirmGroupSession,
+  getGroup,
   getGroupSession,
   listSessionFinder,
   proposeGroupSessionGame,
@@ -13,8 +14,8 @@ import {
   updateGroupSession,
 } from "../api/gen/sdk.gen";
 import type {
-  GroupDetailBody,
   GroupListItem,
+  GroupMemberBody,
   GroupSessionBody,
   SessionFinderItem,
 } from "../api/gen/types.gen";
@@ -22,15 +23,69 @@ import { formatDomainLabel, formatTimestamp, GameBadges, GROUP_STATUSES } from "
 
 export const SESSION_POLL_MS = 4000;
 
+export interface SessionFinderClock {
+  now(): number;
+  setTimeout(callback: () => void, ms: number): ReturnType<typeof globalThis.setTimeout> | number;
+  clearTimeout(id: ReturnType<typeof globalThis.setTimeout> | number): void;
+}
+
+export interface SessionFinderVisibility {
+  hidden(): boolean;
+  subscribe(onChange: () => void): () => void;
+}
+
+export const defaultSessionFinderClock: SessionFinderClock = {
+  now: () => Date.now(),
+  setTimeout: (callback, ms) => window.setTimeout(callback, ms),
+  clearTimeout: (id) => {
+    window.clearTimeout(id as number);
+  },
+};
+
+export const defaultSessionFinderVisibility: SessionFinderVisibility = {
+  hidden: () => document.hidden,
+  subscribe: (onChange) => {
+    document.addEventListener("visibilitychange", onChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onChange);
+    };
+  },
+};
+
 export interface SessionFinderWorkspaceProps {
   userId: number;
   activeGroup: GroupListItem | null;
-  groupDetail: GroupDetailBody | null;
   onOpenGame?: (gameId: number) => void;
   hidden?: boolean;
   onError: (message: string | null) => void;
   onUnauthorized: () => void;
+  clock?: SessionFinderClock;
+  visibility?: SessionFinderVisibility;
 }
+
+type SessionFinderFilters = {
+  playerCountOverride: string;
+  mode: "any" | "coop" | "pvp" | "singleplayer";
+  ownership: "everyone" | "at_most_one_missing" | "any";
+  statuses: string[];
+  excludePlaying: boolean;
+  excludePlayed: boolean;
+  showDismissed: boolean;
+  tags: string[];
+  includeUnknownPlayerCount: boolean;
+};
+
+const defaultFilters: SessionFinderFilters = {
+  playerCountOverride: "",
+  mode: "any",
+  ownership: "any",
+  statuses: [],
+  excludePlaying: false,
+  excludePlayed: false,
+  showDismissed: false,
+  tags: [],
+  includeUnknownPlayerCount: false,
+};
 
 function mySignal(
   session: GroupSessionBody | null,
@@ -58,17 +113,15 @@ function summaryCounts(
   ].filter((item) => item.count > 0);
 }
 
-function memberName(groupDetail: GroupDetailBody | null, memberId: number): string {
-  return (
-    (groupDetail?.members ?? []).find((member) => member.id === memberId)?.displayName ?? "Member"
-  );
+function memberName(members: GroupMemberBody[], memberId: number): string {
+  return members.find((member) => member.id === memberId)?.displayName ?? "Member";
 }
 
 function otherRosterMarks(
   game: SessionFinderItem,
   userId: number,
   session: GroupSessionBody | null,
-  groupDetail: GroupDetailBody | null,
+  members: GroupMemberBody[],
   rosterIds: number[],
 ): { userId: number; name: string; interest?: string; signal?: string }[] {
   const interests = new Map((game.rosterInterests ?? []).map((row) => [row.userId, row.interest]));
@@ -82,7 +135,7 @@ function otherRosterMarks(
     .filter((id) => id !== userId)
     .map((id) => ({
       userId: id,
-      name: memberName(groupDetail, id),
+      name: memberName(members, id),
       interest: interests.get(id),
       signal: signals.get(id),
     }))
@@ -92,27 +145,19 @@ function otherRosterMarks(
 export function SessionFinderWorkspace({
   userId,
   activeGroup,
-  groupDetail,
   onOpenGame,
   hidden = false,
   onError,
   onUnauthorized,
+  clock = defaultSessionFinderClock,
+  visibility = defaultSessionFinderVisibility,
 }: SessionFinderWorkspaceProps) {
   const [finderGames, setFinderGames] = useState<SessionFinderItem[]>([]);
+  const [members, setMembers] = useState<GroupMemberBody[]>([]);
   const [rosterIds, setRosterIds] = useState<number[]>([]);
   const [rosterGroupId, setRosterGroupId] = useState<number | null>(null);
-  const [playerCountOverride, setPlayerCountOverride] = useState("");
-  const [finderMode, setFinderMode] = useState<"any" | "coop" | "pvp" | "singleplayer">("any");
-  const [finderOwnership, setFinderOwnership] = useState<
-    "everyone" | "at_most_one_missing" | "any"
-  >("any");
-  const [finderStatuses, setFinderStatuses] = useState<string[]>([]);
-  const [excludePlaying, setExcludePlaying] = useState(false);
-  const [excludePlayed, setExcludePlayed] = useState(false);
-  const [finderShowDismissed, setFinderShowDismissed] = useState(false);
-  const [finderTags, setFinderTags] = useState<string[]>([]);
+  const [filters, setFilters] = useState<SessionFinderFilters>(defaultFilters);
   const [knownFinderTags, setKnownFinderTags] = useState<string[]>([]);
-  const [includeUnknownPlayerCount, setIncludeUnknownPlayerCount] = useState(false);
   const [session, setSession] = useState<GroupSessionBody | null>(null);
   const mountedRef = useRef(true);
   const groupIdRef = useRef<number | null>(activeGroup?.id ?? null);
@@ -120,8 +165,28 @@ export function SessionFinderWorkspace({
   const sessionPollGenRef = useRef(0);
   const sessionWritesRef = useRef(0);
   const finderGenRef = useRef(0);
+  const membersGenRef = useRef(0);
   const pollStoppedRef = useRef(false);
+  const sessionActiveRef = useRef(false);
+  const rosterGroupIdRef = useRef<number | null>(null);
+  const rosterIdsRef = useRef<number[]>([]);
+  const filtersRef = useRef(filters);
+  const memberLoadFailedRef = useRef(false);
   groupIdRef.current = activeGroup?.id ?? null;
+  sessionActiveRef.current = Boolean(session?.active);
+  rosterIdsRef.current = rosterIds;
+  filtersRef.current = filters;
+  rosterGroupIdRef.current = rosterGroupId;
+
+  const playerCountOverride = filters.playerCountOverride;
+  const finderMode = filters.mode;
+  const finderOwnership = filters.ownership;
+  const finderStatuses = filters.statuses;
+  const excludePlaying = filters.excludePlaying;
+  const excludePlayed = filters.excludePlayed;
+  const finderShowDismissed = filters.showDismissed;
+  const finderTags = filters.tags;
+  const includeUnknownPlayerCount = filters.includeUnknownPlayerCount;
 
   function beginSessionWrite() {
     sessionGenRef.current += 1;
@@ -133,6 +198,7 @@ export function SessionFinderWorkspace({
   }
 
   const applySession = useCallback((next: GroupSessionBody) => {
+    sessionActiveRef.current = next.active;
     setSession(next);
     if (next.active) {
       setRosterIds((prev) => {
@@ -143,6 +209,52 @@ export function SessionFinderWorkspace({
       });
     }
   }, []);
+
+  const loadMembers = useCallback(
+    async (groupId: number) => {
+      const gen = membersGenRef.current + 1;
+      membersGenRef.current = gen;
+      const result = await getGroup({ path: { id: groupId } });
+      if (result.response?.status === 401) {
+        pollStoppedRef.current = true;
+        onUnauthorized();
+        return;
+      }
+      if (!mountedRef.current || groupIdRef.current !== groupId || membersGenRef.current !== gen) {
+        return;
+      }
+      if (result.data) {
+        const nextMembers = result.data.members ?? [];
+        const currentIds = new Set(nextMembers.map((member) => member.id));
+        setMembers(nextMembers);
+        memberLoadFailedRef.current = false;
+        onError(null);
+        if (rosterGroupIdRef.current !== groupId) {
+          rosterGroupIdRef.current = groupId;
+          setRosterGroupId(groupId);
+          if (!sessionActiveRef.current) {
+            setRosterIds(nextMembers.map((member) => member.id));
+          }
+          return;
+        }
+        if (!sessionActiveRef.current) {
+          setRosterIds((prev) => {
+            const kept = prev.filter((id) => currentIds.has(id));
+            if (kept.length === prev.length) {
+              return prev;
+            }
+            return kept.length > 0 ? kept : nextMembers.map((member) => member.id);
+          });
+        }
+        return;
+      }
+      if (result.error) {
+        memberLoadFailedRef.current = true;
+        onError(errorDetail(result.error, "Could not load Group"));
+      }
+    },
+    [onError, onUnauthorized],
+  );
 
   const loadSession = useCallback(
     async (groupId: number) => {
@@ -179,39 +291,28 @@ export function SessionFinderWorkspace({
   );
 
   const loadSessionFinder = useCallback(
-    async (
-      groupId: number,
-      members: number[],
-      playerCount: string,
-      mode: string,
-      ownership: string,
-      statuses: string[],
-      playing: boolean,
-      played: boolean,
-      dismissed: boolean,
-      tags: string[],
-      unknown: boolean,
-    ) => {
-      const override = Number(playerCount);
+    async (groupId: number, roster: number[]) => {
+      const snapshot = filtersRef.current;
+      const override = Number(snapshot.playerCountOverride);
       finderGenRef.current += 1;
       const gen = finderGenRef.current;
-      if (members.length === 0) {
+      if (roster.length === 0) {
         setFinderGames([]);
         return;
       }
       const result = await listSessionFinder({
         path: { id: groupId },
         query: {
-          memberIds: members.join(",") || undefined,
+          memberIds: roster.join(",") || undefined,
           playerCount: Number.isInteger(override) && override > 0 ? override : undefined,
-          mode,
-          ownership,
-          statuses: statuses.join(",") || undefined,
-          excludePlaying: playing,
-          excludePlayed: played,
-          showDismissed: dismissed,
-          tags: tags.join(",") || undefined,
-          includeUnknownPlayerCount: unknown,
+          mode: snapshot.mode,
+          ownership: snapshot.ownership,
+          statuses: snapshot.statuses.join(",") || undefined,
+          excludePlaying: snapshot.excludePlaying,
+          excludePlayed: snapshot.excludePlayed,
+          showDismissed: snapshot.showDismissed,
+          tags: snapshot.tags.join(",") || undefined,
+          includeUnknownPlayerCount: snapshot.includeUnknownPlayerCount,
         },
       });
       if (result.response?.status === 401) {
@@ -223,7 +324,9 @@ export function SessionFinderWorkspace({
         return;
       }
       if (result.data) {
-        onError(null);
+        if (!memberLoadFailedRef.current) {
+          onError(null);
+        }
         setFinderGames(result.data);
         const nextTags = [
           ...new Set(
@@ -249,104 +352,83 @@ export function SessionFinderWorkspace({
   }, []);
 
   useEffect(() => {
-    if (!groupDetail) {
+    if (!activeGroup) {
+      setMembers([]);
+      memberLoadFailedRef.current = false;
       setRosterIds([]);
       setRosterGroupId(null);
+      rosterGroupIdRef.current = null;
       setSession(null);
       return;
     }
-    if (rosterGroupId !== groupDetail.id) {
-      setRosterIds((groupDetail.members ?? []).map((member) => member.id));
-      setRosterGroupId(groupDetail.id);
-      setPlayerCountOverride("");
-      setFinderTags([]);
+    if (rosterGroupId !== activeGroup.id) {
+      setMembers([]);
+      memberLoadFailedRef.current = false;
+      setRosterIds([]);
+      setRosterGroupId(null);
+      rosterGroupIdRef.current = null;
+      setFilters(defaultFilters);
       setKnownFinderTags([]);
       setSession(null);
+      sessionActiveRef.current = false;
     }
-  }, [groupDetail, rosterGroupId]);
+  }, [activeGroup, rosterGroupId]);
+
+  useEffect(() => {
+    if (hidden || !activeGroup) {
+      return;
+    }
+    void loadMembers(activeGroup.id);
+    void loadSession(activeGroup.id);
+  }, [activeGroup, loadMembers, loadSession, hidden]);
 
   useEffect(() => {
     if (hidden || !activeGroup || rosterIds.length === 0) {
       return;
     }
-    void loadSession(activeGroup.id);
-    void loadSessionFinder(
-      activeGroup.id,
-      rosterIds,
-      playerCountOverride,
-      finderMode,
-      finderOwnership,
-      finderStatuses,
-      excludePlaying,
-      excludePlayed,
-      finderShowDismissed,
-      finderTags,
-      includeUnknownPlayerCount,
-    );
-  }, [
-    activeGroup,
-    rosterIds,
-    playerCountOverride,
-    finderMode,
-    finderOwnership,
-    finderStatuses,
-    excludePlaying,
-    excludePlayed,
-    finderShowDismissed,
-    finderTags,
-    includeUnknownPlayerCount,
-    loadSession,
-    loadSessionFinder,
-    hidden,
-  ]);
+    void loadSessionFinder(activeGroup.id, rosterIds);
+  }, [activeGroup, rosterIds, filters, loadSessionFinder, hidden]);
 
   useEffect(() => {
     if (hidden || !activeGroup) {
       return;
     }
     const groupId = activeGroup.id;
-    let timer: number | undefined;
+    let timer: ReturnType<SessionFinderClock["setTimeout"]> | undefined;
 
     function poll() {
       if (pollStoppedRef.current) {
         stopTimer();
         return;
       }
+      void loadMembers(groupId);
       void loadSession(groupId);
-      if (rosterIds.length > 0) {
-        void loadSessionFinder(
-          groupId,
-          rosterIds,
-          playerCountOverride,
-          finderMode,
-          finderOwnership,
-          finderStatuses,
-          excludePlaying,
-          excludePlayed,
-          finderShowDismissed,
-          finderTags,
-          includeUnknownPlayerCount,
-        );
+      if (rosterIdsRef.current.length > 0) {
+        void loadSessionFinder(groupId, rosterIdsRef.current);
       }
     }
 
     function startTimer() {
-      if (timer !== undefined || pollStoppedRef.current || document.hidden) {
+      if (timer !== undefined || pollStoppedRef.current || visibility.hidden()) {
         return;
       }
-      timer = window.setInterval(poll, SESSION_POLL_MS);
+      timer = clock.setTimeout(() => {
+        timer = undefined;
+        poll();
+        startTimer();
+      }, SESSION_POLL_MS);
     }
 
     function stopTimer() {
       if (timer === undefined) {
         return;
       }
-      window.clearInterval(timer);
+      clock.clearTimeout(timer);
       timer = undefined;
     }
 
     function onVisibility() {
-      if (document.hidden) {
+      if (visibility.hidden()) {
         stopTimer();
         return;
       }
@@ -355,45 +437,18 @@ export function SessionFinderWorkspace({
     }
 
     startTimer();
-    document.addEventListener("visibilitychange", onVisibility);
+    const unsubscribe = visibility.subscribe(onVisibility);
     return () => {
       stopTimer();
-      document.removeEventListener("visibilitychange", onVisibility);
+      unsubscribe();
     };
-  }, [
-    activeGroup,
-    rosterIds,
-    playerCountOverride,
-    finderMode,
-    finderOwnership,
-    finderStatuses,
-    excludePlaying,
-    excludePlayed,
-    finderShowDismissed,
-    finderTags,
-    includeUnknownPlayerCount,
-    loadSession,
-    loadSessionFinder,
-    hidden,
-  ]);
+  }, [activeGroup, clock, visibility, loadMembers, loadSession, loadSessionFinder, hidden]);
 
   async function refreshFinder() {
     if (!activeGroup || rosterIds.length === 0) {
       return;
     }
-    await loadSessionFinder(
-      activeGroup.id,
-      rosterIds,
-      playerCountOverride,
-      finderMode,
-      finderOwnership,
-      finderStatuses,
-      excludePlaying,
-      excludePlayed,
-      finderShowDismissed,
-      finderTags,
-      includeUnknownPlayerCount,
-    );
+    await loadSessionFinder(activeGroup.id, rosterIds);
   }
 
   async function startSession() {
@@ -430,6 +485,7 @@ export function SessionFinderWorkspace({
         onError(errorDetail(result.error, "Could not close Session"));
         return;
       }
+      sessionActiveRef.current = false;
       setSession({ active: false, roster: [], signals: [] });
     } finally {
       endSessionWrite();
@@ -568,7 +624,7 @@ export function SessionFinderWorkspace({
                 ? `Active Session · ${rosterIds.length} players`
                 : "No active Session"}
             </p>
-            {(groupDetail?.members ?? []).map((member) => {
+            {members.map((member) => {
               const selected = rosterIds.includes(member.id);
               return (
                 <button
@@ -594,7 +650,9 @@ export function SessionFinderWorkspace({
                 inputMode="numeric"
                 value={playerCountOverride}
                 placeholder={String(rosterIds.length)}
-                onChange={(event) => setPlayerCountOverride(event.target.value)}
+                onChange={(event) =>
+                  setFilters((prev) => ({ ...prev, playerCountOverride: event.target.value }))
+                }
               />
             </label>
             {session?.active && (session.roster ?? []).includes(userId) ? (
@@ -661,7 +719,7 @@ export function SessionFinderWorkspace({
                   className={finderMode === mode ? "chip active" : "chip"}
                   aria-pressed={finderMode === mode}
                   data-testid={`session-mode-${mode}`}
-                  onClick={() => setFinderMode(mode)}
+                  onClick={() => setFilters((prev) => ({ ...prev, mode }))}
                 >
                   {label}
                 </button>
@@ -681,7 +739,7 @@ export function SessionFinderWorkspace({
                   className={finderOwnership === value ? "chip active" : "chip"}
                   aria-pressed={finderOwnership === value}
                   data-testid={`session-ownership-${value}`}
-                  onClick={() => setFinderOwnership(value)}
+                  onClick={() => setFilters((prev) => ({ ...prev, ownership: value }))}
                 >
                   {label}
                 </button>
@@ -696,11 +754,12 @@ export function SessionFinderWorkspace({
                   aria-pressed={finderStatuses.includes(status)}
                   data-testid={`session-status-${status}`}
                   onClick={() =>
-                    setFinderStatuses((prev) =>
-                      prev.includes(status)
-                        ? prev.filter((item) => item !== status)
-                        : [...prev, status],
-                    )
+                    setFilters((prev) => ({
+                      ...prev,
+                      statuses: prev.statuses.includes(status)
+                        ? prev.statuses.filter((item) => item !== status)
+                        : [...prev.statuses, status],
+                    }))
                   }
                 >
                   {formatDomainLabel(status)}
@@ -712,11 +771,12 @@ export function SessionFinderWorkspace({
                 aria-pressed={finderStatuses.includes("unset")}
                 data-testid="session-status-unset"
                 onClick={() =>
-                  setFinderStatuses((prev) =>
-                    prev.includes("unset")
-                      ? prev.filter((item) => item !== "unset")
-                      : [...prev, "unset"],
-                  )
+                  setFilters((prev) => ({
+                    ...prev,
+                    statuses: prev.statuses.includes("unset")
+                      ? prev.statuses.filter((item) => item !== "unset")
+                      : [...prev.statuses, "unset"],
+                  }))
                 }
               >
                 Untracked
@@ -726,7 +786,9 @@ export function SessionFinderWorkspace({
                 className={excludePlaying ? "chip exclude active" : "chip exclude"}
                 aria-pressed={excludePlaying}
                 data-testid="session-exclude-playing"
-                onClick={() => setExcludePlaying((open) => !open)}
+                onClick={() =>
+                  setFilters((prev) => ({ ...prev, excludePlaying: !prev.excludePlaying }))
+                }
               >
                 Exclude Playing
               </button>
@@ -735,7 +797,9 @@ export function SessionFinderWorkspace({
                 className={excludePlayed ? "chip exclude active" : "chip exclude"}
                 aria-pressed={excludePlayed}
                 data-testid="session-exclude-played"
-                onClick={() => setExcludePlayed((open) => !open)}
+                onClick={() =>
+                  setFilters((prev) => ({ ...prev, excludePlayed: !prev.excludePlayed }))
+                }
               >
                 Exclude Played
               </button>
@@ -745,7 +809,9 @@ export function SessionFinderWorkspace({
                 role="switch"
                 aria-checked={finderShowDismissed}
                 data-testid="session-show-dismissed"
-                onClick={() => setFinderShowDismissed((open) => !open)}
+                onClick={() =>
+                  setFilters((prev) => ({ ...prev, showDismissed: !prev.showDismissed }))
+                }
               >
                 Show dismissed: {finderShowDismissed ? "on" : "off"}
               </button>
@@ -755,7 +821,12 @@ export function SessionFinderWorkspace({
                 role="switch"
                 aria-checked={includeUnknownPlayerCount}
                 data-testid="session-include-unknown"
-                onClick={() => setIncludeUnknownPlayerCount((open) => !open)}
+                onClick={() =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    includeUnknownPlayerCount: !prev.includeUnknownPlayerCount,
+                  }))
+                }
               >
                 Include unknown player count: {includeUnknownPlayerCount ? "on" : "off"}
               </button>
@@ -769,9 +840,12 @@ export function SessionFinderWorkspace({
                   aria-pressed={finderTags.includes(tag)}
                   data-testid={`session-tag-${tag}`}
                   onClick={() =>
-                    setFinderTags((prev) =>
-                      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
-                    )
+                    setFilters((prev) => ({
+                      ...prev,
+                      tags: prev.tags.includes(tag)
+                        ? prev.tags.filter((item) => item !== tag)
+                        : [...prev.tags, tag],
+                    }))
                   }
                 >
                   {tag}
@@ -797,7 +871,7 @@ export function SessionFinderWorkspace({
                   .join(" ");
                 const myInterest = game.standingInterest ?? "unset";
                 const summary = summaryCounts(game);
-                const marks = otherRosterMarks(game, userId, session, groupDetail, rosterIds);
+                const marks = otherRosterMarks(game, userId, session, members, rosterIds);
                 return (
                   <li key={game.id} className={rowClass} data-testid={`session-row-${game.id}`}>
                     <button

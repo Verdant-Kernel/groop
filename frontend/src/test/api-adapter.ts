@@ -148,6 +148,7 @@ export type InstalledTestApiAdapter = {
   requests: TestApiRequest[];
   sessions: Record<number, GroupSessionBody>;
   playLogs: Record<number, PlayLogBody[]>;
+  groups: TestGroup[];
   hold: (match: (request: TestApiRequest) => boolean) => () => void;
   restore: () => void;
 };
@@ -1659,6 +1660,7 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     requests,
     sessions,
     playLogs,
+    groups,
     hold(match) {
       let release = () => {};
       holdGate = new Promise((resolve) => {
