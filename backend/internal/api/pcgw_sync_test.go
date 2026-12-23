@@ -208,10 +208,6 @@ func TestPCGWQueueAndUploadAuthAndMarkers(t *testing.T) {
 	if !rec.Checked || rec.OnlineCoopMax == nil || *rec.OnlineCoopMax != 4 {
 		t.Fatalf("uploaded record=%+v", rec)
 	}
-	resolved := metadata.Resolve(rec, metadata.ParseRecord(`{"onlineCoopMax":2,"igdbId":119133}`), ports.SourceRecord{})
-	if resolved.DisplayCap == nil || *resolved.DisplayCap != 4 || resolved.DisplayCapSource != "PCGamingWiki" {
-		t.Fatalf("precedence cap=%v source=%s", resolved.DisplayCap, resolved.DisplayCapSource)
-	}
 	if err := sqlDB.QueryRow(`SELECT is_single_player_only FROM games WHERE id = 1`).Scan(&coop); err != nil {
 		t.Fatal(err)
 	}

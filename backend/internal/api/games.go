@@ -582,8 +582,8 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 			"releaseStage":          resolved.ReleaseStageSource,
 			"releaseDate":           resolved.ReleaseDateSource,
 			"freeToPlay":            resolved.FreeToPlaySource,
-			"singleCopyFriendsPass": friendsPassSource(corr),
-			"multiplayerViaMod":     modSource(corr),
+			"singleCopyFriendsPass": resolved.SingleCopyFriendsPassSource,
+			"multiplayerViaMod":     resolved.MultiplayerViaModSource,
 		},
 		Correction: correctionBodyFromRow(corr),
 	}
@@ -656,30 +656,17 @@ func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owne
 }
 
 func resolveGame(row gendb.Game, corr *gendb.GetMetadataCorrectionRow) metadata.Resolved {
-	return metadata.ApplyCorrection(metadata.Resolve(
+	return metadata.Facts(
 		metadata.ParseRecord(nullString(row.SourcePcgamingwiki)),
 		metadata.ParseRecord(nullString(row.SourceIgdb)),
 		metadata.ParseRecord(nullString(row.SourceSteamStore)),
-	), correctionFromRow(corr))
+		correctionFromRow(corr),
+	)
 }
 
 func nullString(v sql.NullString) string {
 	if v.Valid {
 		return v.String
-	}
-	return ""
-}
-
-func friendsPassSource(corr *gendb.GetMetadataCorrectionRow) string {
-	if corr != nil && corr.SingleCopyFriendsPass.Valid {
-		return metadata.SourceMetadataCorrection
-	}
-	return ""
-}
-
-func modSource(corr *gendb.GetMetadataCorrectionRow) string {
-	if corr != nil && corr.MultiplayerViaMod.Valid {
-		return metadata.SourceMetadataCorrection
 	}
 	return ""
 }
