@@ -180,7 +180,7 @@ async function waitForFinder() {
   });
 }
 
-function finderLoadRequests(requests: InstalledTestApiAdapter["requests"]) {
+function sessionFinderReads(requests: InstalledTestApiAdapter["requests"]) {
   return requests.filter(
     (request) =>
       request.method === "GET" &&
@@ -190,7 +190,13 @@ function finderLoadRequests(requests: InstalledTestApiAdapter["requests"]) {
   );
 }
 
-function unauthorizedGet(api: InstalledTestApiAdapter, pathPattern: RegExp) {
+function stubGetError(
+  api: InstalledTestApiAdapter,
+  pathPattern: RegExp,
+  status: number,
+  title: string,
+  detail: string,
+) {
   const inner = client.getConfig().fetch;
   if (!inner) {
     throw new Error("expected test fetch");
@@ -204,38 +210,22 @@ function unauthorizedGet(api: InstalledTestApiAdapter, pathPattern: RegExp) {
       const url = new URL(request.url, "http://localhost");
       if (request.method === "GET" && pathPattern.test(url.pathname)) {
         api.requests.push({ method: "GET", path: url.pathname, search: url.search });
-        return new Response(
-          JSON.stringify({ title: "Unauthorized", status: 401, detail: "Unauthorized" }),
-          { status: 401, headers: { "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ title, status, detail }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
       }
       return inner(input, init);
     }) as typeof fetch,
   });
 }
 
+function unauthorizedGet(api: InstalledTestApiAdapter, pathPattern: RegExp) {
+  stubGetError(api, pathPattern, 401, "Unauthorized", "Unauthorized");
+}
+
 function failGet(api: InstalledTestApiAdapter, pathPattern: RegExp, detail: string) {
-  const inner = client.getConfig().fetch;
-  if (!inner) {
-    throw new Error("expected test fetch");
-  }
-  client.setConfig({
-    fetch: (async (input, init) => {
-      const request =
-        input instanceof Request
-          ? input
-          : new Request(input instanceof URL ? input : String(input), init);
-      const url = new URL(request.url, "http://localhost");
-      if (request.method === "GET" && pathPattern.test(url.pathname)) {
-        api.requests.push({ method: "GET", path: url.pathname, search: url.search });
-        return new Response(
-          JSON.stringify({ title: "Internal Server Error", status: 500, detail }),
-          { status: 500, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return inner(input, init);
-    }) as typeof fetch,
-  });
+  stubGetError(api, pathPattern, 500, "Internal Server Error", detail);
 }
 
 test("Session Finder loads Group Members and defaults the idle roster to every Member", async () => {
@@ -332,7 +322,7 @@ test("Session Finder row shows Group Status, my Standing Interest, other roster 
   });
 });
 
-test("Session Finder row shows other roster Marks for a four-Member roster", async () => {
+test("Session Finder row shows other roster Standing Interest for a four-Member roster", async () => {
   install({
     groups: [fourMemberGroup],
     initialStandingInterest: { 1: { 1: "okay" } },
@@ -657,6 +647,39 @@ test("Session Finder polls remote roster, Signals, proposal, closure, and Member
   });
 });
 
+test("poll drops a departed Member from the idle draft after Session close even if Members load first", async () => {
+  const clock = createFakeClock();
+  const visibility = createFakeVisibility();
+  const api = install({
+    initialSessions: {
+      1: { active: true, id: 1, status: "active", roster: [1, 2, 3], signals: [] },
+    },
+  });
+  render(<Host activeGroup={groupOne} clock={clock} visibility={visibility} />);
+  await waitForFinder();
+  expect(screen.getByTestId("session-player-count").textContent).toContain("3");
+
+  api.groups[0]!.members = api.groups[0]!.members.filter((member) => member.id !== casey.id);
+  api.sessions[1] = { active: false, roster: [], signals: [] };
+  const releaseSession = api.hold(
+    (request) => request.method === "GET" && request.path === "/api/groups/1/session",
+  );
+  await act(async () => {
+    clock.advance(SESSION_POLL_MS);
+  });
+  await waitFor(() => {
+    expect(screen.queryByTestId("roster-member-3")).toBeNull();
+  });
+  releaseSession();
+  await waitFor(() => {
+    expect(screen.getByTestId("start-session")).toBeDefined();
+    expect(screen.getByTestId("session-status").textContent).toContain("No active Session");
+  });
+  expect(screen.getByTestId("session-player-count").textContent).toContain("2");
+  expect(screen.getByTestId("roster-member-1").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("roster-member-2").getAttribute("aria-pressed")).toBe("true");
+});
+
 test("idle poll drops a departed Member from the draft and leaves a new Member unselected", async () => {
   const clock = createFakeClock();
   const visibility = createFakeVisibility();
@@ -697,6 +720,56 @@ test("a first Member load failure shows an error and does not invent a roster", 
   });
   expect(screen.queryByTestId("roster-member-1")).toBeNull();
   expect(screen.queryByTestId("session-finder-list")).toBeNull();
+  expect(screen.queryByTestId("session-finder-empty")).toBeNull();
+});
+
+test("a first Member load failure cannot start a Session", async () => {
+  const api = install();
+  failGet(api, /^\/api\/groups\/\d+$/, "group unavailable");
+  render(<Host activeGroup={groupOne} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("workspace-error").textContent).toContain("group unavailable");
+  });
+  const start = screen.queryByTestId("start-session");
+  if (start) {
+    fireEvent.click(start);
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 30);
+      });
+    });
+  }
+  expect(
+    api.requests.filter(
+      (request) => request.method === "POST" && request.path === "/api/groups/1/session",
+    ),
+  ).toHaveLength(0);
+  expect(screen.getByTestId("workspace-error").textContent).toContain("group unavailable");
+  expect(screen.queryByTestId("session-status")?.textContent ?? "").not.toContain("Active Session");
+});
+
+test("an already-open Session hides the ranked list and Signals when Members never loaded", async () => {
+  const api = install({
+    initialSessions: {
+      1: { active: true, id: 1, status: "active", roster: [1, 2, 3], signals: [] },
+    },
+  });
+  failGet(api, /^\/api\/groups\/\d+$/, "group unavailable");
+  render(<Host activeGroup={groupOne} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("workspace-error").textContent).toContain("group unavailable");
+  });
+  expect(screen.queryByTestId("session-finder-list")).toBeNull();
+  expect(screen.queryByTestId("session-boost-1")).toBeNull();
+  expect(screen.queryByTestId("session-veto-1")).toBeNull();
+  expect(screen.queryByTestId("session-pick-1")).toBeNull();
+  expect(
+    api.requests.filter(
+      (request) => request.method === "GET" && request.path === "/api/groups/1/session-finder",
+    ),
+  ).toHaveLength(0);
 });
 
 test("a later Member load failure keeps the last Members already shown", async () => {
@@ -722,11 +795,11 @@ async function expectUnauthorizedStopsPoll(clock: FakeClock, api: InstalledTestA
   await waitFor(() => {
     expect(screen.getByTestId("workspace-unauthorized")).toBeDefined();
   });
-  const afterSignOut = finderLoadRequests(api.requests).length;
+  const afterSignOut = sessionFinderReads(api.requests).length;
   await act(async () => {
     clock.advance(SESSION_POLL_MS);
   });
-  expect(finderLoadRequests(api.requests)).toHaveLength(afterSignOut);
+  expect(sessionFinderReads(api.requests)).toHaveLength(afterSignOut);
 }
 
 test("Session GET 401 signs out and stops poll", async () => {
@@ -778,20 +851,20 @@ test("hidden tab pauses Session Finder poll and showing the tab refreshes", asyn
   render(<Host activeGroup={groupOne} clock={clock} visibility={visibility} />);
   await waitForFinder();
 
-  const beforeHidden = finderLoadRequests(api.requests).length;
+  const beforeHidden = sessionFinderReads(api.requests).length;
   act(() => {
     visibility.setHidden(true);
   });
   await act(async () => {
     clock.advance(SESSION_POLL_MS);
   });
-  expect(finderLoadRequests(api.requests)).toHaveLength(beforeHidden);
+  expect(sessionFinderReads(api.requests)).toHaveLength(beforeHidden);
 
   act(() => {
     visibility.setHidden(false);
   });
   await waitFor(() => {
-    expect(finderLoadRequests(api.requests).length).toBeGreaterThan(beforeHidden);
+    expect(sessionFinderReads(api.requests).length).toBeGreaterThan(beforeHidden);
   });
 });
 
@@ -808,19 +881,19 @@ test("hidden Session Finder pauses Member, Session, and ranked-list load", async
       setTimeout(resolve, 30);
     });
   });
-  expect(finderLoadRequests(api.requests)).toHaveLength(0);
+  expect(sessionFinderReads(api.requests)).toHaveLength(0);
   expect(screen.queryByTestId("view-session-finder")).toBeNull();
 
   rerender(<Host activeGroup={groupOne} clock={clock} visibility={visibility} />);
   await waitForFinder();
-  expect(finderLoadRequests(api.requests).length).toBeGreaterThan(0);
+  expect(sessionFinderReads(api.requests).length).toBeGreaterThan(0);
 
-  const afterShow = finderLoadRequests(api.requests).length;
+  const afterShow = sessionFinderReads(api.requests).length;
   rerender(<Host activeGroup={groupOne} hidden clock={clock} visibility={visibility} />);
   await act(async () => {
     clock.advance(SESSION_POLL_MS);
   });
-  expect(finderLoadRequests(api.requests)).toHaveLength(afterShow);
+  expect(sessionFinderReads(api.requests)).toHaveLength(afterShow);
 
   api.sessions[1] = {
     active: true,

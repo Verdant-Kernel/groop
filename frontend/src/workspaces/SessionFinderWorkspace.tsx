@@ -117,6 +117,15 @@ function memberName(members: GroupMemberBody[], memberId: number): string {
   return members.find((member) => member.id === memberId)?.displayName ?? "Member";
 }
 
+function keepCurrentRosterMembers(rosterIds: number[], members: GroupMemberBody[]): number[] {
+  const currentIds = new Set(members.map((member) => member.id));
+  const kept = rosterIds.filter((id) => currentIds.has(id));
+  if (kept.length === rosterIds.length) {
+    return rosterIds;
+  }
+  return kept.length > 0 ? kept : members.map((member) => member.id);
+}
+
 function otherRosterMarks(
   game: SessionFinderItem,
   userId: number,
@@ -172,11 +181,17 @@ export function SessionFinderWorkspace({
   const rosterIdsRef = useRef<number[]>([]);
   const filtersRef = useRef(filters);
   const memberLoadFailedRef = useRef(false);
+  const membersReadyRef = useRef(false);
+  const sessionRef = useRef<GroupSessionBody | null>(null);
+  const membersRef = useRef<GroupMemberBody[]>([]);
   groupIdRef.current = activeGroup?.id ?? null;
   sessionActiveRef.current = Boolean(session?.active);
+  sessionRef.current = session;
+  membersRef.current = members;
   rosterIdsRef.current = rosterIds;
   filtersRef.current = filters;
   rosterGroupIdRef.current = rosterGroupId;
+  membersReadyRef.current = Boolean(activeGroup && rosterGroupId === activeGroup.id);
 
   const playerCountOverride = filters.playerCountOverride;
   const finderMode = filters.mode;
@@ -199,14 +214,19 @@ export function SessionFinderWorkspace({
 
   const applySession = useCallback((next: GroupSessionBody) => {
     sessionActiveRef.current = next.active;
+    sessionRef.current = next;
     setSession(next);
-    if (next.active) {
+    if (next.active && membersReadyRef.current) {
       setRosterIds((prev) => {
         const roster = next.roster ?? [];
         return prev.length === roster.length && prev.every((id, index) => id === roster[index])
           ? prev
           : roster;
       });
+      return;
+    }
+    if (!next.active && membersReadyRef.current) {
+      setRosterIds((prev) => keepCurrentRosterMembers(prev, membersRef.current));
     }
   }, []);
 
@@ -225,26 +245,23 @@ export function SessionFinderWorkspace({
       }
       if (result.data) {
         const nextMembers = result.data.members ?? [];
-        const currentIds = new Set(nextMembers.map((member) => member.id));
+        membersRef.current = nextMembers;
         setMembers(nextMembers);
         memberLoadFailedRef.current = false;
+        membersReadyRef.current = true;
         onError(null);
         if (rosterGroupIdRef.current !== groupId) {
           rosterGroupIdRef.current = groupId;
           setRosterGroupId(groupId);
-          if (!sessionActiveRef.current) {
+          if (sessionActiveRef.current) {
+            setRosterIds(sessionRef.current?.roster ?? []);
+          } else {
             setRosterIds(nextMembers.map((member) => member.id));
           }
           return;
         }
         if (!sessionActiveRef.current) {
-          setRosterIds((prev) => {
-            const kept = prev.filter((id) => currentIds.has(id));
-            if (kept.length === prev.length) {
-              return prev;
-            }
-            return kept.length > 0 ? kept : nextMembers.map((member) => member.id);
-          });
+          setRosterIds((prev) => keepCurrentRosterMembers(prev, nextMembers));
         }
         return;
       }
@@ -354,19 +371,25 @@ export function SessionFinderWorkspace({
   useEffect(() => {
     if (!activeGroup) {
       setMembers([]);
+      membersRef.current = [];
       memberLoadFailedRef.current = false;
+      membersReadyRef.current = false;
       setRosterIds([]);
       setRosterGroupId(null);
       rosterGroupIdRef.current = null;
       setSession(null);
+      sessionRef.current = null;
       return;
     }
     if (rosterGroupId !== activeGroup.id) {
       setMembers([]);
+      membersRef.current = [];
       memberLoadFailedRef.current = false;
+      membersReadyRef.current = false;
       setRosterIds([]);
       setRosterGroupId(null);
       rosterGroupIdRef.current = null;
+      sessionRef.current = null;
       setFilters(defaultFilters);
       setKnownFinderTags([]);
       setSession(null);
@@ -383,11 +406,11 @@ export function SessionFinderWorkspace({
   }, [activeGroup, loadMembers, loadSession, hidden]);
 
   useEffect(() => {
-    if (hidden || !activeGroup || rosterIds.length === 0) {
+    if (hidden || !activeGroup || rosterGroupId !== activeGroup.id || rosterIds.length === 0) {
       return;
     }
     void loadSessionFinder(activeGroup.id, rosterIds);
-  }, [activeGroup, rosterIds, filters, loadSessionFinder, hidden]);
+  }, [activeGroup, rosterGroupId, rosterIds, filters, loadSessionFinder, hidden]);
 
   useEffect(() => {
     if (hidden || !activeGroup) {
@@ -403,7 +426,7 @@ export function SessionFinderWorkspace({
       }
       void loadMembers(groupId);
       void loadSession(groupId);
-      if (rosterIdsRef.current.length > 0) {
+      if (membersReadyRef.current && rosterIdsRef.current.length > 0) {
         void loadSessionFinder(groupId, rosterIdsRef.current);
       }
     }
@@ -452,7 +475,7 @@ export function SessionFinderWorkspace({
   }
 
   async function startSession() {
-    if (!activeGroup) {
+    if (!activeGroup || rosterGroupId !== activeGroup.id) {
       return;
     }
     onError(null);
@@ -485,8 +508,7 @@ export function SessionFinderWorkspace({
         onError(errorDetail(result.error, "Could not close Session"));
         return;
       }
-      sessionActiveRef.current = false;
-      setSession({ active: false, roster: [], signals: [] });
+      applySession({ active: false, roster: [], signals: [] });
     } finally {
       endSessionWrite();
     }
@@ -604,8 +626,11 @@ export function SessionFinderWorkspace({
     await refreshFinder();
   }
 
+  const membersReady = Boolean(activeGroup && rosterGroupId === activeGroup.id);
   const proposedId = session?.active ? session.proposedGameId : undefined;
-  const onRoster = Boolean(session?.active && (session.roster ?? []).includes(userId));
+  const onRoster = Boolean(
+    membersReady && session?.active && (session.roster ?? []).includes(userId),
+  );
 
   if (hidden) {
     return null;
@@ -655,7 +680,7 @@ export function SessionFinderWorkspace({
                 }
               />
             </label>
-            {session?.active && (session.roster ?? []).includes(userId) ? (
+            {!membersReady ? null : session?.active && (session.roster ?? []).includes(userId) ? (
               <button
                 type="button"
                 className="btn"
@@ -853,7 +878,7 @@ export function SessionFinderWorkspace({
               ))}
             </div>
           </div>
-          {finderGames.length === 0 ? (
+          {!membersReady ? null : finderGames.length === 0 ? (
             <p className="lede" data-testid="session-finder-empty">
               No Games match tonight&apos;s roster and filters.
             </p>
