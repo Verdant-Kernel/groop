@@ -346,6 +346,29 @@ function amongUsListItem(status?: string): GroupGameListItem {
   };
 }
 
+function valheimListItem(status?: string): GroupGameListItem {
+  return {
+    id: 21,
+    name: "Valheim",
+    coverUrl: "",
+    releaseStage: "early_access",
+    tags: ["Survival"],
+    owners: [],
+    ownerCount: 0,
+    singlePlayerOnly: false,
+    freeToPlay: false,
+    singleCopyFriendsPass: false,
+    multiplayerViaMod: false,
+    cap: {},
+    modes: ["coop"],
+    enrichmentStatus: "ok",
+    ownedByMe: false,
+    manualOwnedByMe: false,
+    customTags: [],
+    groupStatus: status,
+  };
+}
+
 function defaultSources(releaseStage: string): SourceBreakdownBody[] {
   return [
     {
@@ -519,7 +542,7 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
   }
 
   function listedGames(groupId: number, currentUser: UserBody): GroupGameListItem[] {
-    return catalogGames().map((game) => {
+    const games = catalogGames().map((game) => {
       const override = gameOverrides[game.id];
       const base: GroupGameListItem = override
         ? { ...game, ...override, id: game.id }
@@ -558,6 +581,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       };
       return item;
     });
+    const valheimStatus = groupStatus.get(curationKey(groupId, 21));
+    if (valheimStatus) {
+      games.push(valheimListItem(valheimStatus));
+    }
+    return games;
   }
 
   function detailFromList(
@@ -1209,7 +1237,8 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
           genres: ["Survival"],
           themes: [],
           modes: ["coop"],
-          inGroup: false,
+          inGroup: Boolean(groupStatus.get(curationKey(groupId, 21))),
+          groupStatus: groupStatus.get(curationKey(groupId, 21)),
           ownerCount: 0,
         },
       ].filter((hit) => {
@@ -1248,6 +1277,20 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const parsed = parseBody<{ igdbId?: number; status?: string }>(raw);
       if (parsed.igdbId === 1942 && parsed.status) {
         groupStatus.set(curationKey(groupId, 20), parsed.status);
+      }
+      if (parsed.igdbId === 136625 && parsed.status) {
+        groupStatus.set(curationKey(groupId, 21), parsed.status);
+        const listed = valheimListItem(parsed.status);
+        const body: TrackDiscoverGameResponses[200] = detailFromList(
+          {
+            ...listed,
+            groupStatus: groupStatus.get(curationKey(groupId, 21)) ?? parsed.status,
+            customTags: customTags.get(curationKey(groupId, 21)) ?? [],
+          },
+          currentUser,
+          [],
+        );
+        return jsonResponse(200, body);
       }
       const listed = amongUsListItem(parsed.status);
       const body: TrackDiscoverGameResponses[200] = detailFromList(
