@@ -14,9 +14,6 @@ gen:
 	cd frontend && ./node_modules/.bin/openapi-ts
 
 check: gen
-	@command -v tofu >/dev/null || { echo "tofu is missing. Install OpenTofu 1.12.3."; exit 1; }
-	tofu fmt -check -recursive deploy/tofu
-	cd deploy/tofu && tofu init -backend=false -input=false && tofu validate
 	cd backend && sqlc vet && golangci-lint run && go test -race ./...
 	cd frontend && bun check && bun lint && bun fmt --check && bun test && bun build ./index.html --outdir ./dist --public-path=/ && cp -a public/. dist/
 	bash .github/scripts/production-cd.test.sh
@@ -35,7 +32,6 @@ check: gen
 	bash scripts/pr-media.test.sh
 	bash scripts/openapi-gen.test.sh
 	bash scripts/free-dev-ports.test.sh
-	bash scripts/tofu-check.test.sh
 
 pr-media:
 	@PR_MEDIA_BUCKET="$(PR_MEDIA_BUCKET)" bash scripts/pr-media.sh

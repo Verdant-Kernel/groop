@@ -16,7 +16,6 @@ concurrency:
 env:
   SQLC_VERSION: "1.31.1"
   GOLANGCI_LINT_VERSION: "2.16.0"
-  TOFU_VERSION: "1.12.3"
 
 jobs:
   check:
@@ -87,18 +86,6 @@ jobs:
           curl -sSfL "https://raw.githubusercontent.com/golangci/golangci-lint/v${GOLANGCI_LINT_VERSION}/install.sh" \
             | sh -s -- -b "$(go env GOPATH)/bin" "v${GOLANGCI_LINT_VERSION}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - uses: opentofu/setup-opentofu@v2
-        with:
-          tofu_version: ${{ env.TOFU_VERSION }}
-          tofu_wrapper: false
-
-      - uses: actions/cache@v6
-        with:
-          path: deploy/tofu/.terraform
-          key: ${{ runner.os }}-tofu-${{ hashFiles('deploy/tofu/.terraform.lock.hcl') }}
-          restore-keys: |
-            ${{ runner.os }}-tofu-
 
       - name: Install frontend dependencies
         working-directory: frontend

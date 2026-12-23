@@ -27,7 +27,7 @@ Use `http://localhost:3000` callbacks for Google, Discord, and Steam. Steam libr
 
 ## Checks
 
-`make check` needs `sqlc`, `golangci-lint` v2, and OpenTofu 1.12.3 on `PATH`, plus `make install`.
+`make check` needs `sqlc` and `golangci-lint` v2 on `PATH`, plus `make install`.
 
 ```bash
 make check
