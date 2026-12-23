@@ -539,6 +539,56 @@ func TestRefreshDueSkipsPersistWhenSteamIDChangesDuringFetch(t *testing.T) {
 	}
 }
 
+func TestSyncRechecksCooldownAfterLock(t *testing.T) {
+	h := newHarness(t, true)
+	userID := h.user("ada@localhost")
+	if _, err := h.mod.ConnectDEV(context.Background(), userID, "ada@localhost"); err != nil {
+		t.Fatal(err)
+	}
+	h.now = h.now.Add(10 * time.Minute)
+	fetches := 0
+	h.steam.onFetch = func() { fetches++ }
+	h.mod.SetBeforeLock(func() {
+		now := h.now.UTC().Format(time.RFC3339)
+		if _, err := h.db.Exec(`UPDATE platform_accounts SET last_synced_at = ?, last_sync_status = 'ok' WHERE user_id = ? AND provider = 'steam'`, now, userID); err != nil {
+			t.Errorf("mark just synced: %v", err)
+		}
+	})
+	if _, err := h.mod.Sync(context.Background(), userID); !errors.Is(err, steamaccount.ErrCooldown) {
+		t.Fatalf("sync err=%v, want cooldown after post-lock re-read", err)
+	}
+	if fetches != 0 {
+		t.Fatalf("cooldown after lock must skip Steam, fetches=%d", fetches)
+	}
+}
+
+func TestRefreshDueSkipsAccountSyncedAfterListing(t *testing.T) {
+	h := newHarness(t, true)
+	userID := h.user("ada@localhost")
+	if _, err := h.mod.ConnectDEV(context.Background(), userID, "ada@localhost"); err != nil {
+		t.Fatal(err)
+	}
+	h.ageAccount(userID, 8*24*time.Hour)
+	h.steam.setLibrary(publicLibrary("Stellaris", 281990, 12))
+	h.mod.SetBeforeLock(func() {
+		now := h.now.UTC().Format(time.RFC3339)
+		if _, err := h.db.Exec(`UPDATE platform_accounts SET last_synced_at = ?, last_sync_status = 'ok' WHERE user_id = ? AND provider = 'steam'`, now, userID); err != nil {
+			t.Errorf("mark just synced: %v", err)
+		}
+	})
+	refreshed, err := h.mod.RefreshDue(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed != 0 {
+		t.Fatalf("refreshed=%d, want 0 after account became current", refreshed)
+	}
+	games := h.steamGames(userID)
+	if len(games) != 1 || games[0] != "HELLDIVERS 2" {
+		t.Fatalf("recent sync must not be refreshed again, got %v", games)
+	}
+}
+
 func TestEnrichRunsAfterPersistAndFailureDoesNotUndoSync(t *testing.T) {
 	h := newHarness(t, true)
 	userID := h.user("ada@localhost")

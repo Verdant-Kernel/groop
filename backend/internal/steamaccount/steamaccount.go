@@ -71,8 +71,9 @@ type Module struct {
 	steam   ports.SteamProvider
 	enrich  EnrichOwned
 	now     func() time.Time
-	devMode bool
-	locks   sync.Map
+	devMode    bool
+	locks      sync.Map
+	beforeLock func()
 }
 
 // New builds a Steam Platform Account module from injected dependencies.
@@ -167,6 +168,9 @@ func (m *Module) Sync(ctx context.Context, userID int64) (Account, error) {
 	if nextAt := NextSyncAt(acct.LastSyncedAt, acct.LastSyncStatus); nextAt != nil && now.Before(*nextAt) {
 		return Account{}, ErrCooldown
 	}
+	if m.beforeLock != nil {
+		m.beforeLock()
+	}
 	if !m.tryLock(userID) {
 		return Account{}, ErrInProgress
 	}
@@ -181,6 +185,9 @@ func (m *Module) Sync(ctx context.Context, userID int64) (Account, error) {
 			return Account{}, ErrNotConnected
 		}
 		return Account{}, err
+	}
+	if nextAt := NextSyncAt(acct.LastSyncedAt, acct.LastSyncStatus); nextAt != nil && m.now().UTC().Before(*nextAt) {
+		return Account{}, ErrCooldown
 	}
 
 	lib, syncErr := m.steam.GetOwnedGames(ctx, acct.ExternalID)
@@ -267,10 +274,13 @@ func (m *Module) RefreshDue(ctx context.Context) (int, error) {
 	}
 	refreshed := 0
 	for _, acct := range rows {
+		if m.beforeLock != nil {
+			m.beforeLock()
+		}
 		if !m.tryLock(acct.UserID) {
 			continue
 		}
-		n, persistErr := m.refreshOne(ctx, acct)
+		n, persistErr := m.refreshOne(ctx, acct, cutoff)
 		m.unlock(acct.UserID)
 		if persistErr != nil {
 			return refreshed, persistErr
@@ -280,7 +290,7 @@ func (m *Module) RefreshDue(ctx context.Context) (int, error) {
 	return refreshed, nil
 }
 
-func (m *Module) refreshOne(ctx context.Context, acct gendb.PlatformAccount) (int, error) {
+func (m *Module) refreshOne(ctx context.Context, acct gendb.PlatformAccount, cutoff string) (int, error) {
 	acct, err := m.q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
 		UserID:   acct.UserID,
 		Provider: providerSteam,
@@ -290,6 +300,9 @@ func (m *Module) refreshOne(ctx context.Context, acct gendb.PlatformAccount) (in
 			return 0, nil
 		}
 		return 0, err
+	}
+	if !dueForRefresh(acct, cutoff) {
+		return 0, nil
 	}
 	lib, syncErr := m.steam.GetOwnedGames(ctx, acct.ExternalID)
 	if syncErr != nil {
@@ -538,6 +551,16 @@ func (m *Module) markSyncErrorIfUnchanged(ctx context.Context, userID int64, ste
 		UserID:         userID,
 		Provider:       providerSteam,
 	})
+}
+
+func dueForRefresh(acct gendb.PlatformAccount, cutoff string) bool {
+	if acct.LastSyncStatus == "pending" {
+		return false
+	}
+	if !acct.LastSyncedAt.Valid || acct.LastSyncedAt.String == "" {
+		return true
+	}
+	return acct.LastSyncedAt.String < cutoff
 }
 
 func (m *Module) nowString() string {
