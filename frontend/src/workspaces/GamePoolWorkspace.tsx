@@ -41,11 +41,10 @@ export interface GamePoolWorkspaceProps {
   activeGroup: GroupListItem | null;
   view: GamePoolView;
   hidden?: boolean;
-  routedGameId: number | null;
-  onOpenGameRoute: (groupId: number, gameId: number) => void;
-  onCloseGameRoute: () => void;
-  gameDetailBackLabel?: string;
-  detailOnly?: boolean;
+  gameId?: number | null;
+  backLabel?: string;
+  onBack?: () => void;
+  onOpenGame?: (groupId: number, gameId: number) => void;
   onNeedsInfoCountChange: (count: number) => void;
   onError: (message: string | null) => void;
 }
@@ -196,11 +195,10 @@ export function GamePoolWorkspace({
   activeGroup,
   view,
   hidden = false,
-  routedGameId,
-  onOpenGameRoute,
-  onCloseGameRoute,
-  gameDetailBackLabel = "Back to Games",
-  detailOnly = false,
+  gameId = null,
+  backLabel = "Back to Games",
+  onBack,
+  onOpenGame,
   onNeedsInfoCountChange,
   onError,
 }: GamePoolWorkspaceProps) {
@@ -248,14 +246,16 @@ export function GamePoolWorkspace({
   const detailGenRef = useRef(0);
   const onErrorRef = useRef(onError);
   const onNeedsInfoCountChangeRef = useRef(onNeedsInfoCountChange);
-  const onOpenGameRouteRef = useRef(onOpenGameRoute);
-  const onCloseGameRouteRef = useRef(onCloseGameRoute);
+  const onOpenGameRef = useRef(onOpenGame);
+  const onBackRef = useRef(onBack);
   const groupIdRef = useRef(activeGroup?.id ?? null);
   const openGameIdRef = useRef<number | null>(null);
+  const prevGameIdRef = useRef<number | null>(gameId);
+  const prevViewRef = useRef(view);
   onErrorRef.current = onError;
   onNeedsInfoCountChangeRef.current = onNeedsInfoCountChange;
-  onOpenGameRouteRef.current = onOpenGameRoute;
-  onCloseGameRouteRef.current = onCloseGameRoute;
+  onOpenGameRef.current = onOpenGame;
+  onBackRef.current = onBack;
   groupIdRef.current = activeGroup?.id ?? null;
 
   const groupId = activeGroup?.id ?? null;
@@ -592,21 +592,27 @@ export function GamePoolWorkspace({
   }, [selectedGame]);
 
   useEffect(() => {
-    if (routedGameId === null) {
-      openGameIdRef.current = null;
-      setSelectedGame(null);
+    const prevGameId = prevGameIdRef.current;
+    const prevView = prevViewRef.current;
+    prevGameIdRef.current = gameId;
+    prevViewRef.current = view;
+    if (gameId === null) {
+      if (prevGameId !== null || prevView !== view) {
+        openGameIdRef.current = null;
+        setSelectedGame(null);
+      }
       return;
     }
-    if (hidden || groupId == null || view !== "games") {
+    if (hidden || groupId == null) {
       return;
     }
-    if (selectedGame?.id === routedGameId) {
+    if (selectedGame?.id === gameId) {
       return;
     }
     const gen = ++detailGenRef.current;
     void (async () => {
       const result = await getGroupGame({
-        path: { id: groupId, gameId: routedGameId },
+        path: { id: groupId, gameId },
       });
       if (stale(detailGenRef, gen)) {
         return;
@@ -621,7 +627,7 @@ export function GamePoolWorkspace({
     return () => {
       detailGenRef.current += 1;
     };
-  }, [hidden, groupId, view, routedGameId, selectedGame?.id]);
+  }, [hidden, groupId, gameId, selectedGame?.id, view]);
 
   async function openGame(gameId: number) {
     if (groupId == null) {
@@ -639,13 +645,13 @@ export function GamePoolWorkspace({
     }
     openGameIdRef.current = result.data.id;
     setSelectedGame(result.data);
-    onOpenGameRouteRef.current(groupId, result.data.id);
+    onOpenGameRef.current?.(groupId, result.data.id);
   }
 
   function closeGame() {
     openGameIdRef.current = null;
     setSelectedGame(null);
-    onCloseGameRouteRef.current();
+    onBackRef.current?.();
   }
 
   function applyOpenGame(gameId: number, detail: GroupGameDetailBody) {
@@ -920,7 +926,9 @@ export function GamePoolWorkspace({
     return null;
   }
 
-  if (view === "upcoming") {
+  const detailMode = selectedGame !== null || gameId !== null;
+
+  if (view === "upcoming" && !detailMode) {
     return (
       <section className="card wide" data-testid="view-upcoming">
         <h1>Upcoming & Early Access</h1>
@@ -973,7 +981,7 @@ export function GamePoolWorkspace({
     );
   }
 
-  if (view === "needs-info") {
+  if (view === "needs-info" && !detailMode) {
     return (
       <section className="card wide" data-testid="view-needs-info">
         <h1>Needs Info</h1>
@@ -1084,14 +1092,14 @@ export function GamePoolWorkspace({
 
   return (
     <section className="card wide" data-testid="view-games" aria-busy={gamesLoading}>
-      {detailOnly ? null : <h1>Games</h1>}
+      {detailMode ? null : <h1>Games</h1>}
       {!activeGroup ? (
-        detailOnly ? null : (
+        detailMode ? null : (
           <p>Create or join a Group to browse Games owned by Members.</p>
         )
       ) : (
         <>
-          {detailOnly ? null : (
+          {detailMode ? null : (
             <>
               <div className="settings-row games-toolbar">
                 <div className={gamesLoading ? "games-search busy" : "games-search"}>
@@ -1295,7 +1303,7 @@ export function GamePoolWorkspace({
                 data-testid="game-detail-back"
                 onClick={() => closeGame()}
               >
-                {gameDetailBackLabel}
+                {backLabel}
               </button>
               <section className="game-detail-info" data-testid="game-detail-info">
                 <div className="game-detail-hero">
@@ -1553,16 +1561,16 @@ export function GamePoolWorkspace({
                 </div>
               </section>
             </div>
-          ) : detailOnly && routedGameId !== null ? (
+          ) : detailMode ? (
             <button
               type="button"
               className="btn"
               data-testid="game-detail-back"
               onClick={() => closeGame()}
             >
-              {gameDetailBackLabel}
+              {backLabel}
             </button>
-          ) : detailOnly ? null : (
+          ) : (
             <>
               {!gamesLoading && groupGames.length === 0 ? (
                 <p className="lede" data-testid="games-empty">
