@@ -238,11 +238,8 @@ func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGa
 		}
 		return nil, huma.Error500InternalServerError("game lookup failed")
 	}
-	if (s.igdb != nil || s.steamStore != nil) &&
-		((!metadata.RecordHasDescriptionField(nullString(row.SourceIgdb)) &&
-			!metadata.RecordHasDescriptionField(nullString(row.SourceSteamStore))) ||
-			(!metadata.RecordHasCompanyFields(nullString(row.SourceIgdb)) &&
-				!metadata.RecordHasCompanyFields(nullString(row.SourceSteamStore)))) {
+	if (s.igdb != nil && metadata.RecordNeedsCatalogRefresh(nullString(row.SourceIgdb))) ||
+		(s.steamStore != nil && metadata.RecordNeedsCatalogRefresh(nullString(row.SourceSteamStore))) {
 		if enrichErr := s.enrichGames(ctx, []gendb.Game{row}, true); enrichErr == nil {
 			if updated, getErr := s.q.GetGameMetadata(ctx, in.GameID); getErr == nil {
 				row = updated
@@ -392,11 +389,15 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 		}
 		igdbRec := igdb[ref.ID]
 		steamRec := steam[ref.ID]
+		igdbRaw := sql.NullString{String: metadata.EncodeRecord(igdbRec), Valid: true}
+		steamRaw := sql.NullString{String: metadata.EncodeRecord(steamRec), Valid: true}
 		if igdbErr != nil {
 			igdbRec = metadata.ParseRecord(nullString(prev.SourceIgdb))
+			igdbRaw = prev.SourceIgdb
 		}
 		if steamErr != nil {
 			steamRec = metadata.ParseRecord(nullString(prev.SourceSteamStore))
+			steamRaw = prev.SourceSteamStore
 		}
 		resolved := metadata.Resolve(pcgwRec, igdbRec, steamRec)
 		stage := resolved.ReleaseStage
@@ -449,8 +450,8 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 			EnrichmentStatus:   status,
 			EnrichedAt:         sql.NullString{String: nowStr, Valid: true},
 			SourcePcgamingwiki: pcgwRaw,
-			SourceIgdb:         sql.NullString{String: metadata.EncodeRecord(igdbRec), Valid: true},
-			SourceSteamStore:   sql.NullString{String: metadata.EncodeRecord(steamRec), Valid: true},
+			SourceIgdb:         igdbRaw,
+			SourceSteamStore:   steamRaw,
 			ID:                 ref.ID,
 		}); err != nil {
 			return err

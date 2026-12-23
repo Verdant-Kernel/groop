@@ -81,6 +81,11 @@ func RecordHasCompanyFields(raw string) bool {
 	return recordHasField(raw, "developer") && recordHasField(raw, "publisher")
 }
 
+// RecordNeedsCatalogRefresh reports whether stored source JSON is missing catalog fields added later.
+func RecordNeedsCatalogRefresh(raw string) bool {
+	return !RecordHasDescriptionField(raw) || !RecordHasCompanyFields(raw)
+}
+
 func recordHasField(raw, key string) bool {
 	if strings.TrimSpace(raw) == "" {
 		return false

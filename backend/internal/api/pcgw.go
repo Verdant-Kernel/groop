@@ -82,7 +82,9 @@ func (s *Server) listPCGWQueue(ctx context.Context, in *pcgwQueueInput) (*pcgwQu
 		return nil, huma.Error500InternalServerError("queue lookup failed")
 	}
 	for _, row := range rows {
-		if metadata.PCGWTerminal(metadata.ParseRecord(nullString(row.SourcePcgamingwiki))) {
+		raw := nullString(row.SourcePcgamingwiki)
+		rec := metadata.ParseRecord(raw)
+		if metadata.PCGWTerminal(rec) && (rec.NotFound || metadata.RecordHasCompanyFields(raw)) {
 			continue
 		}
 		out.Body.Games = append(out.Body.Games, pcgwQueueGame{
