@@ -781,11 +781,10 @@ export function App() {
               activeGroup={activeGroup}
               view={isGamePoolView(nav.view) ? nav.view : "games"}
               hidden={!(isGamePoolView(nav.view) || showingFinderGame)}
-              routedGameId={routedGameId}
-              onOpenGameRoute={nav.openGameRoute}
-              onCloseGameRoute={nav.closeGameRoute}
-              gameDetailBackLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
-              detailOnly={routedGameId !== null}
+              gameId={routedGameId}
+              onOpenGame={nav.openGameRoute}
+              onBack={nav.closeGameRoute}
+              backLabel={showingFinderGame ? "Back to Session Finder" : "Back to Games"}
               onNeedsInfoCountChange={setNeedsInfoCount}
               onError={setError}
             />
