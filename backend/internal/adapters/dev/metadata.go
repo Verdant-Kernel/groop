@@ -23,16 +23,19 @@ func fixtures() map[int64]fixtureSet {
 				OnlineCoopMax: metadata.Int(4), OnlineMax: metadata.Int(4),
 				Modes: []string{"coop", "multiplayer"}, CoverURL: "https://cdn.cloudflare.steamstatic.com/steam/apps/553850/header.jpg",
 				Genres: []string{"TPS"}, ReleaseStage: "released", ReleaseDate: "2024-02-08",
+				Developer: "Arrowhead Game Studios", Publisher: "Sony Interactive Entertainment",
 			},
 			IGDB: ports.SourceRecord{
 				IGDBID: 119133, OnlineCoopMax: metadata.Int(0),
 				Modes: []string{"coop"}, CoverURL: "https://images.igdb.com/hell",
 				Genres: []string{"Shooter"}, ReleaseStage: "released",
+				Developer: "Arrowhead Game Studios", Publisher: "Sony Interactive Entertainment",
 			},
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop", "multiplayer"}, CoverURL: "https://cdn.steam/hell",
 				Genres: []string{"Action"}, ReleaseStage: "released", FreeToPlay: metadata.Bool(false),
 				Description: "The Galaxy is at war. Dive, fight, and extract with up to four friends.",
+				Developer:   "Arrowhead Game Studios", Publisher: "Sony Interactive Entertainment",
 			},
 		},
 		548430: { // Deep Rock Galactic
@@ -40,7 +43,7 @@ func fixtures() map[int64]fixtureSet {
 				OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"},
 				Genres: []string{"FPS"}, ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/drg",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 11137, OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+			IGDB: ports.SourceRecord{IGDBID: 11137, OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop"}, Genres: []string{"Action"}, ReleaseStage: "released",
 				Description: "Work together as space dwarves to mine, fight, and survive.",
@@ -51,7 +54,7 @@ func fixtures() map[int64]fixtureSet {
 				OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"},
 				Genres: []string{"RPG"}, ReleaseStage: "released",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 119171, OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+			IGDB: ports.SourceRecord{IGDBID: 119171, OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop"}, ReleaseStage: "released",
 				Description: "Gather your party and return to the Forgotten Realms.",
@@ -62,7 +65,7 @@ func fixtures() map[int64]fixtureSet {
 				Modes: []string{"multiplayer", "pvp"}, Genres: []string{"Grand Strategy"},
 				ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/stellaris",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 7334, Modes: []string{"multiplayer"}, ReleaseStage: "released"},
+			IGDB: ports.SourceRecord{IGDBID: 7334, Modes: []string{"multiplayer"}, ReleaseStage: "released"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"multiplayer", "pvp"}, Genres: []string{"Strategy"}, ReleaseStage: "released",
 				Description: "Explore a galaxy, expand your empire, and outlast rival civilizations.",
@@ -73,7 +76,7 @@ func fixtures() map[int64]fixtureSet {
 				OnlineMax: metadata.Int(8), Modes: []string{"multiplayer", "pvp"},
 				Genres: []string{"Turn-based strategy"}, ReleaseStage: "released",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 11770, OnlineMax: metadata.Int(12), Modes: []string{"multiplayer"}, ReleaseStage: "released"},
+			IGDB: ports.SourceRecord{IGDBID: 11770, OnlineMax: metadata.Int(12), Modes: []string{"multiplayer"}, ReleaseStage: "released"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"multiplayer"}, ReleaseStage: "released",
 				Description: "Build a civilization from the ancient era through the information age.",
@@ -84,7 +87,7 @@ func fixtures() map[int64]fixtureSet {
 				OnlineMax: metadata.Int(8), Modes: []string{"coop", "multiplayer"},
 				Genres: []string{"Automation"}, ReleaseStage: "released",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 427, OnlineMax: metadata.Int(8), Modes: []string{"coop"}, ReleaseStage: "released"},
+			IGDB: ports.SourceRecord{IGDBID: 427, OnlineMax: metadata.Int(8), Modes: []string{"coop"}, ReleaseStage: "released"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop"}, ReleaseStage: "released",
 				Description: "Build and automate a factory on an alien planet, alone or with friends.",
@@ -95,7 +98,7 @@ func fixtures() map[int64]fixtureSet {
 				OnlineCoopMax: metadata.Int(10), Modes: []string{"coop"},
 				Genres: []string{"Survival"}, ReleaseStage: "early_access", ReleaseDate: "2021-02-02",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 136625, OnlineCoopMax: metadata.Int(10), Modes: []string{"coop"}, ReleaseStage: "early_access"},
+			IGDB: ports.SourceRecord{IGDBID: 136625, OnlineCoopMax: metadata.Int(10), Modes: []string{"coop"}, ReleaseStage: "early_access"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop"}, ReleaseStage: "early_access",
 				Description: "Survive the tenth world with friends by exploring, building, and fighting.",
@@ -106,7 +109,7 @@ func fixtures() map[int64]fixtureSet {
 				SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"},
 				Genres: []string{"Survival"}, ReleaseStage: "released", CoverURL: "https://images.pcgamingwiki.com/subnautica",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 7346, SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
+			IGDB: ports.SourceRecord{IGDBID: 7346, SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
 			Steam: ports.SourceRecord{
 				SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released",
 				Description: "Dive into an underwater alien world and uncover its secrets.",
@@ -117,7 +120,7 @@ func fixtures() map[int64]fixtureSet {
 				OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"},
 				Genres: []string{"Adventure"}, ReleaseStage: "upcoming", ReleaseDate: "2027-06-01",
 			},
-			IGDB:  ports.SourceRecord{IGDBID: 9001, Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "2027-06-01"},
+			IGDB: ports.SourceRecord{IGDBID: 9001, Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "2027-06-01"},
 			Steam: ports.SourceRecord{
 				Modes: []string{"coop"}, ReleaseStage: "upcoming", ReleaseDate: "1 Jun, 2027",
 				Description: "Mine asteroids with a small crew in a coming co-op adventure.",

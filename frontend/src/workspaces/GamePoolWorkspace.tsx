@@ -32,6 +32,7 @@ import {
 import {
   buildDetailCorrectionInput,
   buildNeedsInfoCorrectionInput,
+  formatReleaseDate,
   formatSourceRecord,
 } from "./metadata-correction";
 
@@ -1325,6 +1326,21 @@ export function GamePoolWorkspace({
                     <GameBadges game={selectedGame} detail />
                     {selectedGame.description ? (
                       <p data-testid="game-detail-description">{selectedGame.description}</p>
+                    ) : null}
+                    {selectedGame.releaseDate ? (
+                      <p className="game-detail-fact" data-testid="game-detail-release-date">
+                        Release date: {formatReleaseDate(selectedGame.releaseDate)}
+                      </p>
+                    ) : null}
+                    {selectedGame.developer ? (
+                      <p className="game-detail-fact" data-testid="game-detail-developer">
+                        Developer: {selectedGame.developer}
+                      </p>
+                    ) : null}
+                    {selectedGame.publisher ? (
+                      <p className="game-detail-fact" data-testid="game-detail-publisher">
+                        Publisher: {selectedGame.publisher}
+                      </p>
                     ) : null}
                     {selectedGame.steamAppId ? (
                       <a

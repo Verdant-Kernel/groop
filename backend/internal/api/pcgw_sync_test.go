@@ -108,7 +108,8 @@ func TestPCGWQueueAndUploadAuthAndMarkers(t *testing.T) {
 		INSERT INTO games (id, steam_app_id, igdb_id, name, enrichment_status, source_pcgamingwiki, source_igdb) VALUES
 		(1, 553850, NULL, 'HELLDIVERS 2', 'ok', '{"onlineCoopMax":2}', '{"onlineCoopMax":2,"igdbId":119133}'),
 		(2, 264710, NULL, 'Subnautica', 'error', '{"notFound":true}', NULL),
-		(3, 548430, NULL, 'Deep Rock Galactic', 'pending', '{"onlineCoopMax":4,"checked":true}', NULL),
+		(3, 548430, NULL, 'Deep Rock Galactic', 'pending', '{"onlineCoopMax":4,"checked":true,"developer":"Ghost Ship Games","publisher":"Coffee Stain Publishing"}', NULL),
+		(6, 892970, NULL, 'Valheim', 'ok', '{"onlineCoopMax":10,"checked":true}', NULL),
 		(4, NULL, 42, 'IGDB Only', 'pending', NULL, NULL),
 		(5, 281990, NULL, 'Stellaris', 'ok', NULL, '{"onlineMax":8}')
 	`); err != nil {
@@ -149,8 +150,8 @@ func TestPCGWQueueAndUploadAuthAndMarkers(t *testing.T) {
 			t.Fatalf("queue included game without steam app id: %+v", g)
 		}
 	}
-	if !gotIDs[1] || !gotIDs[5] {
-		t.Fatalf("queue missing unchecked games: %+v", queue.Games)
+	if !gotIDs[1] || !gotIDs[5] || !gotIDs[6] {
+		t.Fatalf("queue missing unchecked or stale checked games: %+v", queue.Games)
 	}
 	if gotIDs[2] || gotIDs[3] || gotIDs[4] {
 		t.Fatalf("queue included terminal or no-appid games: %+v", queue.Games)
@@ -184,6 +185,7 @@ func TestPCGWQueueAndUploadAuthAndMarkers(t *testing.T) {
 		"items": []map[string]any{
 			{"gameId": 1, "record": map[string]any{"onlineCoopMax": 4, "modes": []string{"coop"}, "checked": true}},
 			{"gameId": 5, "record": map[string]any{"notFound": true}},
+			{"gameId": 6, "record": map[string]any{"notFound": true}},
 		},
 	})
 	defer func() { _ = upload.Body.Close() }()

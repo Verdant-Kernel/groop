@@ -19,9 +19,13 @@ import (
 
 type stubMeta struct {
 	records map[int64]ports.SourceRecord
+	err     error
 }
 
 func (s *stubMeta) Fetch(_ context.Context, games []ports.GameRef) (map[int64]ports.SourceRecord, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
 	out := map[int64]ports.SourceRecord{}
 	for _, g := range games {
 		if rec, ok := s.records[g.SteamAppID]; ok {
@@ -56,7 +60,7 @@ func TestGroupGamesPrecedenceSinglePlayerRefreshAndScheduledSync(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
 	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
-		553850:  {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released", Description: "PCGW blurb"},
+		553850:  {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released", ReleaseDate: "2024-02-08", Description: "PCGW blurb", Developer: "Arrowhead Game Studios", Publisher: "Sony Interactive Entertainment"},
 		264710:  {SinglePlayerOnly: metadata.Bool(true), Modes: []string{"singleplayer"}, ReleaseStage: "released"},
 		9000001: {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "upcoming"},
 	}}
@@ -131,6 +135,15 @@ func TestGroupGamesPrecedenceSinglePlayerRefreshAndScheduledSync(t *testing.T) {
 	}
 	if detail["description"] != "PCGW blurb" {
 		t.Fatalf("detail description=%v", detail["description"])
+	}
+	if detail["releaseDate"] != "2024-02-08" {
+		t.Fatalf("detail releaseDate=%v", detail["releaseDate"])
+	}
+	if detail["developer"] != "Arrowhead Game Studios" {
+		t.Fatalf("detail developer=%v", detail["developer"])
+	}
+	if detail["publisher"] != "Sony Interactive Entertainment" {
+		t.Fatalf("detail publisher=%v", detail["publisher"])
 	}
 
 	pcgw.records[553850] = ports.SourceRecord{OnlineCoopMax: metadata.Int(3), Modes: []string{"coop"}, ReleaseStage: "released"}
@@ -223,6 +236,114 @@ func TestGroupGameDetailFillsMissingDescription(t *testing.T) {
 	detail := getGroupGame(t, srv.URL, ada, gameID)
 	if detail["description"] != "IGDB blurb" {
 		t.Fatalf("detail description=%v", detail["description"])
+	}
+}
+
+func TestGroupGameDetailFillsMissingDeveloperAndPublisher(t *testing.T) {
+	cfg := testConfig(t, true)
+	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+	}}
+	igdb := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineCoopMax: metadata.Int(2), Modes: []string{"coop"}, ReleaseStage: "released", Developer: "Arrowhead Game Studios", Publisher: "Sony Interactive Entertainment"},
+	}}
+	steamStore := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {Modes: []string{"multiplayer"}, ReleaseStage: "released"},
+	}}
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, igdb, steamStore))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+
+	var gameID int64
+	if err := sqlDB.QueryRow(`SELECT id FROM games WHERE steam_app_id = 553850`).Scan(&gameID); err != nil {
+		t.Fatal(err)
+	}
+	refreshGame(t, srv.URL, ada, gameID)
+	if _, err := sqlDB.Exec(`
+		UPDATE games
+		SET source_pcgamingwiki = json_remove(COALESCE(source_pcgamingwiki, '{}'), '$.developer', '$.publisher'),
+		    source_igdb = json_remove(COALESCE(source_igdb, '{}'), '$.developer', '$.publisher'),
+		    source_steam_store = json_remove(COALESCE(source_steam_store, '{}'), '$.developer', '$.publisher'),
+		    enrichment_status = 'ok'
+		WHERE id = ?`, gameID); err != nil {
+		t.Fatal(err)
+	}
+
+	detail := getGroupGame(t, srv.URL, ada, gameID)
+	if detail["developer"] != "Arrowhead Game Studios" {
+		t.Fatalf("detail developer=%v", detail["developer"])
+	}
+	if detail["publisher"] != "Sony Interactive Entertainment" {
+		t.Fatalf("detail publisher=%v", detail["publisher"])
+	}
+}
+
+func TestGroupGameDetailRetriesCompanyBackfillAfterPartialEnrich(t *testing.T) {
+	cfg := testConfig(t, true)
+	sqlDB, err := db.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	pcgw := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineCoopMax: metadata.Int(4), Modes: []string{"coop"}, ReleaseStage: "released"},
+	}}
+	igdb := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {OnlineCoopMax: metadata.Int(2), Modes: []string{"coop"}, ReleaseStage: "released"},
+	}}
+	steamStore := &stubMeta{records: map[int64]ports.SourceRecord{
+		553850: {Modes: []string{"multiplayer"}, ReleaseStage: "released", Developer: "Arrowhead Game Studios", Publisher: "Sony Interactive Entertainment"},
+	}}
+	handler, _ := api.New(cfg, sqlDB, map[string]ports.AuthProvider{"google": stubGoogle("user@example.com")}, api.WithMetadata(pcgw, igdb, steamStore))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+
+	var gameID int64
+	if err := sqlDB.QueryRow(`SELECT id FROM games WHERE steam_app_id = 553850`).Scan(&gameID); err != nil {
+		t.Fatal(err)
+	}
+	refreshGame(t, srv.URL, ada, gameID)
+	if _, err := sqlDB.Exec(`
+		UPDATE games
+		SET source_pcgamingwiki = json_remove(COALESCE(source_pcgamingwiki, '{}'), '$.developer', '$.publisher'),
+		    source_igdb = json_remove(COALESCE(source_igdb, '{}'), '$.developer', '$.publisher'),
+		    source_steam_store = json_remove(COALESCE(source_steam_store, '{}'), '$.developer', '$.publisher'),
+		    enrichment_status = 'ok'
+		WHERE id = ?`, gameID); err != nil {
+		t.Fatal(err)
+	}
+
+	steamStore.err = errors.New("steam store down")
+	_ = getGroupGame(t, srv.URL, ada, gameID)
+
+	var steamRaw string
+	if err := sqlDB.QueryRow(`SELECT COALESCE(source_steam_store, '') FROM games WHERE id = ?`, gameID).Scan(&steamRaw); err != nil {
+		t.Fatal(err)
+	}
+	if metadata.RecordHasCompanyFields(steamRaw) {
+		t.Fatalf("failed Steam enrich stamped company keys: %s", steamRaw)
+	}
+
+	steamStore.err = nil
+	detail := getGroupGame(t, srv.URL, ada, gameID)
+	if detail["developer"] != "Arrowhead Game Studios" {
+		t.Fatalf("detail developer=%v", detail["developer"])
+	}
+	if detail["publisher"] != "Sony Interactive Entertainment" {
+		t.Fatalf("detail publisher=%v", detail["publisher"])
 	}
 }
 

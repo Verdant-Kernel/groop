@@ -64,6 +64,8 @@ type SourceRecord struct {
 	FreeToPlay       *bool    `json:"freeToPlay,omitempty"`
 	CoverURL         string   `json:"coverUrl,omitempty"`
 	Description      string   `json:"description,omitempty"`
+	Developer        string   `json:"developer,omitempty"`
+	Publisher        string   `json:"publisher,omitempty"`
 	Tags             []string `json:"tags,omitempty"`
 	Genres           []string `json:"genres,omitempty"`
 	ReleaseStage     string   `json:"releaseStage,omitempty"`

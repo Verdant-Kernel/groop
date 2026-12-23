@@ -110,6 +110,8 @@ type SourceBreakdownBody struct {
 type GroupGameDetailBody struct {
 	GroupGameListItem
 	Description string                  `json:"description,omitempty"`
+	Developer   string                  `json:"developer,omitempty"`
+	Publisher   string                  `json:"publisher,omitempty"`
 	Sources     []SourceBreakdownBody   `json:"sources"`
 	Attribution map[string]string       `json:"attribution"`
 	Correction  *MetadataCorrectionBody `json:"correction,omitempty"`
@@ -194,9 +196,8 @@ func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGa
 		}
 		return nil, huma.Error500InternalServerError("game lookup failed")
 	}
-	if (s.igdb != nil || s.steamStore != nil) &&
-		!metadata.RecordHasDescriptionField(nullString(row.SourceIgdb)) &&
-		!metadata.RecordHasDescriptionField(nullString(row.SourceSteamStore)) {
+	if (s.igdb != nil && metadata.RecordNeedsCatalogRefresh(nullString(row.SourceIgdb))) ||
+		(s.steamStore != nil && metadata.RecordNeedsCatalogRefresh(nullString(row.SourceSteamStore))) {
 		if enrichErr := s.enrichGames(ctx, []gendb.Game{row}, true); enrichErr == nil {
 			if updated, getErr := s.q.GetGameMetadata(ctx, in.GameID); getErr == nil {
 				row = updated
@@ -342,16 +343,14 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 			rec := pcgw[ref.ID]
 			write.pcgw = &rec
 		}
-		igdbRec := igdb[ref.ID]
-		if igdbErr != nil {
-			igdbRec = metadata.ParseRecord(nullString(prev.SourceIgdb))
+		if igdbErr == nil {
+			igdbRec := igdb[ref.ID]
+			write.igdb = &igdbRec
 		}
-		write.igdb = &igdbRec
-		steamRec := steam[ref.ID]
-		if steamErr != nil {
-			steamRec = metadata.ParseRecord(nullString(prev.SourceSteamStore))
+		if steamErr == nil {
+			steamRec := steam[ref.ID]
+			write.steam = &steamRec
 		}
-		write.steam = &steamRec
 		write.enrichmentStatus = "ok"
 		if sourceFailed(s.igdb, igdbErr) || sourceFailed(s.steamStore, steamErr) {
 			write.enrichmentStatus = "error"
@@ -434,6 +433,8 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 	return GroupGameDetailBody{
 		GroupGameListItem: groupGameListItem(row, resolved, owners, ownedByMe, manual),
 		Description:       resolved.Description,
+		Developer:         resolved.Developer,
+		Publisher:         resolved.Publisher,
 		Sources: []SourceBreakdownBody{
 			{Source: metadata.SourcePCGamingWiki, Record: metadata.ParseRecord(nullString(row.SourcePcgamingwiki))},
 			{Source: metadata.SourceIGDB, Record: metadata.ParseRecord(nullString(row.SourceIgdb))},
@@ -444,6 +445,8 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 			"modes":                 resolved.ModesSource,
 			"coverUrl":              resolved.CoverSource,
 			"description":           resolved.DescriptionSource,
+			"developer":             resolved.DeveloperSource,
+			"publisher":             resolved.PublisherSource,
 			"tags":                  resolved.TagsSource,
 			"releaseStage":          resolved.ReleaseStageSource,
 			"releaseDate":           resolved.ReleaseDateSource,

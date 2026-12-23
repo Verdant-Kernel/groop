@@ -137,6 +137,21 @@ func TestFactsDisplayCapPrefersHigherRankedSource(t *testing.T) {
 	}
 }
 
+func TestFactsPrefersHigherRankedDeveloperAndPublisher(t *testing.T) {
+	got := Facts(
+		ports.SourceRecord{},
+		ports.SourceRecord{Developer: "IGDB Studio", Publisher: "IGDB Pub"},
+		ports.SourceRecord{Developer: "Steam Studio", Publisher: "Steam Pub"},
+		nil,
+	)
+	if got.Developer != "IGDB Studio" || got.DeveloperSource != SourceIGDB {
+		t.Fatalf("developer=%q source=%s", got.Developer, got.DeveloperSource)
+	}
+	if got.Publisher != "IGDB Pub" || got.PublisherSource != SourceIGDB {
+		t.Fatalf("publisher=%q source=%s", got.Publisher, got.PublisherSource)
+	}
+}
+
 func TestFactsPrefersHigherRankedDescription(t *testing.T) {
 	got := Facts(
 		ports.SourceRecord{},

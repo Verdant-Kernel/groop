@@ -44,6 +44,9 @@ func TestIGDBCachesTokenAndBatchesSteamLookups(t *testing.T) {
 		if !strings.Contains(string(body), "multiplayer_modes") || !strings.Contains(string(body), "summary") {
 			t.Errorf("games query=%s", body)
 		}
+		if !strings.Contains(string(body), "involved_companies") {
+			t.Errorf("games query missing companies: %s", body)
+		}
 		_ = json.NewEncoder(w).Encode([]map[string]any{{
 			"id":                 119133,
 			"name":               "HELLDIVERS 2",
@@ -54,6 +57,10 @@ func TestIGDBCachesTokenAndBatchesSteamLookups(t *testing.T) {
 			"first_release_date": 1707350400,
 			"game_status":        0,
 			"genres":             []map[string]string{{"name": "Shooter"}},
+			"involved_companies": []map[string]any{
+				{"developer": true, "company": map[string]string{"name": "Arrowhead Game Studios"}},
+				{"publisher": true, "company": map[string]string{"name": "Sony Interactive Entertainment"}},
+			},
 		}})
 	})
 	srv := httptest.NewServer(mux)
@@ -87,6 +94,12 @@ func TestIGDBCachesTokenAndBatchesSteamLookups(t *testing.T) {
 	}
 	if rec.Description != "A co-op shooter set in a war for Super Earth." {
 		t.Fatalf("description=%q", rec.Description)
+	}
+	if rec.Developer != "Arrowhead Game Studios" {
+		t.Fatalf("developer=%q", rec.Developer)
+	}
+	if rec.Publisher != "Sony Interactive Entertainment" {
+		t.Fatalf("publisher=%q", rec.Publisher)
 	}
 }
 
@@ -209,7 +222,7 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 		if !strings.Contains(r.URL.Query().Get("where"), "Steam_AppID") {
 			t.Errorf("query=%s", r.URL.RawQuery)
 		}
-		_, _ = w.Write([]byte(`[{"Page":"Deep Rock Galactic","Steam AppID":[548430],"Modes":["Singleplayer"," Multiplayer"],"Online":"true","Online players":4,"Cover URL":"https://images.pcgamingwiki.com/drg.png","Genres":["FPS"],"Released":["2020-05-13"]}]`))
+		_, _ = w.Write([]byte(`[{"Page":"Deep Rock Galactic","Steam AppID":[548430],"Modes":["Singleplayer"," Multiplayer"],"Online":"true","Online players":4,"Cover URL":"https://images.pcgamingwiki.com/drg.png","Genres":["FPS"],"Released":["2020-05-13"],"Developers":["Company:Ghost Ship Games"],"Publishers":["Company:Coffee Stain Studios"]}]`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -226,6 +239,12 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 	}
 	if rec.ReleaseStage != "" {
 		t.Fatalf("pcgamingwiki should not invent a release stage, got %q", rec.ReleaseStage)
+	}
+	if rec.Developer != "Ghost Ship Games" {
+		t.Fatalf("developer=%q", rec.Developer)
+	}
+	if rec.Publisher != "Coffee Stain Studios" {
+		t.Fatalf("publisher=%q", rec.Publisher)
 	}
 }
 
@@ -455,7 +474,7 @@ func TestSteamStoreAppDetails(t *testing.T) {
 		if r.URL.Query().Get("appids") != "264710" {
 			t.Errorf("appids=%q", r.URL.Query().Get("appids"))
 		}
-		_, _ = w.Write([]byte(`{"264710":{"success":true,"data":{"name":"Subnautica","is_free":false,"header_image":"https://cdn.steam/sub.jpg","short_description":"Descend into the depths of an alien underwater world.","categories":[{"description":"Single-player"}],"genres":[{"id":"23","description":"Indie"}],"release_date":{"coming_soon":false,"date":"Jan 23, 2018"}}}}`))
+		_, _ = w.Write([]byte(`{"264710":{"success":true,"data":{"name":"Subnautica","is_free":false,"header_image":"https://cdn.steam/sub.jpg","short_description":"Descend into the depths of an alien underwater world.","developers":["Unknown Worlds Entertainment"],"publishers":["Unknown Worlds Entertainment"],"categories":[{"description":"Single-player"}],"genres":[{"id":"23","description":"Indie"}],"release_date":{"coming_soon":false,"date":"Jan 23, 2018"}}}}`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -472,5 +491,11 @@ func TestSteamStoreAppDetails(t *testing.T) {
 	}
 	if rec.Description != "Descend into the depths of an alien underwater world." {
 		t.Fatalf("description=%q", rec.Description)
+	}
+	if rec.Developer != "Unknown Worlds Entertainment" {
+		t.Fatalf("developer=%q", rec.Developer)
+	}
+	if rec.Publisher != "Unknown Worlds Entertainment" {
+		t.Fatalf("publisher=%q", rec.Publisher)
 	}
 }
