@@ -21,39 +21,117 @@ const (
 
 // Resolved is the effective metadata for a Game plus per-field attribution.
 type Resolved struct {
-	OnlineMax             *int
-	OnlineMaxSource       string
-	OnlineCoopMax         *int
-	OnlineCoopSource      string
-	LanMax                *int
-	LanMaxSource          string
-	LocalMax              *int
-	LocalMaxSource        string
-	Modes                 []string
-	ModesSource           string
-	FreeToPlay            bool
-	FreeToPlaySource      string
-	SingleCopyFriendsPass bool
-	MultiplayerViaMod     bool
-	ModNote               string
-	CoverURL              string
-	CoverSource           string
-	Description           string
-	DescriptionSource     string
-	Developer             string
-	DeveloperSource       string
-	Publisher             string
-	PublisherSource       string
-	Tags                  []string
-	TagsSource            string
-	ReleaseStage          string
-	ReleaseStageSource    string
-	ReleaseDate           string
-	ReleaseDateSource     string
-	SinglePlayerOnly      bool
-	DisplayCap            *int
-	DisplayCapSource      string
-	DisplayCapKind        string
+	OnlineMax                   *int
+	OnlineMaxSource             string
+	OnlineCoopMax               *int
+	OnlineCoopSource            string
+	LanMax                      *int
+	LanMaxSource                string
+	LocalMax                    *int
+	LocalMaxSource              string
+	Modes                       []string
+	ModesSource                 string
+	FreeToPlay                  bool
+	FreeToPlaySource            string
+	SingleCopyFriendsPass       bool
+	SingleCopyFriendsPassSource string
+	MultiplayerViaMod           bool
+	MultiplayerViaModSource     string
+	ModNote                     string
+	CoverURL                    string
+	CoverSource                 string
+	Description                 string
+	DescriptionSource           string
+	Developer                   string
+	DeveloperSource             string
+	Publisher                   string
+	PublisherSource             string
+	Tags                        []string
+	TagsSource                  string
+	ReleaseStage                string
+	ReleaseStageSource          string
+	ReleaseDate                 string
+	ReleaseDateSource           string
+	SinglePlayerOnly            bool
+	DisplayCap                  *int
+	DisplayCapSource            string
+	DisplayCapKind              string
+}
+
+// Cap is a player-count fact with provenance and kind.
+type Cap struct {
+	Value  *int
+	Source string
+	Kind   string
+}
+
+// ModeCap returns the player cap Session Finder uses for coop, pvp, or any-multiplayer.
+func (r Resolved) ModeCap(mode string) Cap {
+	value := r.modeCapValue(mode)
+	if value == nil {
+		return Cap{Value: r.DisplayCap, Source: r.DisplayCapSource, Kind: r.DisplayCapKind}
+	}
+	if r.DisplayCap != nil && *r.DisplayCap == *value {
+		return Cap{Value: r.DisplayCap, Source: r.DisplayCapSource, Kind: r.DisplayCapKind}
+	}
+	if r.OnlineCoopMax != nil && *r.OnlineCoopMax == *value {
+		return Cap{Value: r.OnlineCoopMax, Source: r.OnlineCoopSource, Kind: "co-op"}
+	}
+	if r.OnlineMax != nil && *r.OnlineMax == *value {
+		return Cap{Value: r.OnlineMax, Source: r.OnlineMaxSource, Kind: "multiplayer"}
+	}
+	if r.LanMax != nil && *r.LanMax == *value {
+		return Cap{Value: r.LanMax, Source: r.LanMaxSource, Kind: "LAN"}
+	}
+	if r.LocalMax != nil && *r.LocalMax == *value {
+		return Cap{Value: r.LocalMax, Source: r.LocalMaxSource, Kind: "local"}
+	}
+	return Cap{Value: r.DisplayCap, Source: r.DisplayCapSource, Kind: r.DisplayCapKind}
+}
+
+func (r Resolved) modeCapValue(mode string) *int {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "coop":
+		if r.OnlineCoopMax != nil {
+			return r.OnlineCoopMax
+		}
+		if r.MultiplayerViaMod || r.HasPlayMode("coop", "co-op") {
+			return maxCap(r.OnlineMax, r.LanMax, r.LocalMax, r.DisplayCap)
+		}
+		return r.DisplayCap
+	case "pvp":
+		if r.OnlineMax != nil {
+			return r.OnlineMax
+		}
+		return maxCap(r.LanMax, r.LocalMax, r.DisplayCap)
+	default:
+		return maxCap(r.OnlineCoopMax, r.OnlineMax, r.LanMax, r.LocalMax, r.DisplayCap)
+	}
+}
+
+func maxCap(values ...*int) *int {
+	var best *int
+	for _, value := range values {
+		if value == nil {
+			continue
+		}
+		if best == nil || *value > *best {
+			best = value
+		}
+	}
+	return best
+}
+
+// HasPlayMode reports whether Modes includes any of the wanted play modes.
+func (r Resolved) HasPlayMode(wants ...string) bool {
+	for _, mode := range r.Modes {
+		for _, want := range wants {
+			if strings.EqualFold(strings.TrimSpace(mode), want) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ParseRecord decodes a stored source JSON blob. Empty input yields a zero record.
@@ -130,8 +208,14 @@ func EncodeRecord(rec ports.SourceRecord) string {
 	return string(out)
 }
 
-// Resolve applies PCGamingWiki > IGDB > Steam Store precedence.
-func Resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
+// Facts is the single Game facts resolver: stored source records plus an
+// optional Metadata Correction yield effective facts with provenance.
+func Facts(pcgw, igdb, steam ports.SourceRecord, corr *Correction) Resolved {
+	return applyCorrection(resolve(pcgw, igdb, steam), corr)
+}
+
+// resolve applies PCGamingWiki > IGDB > Steam Store precedence.
+func resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
 	out := Resolved{ReleaseStage: "released"}
 	out.OnlineMax, out.OnlineMaxSource = pickInt(pcgw.OnlineMax, igdb.OnlineMax, steam.OnlineMax)
 	out.OnlineCoopMax, out.OnlineCoopSource = pickInt(pcgw.OnlineCoopMax, igdb.OnlineCoopMax, steam.OnlineCoopMax)
@@ -325,8 +409,7 @@ type Correction struct {
 	SinglePlayerOnly      *bool
 }
 
-// ApplyCorrection overlays a Metadata Correction on resolved source facts.
-func ApplyCorrection(res Resolved, corr *Correction) Resolved {
+func applyCorrection(res Resolved, corr *Correction) Resolved {
 	if corr == nil {
 		return res
 	}
@@ -348,9 +431,11 @@ func ApplyCorrection(res Resolved, corr *Correction) Resolved {
 	}
 	if corr.SingleCopyFriendsPass != nil {
 		res.SingleCopyFriendsPass = *corr.SingleCopyFriendsPass
+		res.SingleCopyFriendsPassSource = SourceMetadataCorrection
 	}
 	if corr.MultiplayerViaMod != nil {
 		res.MultiplayerViaMod = *corr.MultiplayerViaMod
+		res.MultiplayerViaModSource = SourceMetadataCorrection
 	}
 	res.ModNote = strings.TrimSpace(corr.ModNote)
 	if corr.SinglePlayerOnly != nil {

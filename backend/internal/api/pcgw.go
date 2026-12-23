@@ -167,50 +167,10 @@ func applyPCGWUpload(ctx context.Context, q *gendb.Queries, now func() time.Time
 		return huma.Error500InternalServerError("game lookup failed")
 	}
 
-	igdbRec := metadata.ParseRecord(nullString(row.SourceIgdb))
-	steamRec := metadata.ParseRecord(nullString(row.SourceSteamStore))
-	resolved := metadata.Resolve(rec, igdbRec, steamRec)
-	stage := resolved.ReleaseStage
-	if stage == "" {
-		stage = "released"
-	}
-	nowStr := now().UTC().Format(time.RFC3339)
-	stageChanged := row.StageChangedAt
-	if row.ReleaseStage != "" && row.ReleaseStage != stage {
-		stageChanged = sql.NullString{String: nowStr, Valid: true}
-		if err := q.InsertStageTransition(ctx, gendb.InsertStageTransitionParams{
-			GameID:    row.ID,
-			FromStage: row.ReleaseStage,
-			ToStage:   stage,
-			ChangedAt: nowStr,
-		}); err != nil {
-			return huma.Error500InternalServerError("upload failed")
-		}
-	} else if !stageChanged.Valid {
-		stageChanged = sql.NullString{String: nowStr, Valid: true}
-	}
-	single := int64(0)
-	if resolved.SinglePlayerOnly {
-		single = 1
-	}
-	cover := resolved.CoverURL
-	if cover == "" {
-		cover = row.CoverUrl
-	}
-	var releaseDate sql.NullString
-	if resolved.ReleaseDate != "" {
-		releaseDate = sql.NullString{String: resolved.ReleaseDate, Valid: true}
-	} else {
-		releaseDate = row.ReleaseDate
-	}
-	if err := q.SaveGamePCGWUpload(ctx, gendb.SaveGamePCGWUploadParams{
-		CoverUrl:           cover,
-		ReleaseStage:       stage,
-		ReleaseDate:        releaseDate,
-		StageChangedAt:     stageChanged,
-		IsSinglePlayerOnly: single,
-		SourcePcgamingwiki: sql.NullString{String: metadata.EncodeRecord(rec), Valid: true},
-		ID:                 row.ID,
+	if err := writeCatalog(ctx, q, now, row, catalogWrite{
+		pcgw:                   &rec,
+		laptopWiki:             true,
+		keepReleaseDateIfEmpty: true,
 	}); err != nil {
 		return huma.Error500InternalServerError("upload failed")
 	}

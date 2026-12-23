@@ -94,14 +94,6 @@ type GroupGameListItem struct {
 	StandingInterest      *string              `json:"standingInterest,omitempty"`
 	CustomTags            []string             `json:"customTags"`
 	RecentTransition      *StageTransitionBody `json:"recentTransition,omitempty"`
-	coopCap               *int
-	onlineCap             *int
-	lanCap                *int
-	localCap              *int
-	coopCapSource         string
-	onlineCapSource       string
-	lanCapSource          string
-	localCapSource        string
 }
 
 // StageTransitionBody is the latest automatic Release Stage change for a Game.
@@ -166,52 +158,21 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.groupGameItems(ctx, user.ID, in.ID)
+	rows, err := s.loadGroupGamePool(ctx, user.ID, in.ID)
 	if err != nil {
 		return nil, err
 	}
-	query := strings.ToLower(strings.TrimSpace(in.Q))
 	status := strings.ToLower(strings.TrimSpace(in.Status))
-	interest := strings.ToLower(strings.TrimSpace(in.Interest))
-	tags := gamesListTags(in.Tags, in.Tag)
-	mode := strings.ToLower(strings.TrimSpace(in.Mode))
-	showDismissed := in.ShowDismissed || status == "dismissed"
-	out := make([]GroupGameListItem, 0, len(items))
-	for _, item := range items {
-		if in.NeedsInfo {
-			if item.SinglePlayerOnly || item.Cap.Value != nil {
-				continue
-			}
-			if item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
-				continue
-			}
-			out = append(out, item)
-			continue
-		}
-		if !in.IncludeSinglePlayer && item.SinglePlayerOnly {
-			continue
-		}
-		if query != "" && !strings.Contains(strings.ToLower(item.Name), query) {
-			continue
-		}
-		if !showDismissed && item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
-			continue
-		}
-		if status != "" && !matchesOptionalFilter(item.GroupStatus, status) {
-			continue
-		}
-		if interest != "" && !matchesOptionalFilter(item.StandingInterest, interest) {
-			continue
-		}
-		if (mode == "coop" || mode == "pvp") && !finderModeOK(item, mode) {
-			continue
-		}
-		if !finderTagsOK(item, tags) {
-			continue
-		}
-		out = append(out, item)
-	}
-	return &listGroupGamesOutput{Body: out}, nil
+	return &listGroupGamesOutput{Body: filterGroupGames(rows, groupGamesFilter{
+		query:               strings.ToLower(strings.TrimSpace(in.Q)),
+		includeSinglePlayer: in.IncludeSinglePlayer,
+		status:              status,
+		interest:            strings.ToLower(strings.TrimSpace(in.Interest)),
+		tags:                gamesListTags(in.Tags, in.Tag),
+		mode:                strings.ToLower(strings.TrimSpace(in.Mode)),
+		showDismissed:       in.ShowDismissed || status == "dismissed",
+		needsInfo:           in.NeedsInfo,
+	})}, nil
 }
 
 func gamesListTags(tagsCSV, alias string) []string {
@@ -374,86 +335,30 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 		return steamErr
 	}
 
-	nowStr := s.now().UTC().Format(time.RFC3339)
 	byID := map[int64]gendb.Game{}
 	for _, g := range games {
 		byID[g.ID] = g
 	}
 	for _, ref := range refs {
 		prev := byID[ref.ID]
-		pcgwRaw := prev.SourcePcgamingwiki
-		pcgwRec := metadata.ParseRecord(nullString(prev.SourcePcgamingwiki))
+		write := catalogWrite{}
 		if s.pcgw != nil && pcgwErr == nil {
-			pcgwRec = pcgw[ref.ID]
-			pcgwRaw = sql.NullString{String: metadata.EncodeRecord(pcgwRec), Valid: true}
+			rec := pcgw[ref.ID]
+			write.pcgw = &rec
 		}
-		igdbRec := igdb[ref.ID]
-		steamRec := steam[ref.ID]
-		igdbRaw := sql.NullString{String: metadata.EncodeRecord(igdbRec), Valid: true}
-		steamRaw := sql.NullString{String: metadata.EncodeRecord(steamRec), Valid: true}
-		if igdbErr != nil {
-			igdbRec = metadata.ParseRecord(nullString(prev.SourceIgdb))
-			igdbRaw = prev.SourceIgdb
+		if igdbErr == nil {
+			igdbRec := igdb[ref.ID]
+			write.igdb = &igdbRec
 		}
-		if steamErr != nil {
-			steamRec = metadata.ParseRecord(nullString(prev.SourceSteamStore))
-			steamRaw = prev.SourceSteamStore
+		if steamErr == nil {
+			steamRec := steam[ref.ID]
+			write.steam = &steamRec
 		}
-		resolved := metadata.Resolve(pcgwRec, igdbRec, steamRec)
-		stage := resolved.ReleaseStage
-		if stage == "" {
-			stage = "released"
-		}
-		stageChanged := prev.StageChangedAt
-		if prev.ReleaseStage != "" && prev.EnrichmentStatus == "ok" && prev.ReleaseStage != stage {
-			stageChanged = sql.NullString{String: nowStr, Valid: true}
-			if err := s.q.InsertStageTransition(ctx, gendb.InsertStageTransitionParams{
-				GameID:    ref.ID,
-				FromStage: prev.ReleaseStage,
-				ToStage:   stage,
-				ChangedAt: nowStr,
-			}); err != nil {
-				return err
-			}
-		} else if !stageChanged.Valid {
-			stageChanged = sql.NullString{String: nowStr, Valid: true}
-		}
-		var igdbID sql.NullInt64
-		if igdbRec.IGDBID > 0 {
-			igdbID = sql.NullInt64{Int64: igdbRec.IGDBID, Valid: true}
-		} else {
-			igdbID = prev.IgdbID
-		}
-		single := int64(0)
-		if resolved.SinglePlayerOnly {
-			single = 1
-		}
-		cover := resolved.CoverURL
-		if cover == "" {
-			cover = prev.CoverUrl
-		}
-		var releaseDate sql.NullString
-		if resolved.ReleaseDate != "" {
-			releaseDate = sql.NullString{String: resolved.ReleaseDate, Valid: true}
-		}
-		status := "ok"
+		write.enrichmentStatus = "ok"
 		if sourceFailed(s.igdb, igdbErr) || sourceFailed(s.steamStore, steamErr) {
-			status = "error"
+			write.enrichmentStatus = "error"
 		}
-		if err := s.q.SaveGameEnrichment(ctx, gendb.SaveGameEnrichmentParams{
-			IgdbID:             igdbID,
-			CoverUrl:           cover,
-			ReleaseStage:       stage,
-			ReleaseDate:        releaseDate,
-			StageChangedAt:     stageChanged,
-			IsSinglePlayerOnly: single,
-			EnrichmentStatus:   status,
-			EnrichedAt:         sql.NullString{String: nowStr, Valid: true},
-			SourcePcgamingwiki: pcgwRaw,
-			SourceIgdb:         igdbRaw,
-			SourceSteamStore:   steamRaw,
-			ID:                 ref.ID,
-		}); err != nil {
+		if err := writeCatalog(ctx, s.q, s.now, prev, write); err != nil {
 			return err
 		}
 	}
@@ -571,7 +476,7 @@ func (s *Server) userOwnershipSets(ctx context.Context, userID int64) (map[int64
 func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameDetailBody {
 	resolved := resolveGame(row, corr)
 	return GroupGameDetailBody{
-		GroupGameListItem: groupGameFromRow(row, corr, owners, ownedByMe, manual),
+		GroupGameListItem: groupGameListItem(row, resolved, owners, ownedByMe, manual),
 		Description:       resolved.Description,
 		Developer:         resolved.Developer,
 		Publisher:         resolved.Publisher,
@@ -591,18 +496,17 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 			"releaseStage":          resolved.ReleaseStageSource,
 			"releaseDate":           resolved.ReleaseDateSource,
 			"freeToPlay":            resolved.FreeToPlaySource,
-			"singleCopyFriendsPass": friendsPassSource(corr),
-			"multiplayerViaMod":     modSource(corr),
+			"singleCopyFriendsPass": resolved.SingleCopyFriendsPassSource,
+			"multiplayerViaMod":     resolved.MultiplayerViaModSource,
 		},
 		Correction: correctionBodyFromRow(corr),
 	}
 }
 
-func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameListItem {
+func groupGameListItem(row gendb.Game, resolved metadata.Resolved, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameListItem {
 	if owners == nil {
 		owners = []GameOwnerBody{}
 	}
-	resolved := resolveGame(row, corr)
 	item := GroupGameListItem{
 		ID:                    row.ID,
 		Name:                  row.Name,
@@ -626,14 +530,6 @@ func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owne
 		EnrichmentStatus: row.EnrichmentStatus,
 		OwnedByMe:        ownedByMe,
 		ManualOwnedByMe:  manual,
-		coopCap:          resolved.OnlineCoopMax,
-		onlineCap:        resolved.OnlineMax,
-		lanCap:           resolved.LanMax,
-		localCap:         resolved.LocalMax,
-		coopCapSource:    resolved.OnlineCoopSource,
-		onlineCapSource:  resolved.OnlineMaxSource,
-		lanCapSource:     resolved.LanMaxSource,
-		localCapSource:   resolved.LocalMaxSource,
 	}
 	if item.CoverURL == "" {
 		item.CoverURL = row.CoverUrl
@@ -665,30 +561,17 @@ func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owne
 }
 
 func resolveGame(row gendb.Game, corr *gendb.GetMetadataCorrectionRow) metadata.Resolved {
-	return metadata.ApplyCorrection(metadata.Resolve(
+	return metadata.Facts(
 		metadata.ParseRecord(nullString(row.SourcePcgamingwiki)),
 		metadata.ParseRecord(nullString(row.SourceIgdb)),
 		metadata.ParseRecord(nullString(row.SourceSteamStore)),
-	), correctionFromRow(corr))
+		correctionFromRow(corr),
+	)
 }
 
 func nullString(v sql.NullString) string {
 	if v.Valid {
 		return v.String
-	}
-	return ""
-}
-
-func friendsPassSource(corr *gendb.GetMetadataCorrectionRow) string {
-	if corr != nil && corr.SingleCopyFriendsPass.Valid {
-		return metadata.SourceMetadataCorrection
-	}
-	return ""
-}
-
-func modSource(corr *gendb.GetMetadataCorrectionRow) string {
-	if corr != nil && corr.MultiplayerViaMod.Valid {
-		return metadata.SourceMetadataCorrection
 	}
 	return ""
 }
