@@ -6,9 +6,10 @@ install:
 	cd frontend && bun install
 
 gen:
+	@test -x frontend/node_modules/.bin/openapi-ts || { echo "Pinned @hey-api/openapi-ts is missing. Run make install."; exit 1; }
 	cd backend && sqlc generate
 	cd backend && go run ./cmd/server openapi > openapi.json
-	cd frontend && bunx @hey-api/openapi-ts
+	cd frontend && ./node_modules/.bin/openapi-ts
 
 check: gen
 	cd backend && sqlc vet && golangci-lint run && go test -race ./...
@@ -26,6 +27,7 @@ check: gen
 	bash scripts/pcgw-sync.test.sh
 	bash scripts/update-allowed-emails.test.sh
 	bash scripts/pr-media.test.sh
+	bash scripts/openapi-gen.test.sh
 
 pr-media:
 	@PR_MEDIA_BUCKET="$(PR_MEDIA_BUCKET)" bash scripts/pr-media.sh
