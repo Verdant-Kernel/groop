@@ -641,7 +641,7 @@ export function SessionFinderWorkspace({
       <h1>Session Finder</h1>
       {!activeGroup ? (
         <p>Create or join a Group to pick tonight&apos;s Game.</p>
-      ) : (
+      ) : !membersReady ? null : (
         <>
           <div className="session-roster" data-testid="session-roster">
             <p className="game-meta" data-testid="session-status">
@@ -680,7 +680,7 @@ export function SessionFinderWorkspace({
                 }
               />
             </label>
-            {!membersReady ? null : session?.active && (session.roster ?? []).includes(userId) ? (
+            {session?.active && (session.roster ?? []).includes(userId) ? (
               <button
                 type="button"
                 className="btn"
@@ -878,7 +878,7 @@ export function SessionFinderWorkspace({
               ))}
             </div>
           </div>
-          {!membersReady ? null : finderGames.length === 0 ? (
+          {finderGames.length === 0 ? (
             <p className="lede" data-testid="session-finder-empty">
               No Games match tonight&apos;s roster and filters.
             </p>

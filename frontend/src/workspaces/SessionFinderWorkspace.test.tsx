@@ -719,6 +719,7 @@ test("a first Member load failure shows an error and does not invent a roster", 
     expect(screen.getByTestId("workspace-error").textContent).toContain("group unavailable");
   });
   expect(screen.queryByTestId("roster-member-1")).toBeNull();
+  expect(screen.queryByTestId("session-roster")).toBeNull();
   expect(screen.queryByTestId("session-finder-list")).toBeNull();
   expect(screen.queryByTestId("session-finder-empty")).toBeNull();
 });
@@ -761,6 +762,8 @@ test("an already-open Session hides the ranked list and Signals when Members nev
   await waitFor(() => {
     expect(screen.getByTestId("workspace-error").textContent).toContain("group unavailable");
   });
+  expect(screen.queryByTestId("session-roster")).toBeNull();
+  expect(screen.queryByTestId("session-status")).toBeNull();
   expect(screen.queryByTestId("session-finder-list")).toBeNull();
   expect(screen.queryByTestId("session-boost-1")).toBeNull();
   expect(screen.queryByTestId("session-veto-1")).toBeNull();
