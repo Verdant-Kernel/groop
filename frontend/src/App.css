@@ -116,7 +116,8 @@ h1 {
 
 .group-switcher,
 .group-switcher-menu input,
-.settings-row input {
+.settings-row input,
+.filter-group input {
   width: 100%;
   border: 1px solid var(--rule-12);
   background: var(--bg-elevated);
@@ -618,6 +619,14 @@ h2 {
   accent-color: var(--violet-tile);
 }
 
+.games-toolbar {
+  align-items: stretch;
+}
+
+.games-toolbar .btn {
+  align-self: flex-start;
+}
+
 .games-toolbar input,
 .games-toolbar .field-with-icon,
 .games-toolbar .games-search,
@@ -691,20 +700,26 @@ h2 {
 
 .filter-group {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   width: 100%;
 }
 
 .filter-label {
   color: var(--ink-muted);
   font-size: 12px;
-  min-width: 7.5rem;
 }
 
-.filter-group input {
-  min-width: 10rem;
+.filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.filter-group .field-with-icon {
+  flex: 1 1 100%;
 }
 
 .roster-pill {

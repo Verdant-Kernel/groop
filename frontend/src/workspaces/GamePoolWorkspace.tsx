@@ -1132,106 +1132,96 @@ export function GamePoolWorkspace({
               <div className="filter-bar" data-testid="games-filters">
                 <div className="filter-group" data-testid="games-filter-status">
                   <span className="filter-label">Group Status</span>
-                  {GROUP_STATUSES.map((status) => (
+                  <div className="filter-options">
+                    {GROUP_STATUSES.map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
+                        aria-pressed={statusFilter === status}
+                        data-testid={`filter-status-${status}`}
+                        onClick={() => setStatusFilter((prev) => (prev === status ? "" : status))}
+                      >
+                        {formatDomainLabel(status)}
+                      </button>
+                    ))}
                     <button
-                      key={status}
                       type="button"
-                      className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
-                      aria-pressed={statusFilter === status}
-                      data-testid={`filter-status-${status}`}
-                      onClick={() => setStatusFilter((prev) => (prev === status ? "" : status))}
+                      className={statusFilter === "unset" ? "chip active" : "chip"}
+                      aria-pressed={statusFilter === "unset"}
+                      data-testid="filter-status-unset"
+                      onClick={() => setStatusFilter((prev) => (prev === "unset" ? "" : "unset"))}
                     >
-                      {formatDomainLabel(status)}
+                      Untracked
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    className={statusFilter === "unset" ? "chip active" : "chip"}
-                    aria-pressed={statusFilter === "unset"}
-                    data-testid="filter-status-unset"
-                    onClick={() => setStatusFilter((prev) => (prev === "unset" ? "" : "unset"))}
-                  >
-                    Untracked
-                  </button>
+                  </div>
                 </div>
                 <div className="filter-group" data-testid="games-filter-interest">
                   <span className="filter-label">Standing Interest</span>
-                  {STANDING_INTERESTS.map((interest) => (
+                  <div className="filter-options">
+                    {STANDING_INTERESTS.map((interest) => (
+                      <button
+                        key={interest}
+                        type="button"
+                        className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
+                        aria-pressed={interestFilter === interest}
+                        data-testid={`filter-interest-${interest}`}
+                        onClick={() =>
+                          setInterestFilter((prev) => (prev === interest ? "" : interest))
+                        }
+                      >
+                        {formatDomainLabel(interest)}
+                      </button>
+                    ))}
                     <button
-                      key={interest}
                       type="button"
-                      className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
-                      aria-pressed={interestFilter === interest}
-                      data-testid={`filter-interest-${interest}`}
-                      onClick={() =>
-                        setInterestFilter((prev) => (prev === interest ? "" : interest))
-                      }
+                      className={interestFilter === "unset" ? "chip active" : "chip"}
+                      aria-pressed={interestFilter === "unset"}
+                      data-testid="filter-interest-unset"
+                      onClick={() => setInterestFilter((prev) => (prev === "unset" ? "" : "unset"))}
                     >
-                      {formatDomainLabel(interest)}
+                      Unset
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    className={interestFilter === "unset" ? "chip active" : "chip"}
-                    aria-pressed={interestFilter === "unset"}
-                    data-testid="filter-interest-unset"
-                    onClick={() => setInterestFilter((prev) => (prev === "unset" ? "" : "unset"))}
-                  >
-                    Unset
-                  </button>
-                  <button
-                    type="button"
-                    className={interestFilter === "unset" ? "chip active" : "chip"}
-                    aria-pressed={interestFilter === "unset"}
-                    data-testid="filter-interest-unset-count"
-                    onClick={() => setInterestFilter("unset")}
-                  >
-                    {unsetCount} unset
-                  </button>
+                    <button
+                      type="button"
+                      className={interestFilter === "unset" ? "chip active" : "chip"}
+                      aria-pressed={interestFilter === "unset"}
+                      data-testid="filter-interest-unset-count"
+                      onClick={() => setInterestFilter("unset")}
+                    >
+                      {unsetCount} unset
+                    </button>
+                  </div>
                 </div>
                 <div className="filter-group" data-testid="games-filter-mode">
                   <span className="filter-label">Mode</span>
-                  <button
-                    type="button"
-                    className={modeFilter === "coop" ? "chip active" : "chip"}
-                    aria-pressed={modeFilter === "coop"}
-                    data-testid="filter-mode-coop"
-                    onClick={() => setModeFilter((prev) => (prev === "coop" ? "" : "coop"))}
-                  >
-                    Co-op
-                  </button>
-                  <button
-                    type="button"
-                    className={modeFilter === "pvp" ? "chip active" : "chip"}
-                    aria-pressed={modeFilter === "pvp"}
-                    data-testid="filter-mode-pvp"
-                    onClick={() => setModeFilter((prev) => (prev === "pvp" ? "" : "pvp"))}
-                  >
-                    PvP
-                  </button>
+                  <div className="filter-options">
+                    <button
+                      type="button"
+                      className={modeFilter === "coop" ? "chip active" : "chip"}
+                      aria-pressed={modeFilter === "coop"}
+                      data-testid="filter-mode-coop"
+                      onClick={() => setModeFilter((prev) => (prev === "coop" ? "" : "coop"))}
+                    >
+                      Co-op
+                    </button>
+                    <button
+                      type="button"
+                      className={modeFilter === "pvp" ? "chip active" : "chip"}
+                      aria-pressed={modeFilter === "pvp"}
+                      data-testid="filter-mode-pvp"
+                      onClick={() => setModeFilter((prev) => (prev === "pvp" ? "" : "pvp"))}
+                    >
+                      PvP
+                    </button>
+                  </div>
                 </div>
                 <div className="filter-group" data-testid="games-filter-tags">
                   <span className="filter-label">Tags</span>
-                  {popularTags.map((tag) => (
-                    <button
-                      key={`popular-${tag}`}
-                      type="button"
-                      className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
-                      aria-pressed={tagSelected(tagFilters, tag)}
-                      data-testid={`filter-tag-${tag}`}
-                      onClick={() => toggleTagFilter(tag)}
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                  {customTagChoices
-                    .filter(
-                      (tag) =>
-                        !popularTags.some((popular) => popular.toLowerCase() === tag.toLowerCase()),
-                    )
-                    .map((tag) => (
+                  <div className="filter-options">
+                    {popularTags.map((tag) => (
                       <button
-                        key={`custom-${tag}`}
+                        key={`popular-${tag}`}
                         type="button"
                         className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
                         aria-pressed={tagSelected(tagFilters, tag)}
@@ -1241,38 +1231,58 @@ export function GamePoolWorkspace({
                         {tag}
                       </button>
                     ))}
-                  {pickerOnlySelected.map((tag) => (
-                    <button
-                      key={`selected-${tag}`}
-                      type="button"
-                      className="chip active"
-                      aria-pressed={true}
-                      data-testid={`filter-selected-tag-${tag}`}
-                      onClick={() => toggleTagFilter(tag)}
-                    >
-                      {tag} ×
-                    </button>
-                  ))}
-                  <input
-                    data-testid="games-tag-picker"
-                    value={tagPickerSearch}
-                    placeholder="Find a tag…"
-                    onChange={(event) => setTagPickerSearch(event.target.value)}
-                  />
-                  {pickerTags.map((tag) => (
-                    <button
-                      key={`option-${tag}`}
-                      type="button"
-                      className="chip"
-                      data-testid={`filter-tag-option-${tag}`}
-                      onClick={() => {
-                        toggleTagFilter(tag);
-                        setTagPickerSearch("");
-                      }}
-                    >
-                      {tag}
-                    </button>
-                  ))}
+                    {customTagChoices
+                      .filter(
+                        (tag) =>
+                          !popularTags.some(
+                            (popular) => popular.toLowerCase() === tag.toLowerCase(),
+                          ),
+                      )
+                      .map((tag) => (
+                        <button
+                          key={`custom-${tag}`}
+                          type="button"
+                          className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
+                          aria-pressed={tagSelected(tagFilters, tag)}
+                          data-testid={`filter-tag-${tag}`}
+                          onClick={() => toggleTagFilter(tag)}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    {pickerOnlySelected.map((tag) => (
+                      <button
+                        key={`selected-${tag}`}
+                        type="button"
+                        className="chip active"
+                        aria-pressed={true}
+                        data-testid={`filter-selected-tag-${tag}`}
+                        onClick={() => toggleTagFilter(tag)}
+                      >
+                        {tag} ×
+                      </button>
+                    ))}
+                    <SearchField
+                      testId="games-tag-picker"
+                      value={tagPickerSearch}
+                      placeholder="Find a tag…"
+                      onChange={setTagPickerSearch}
+                    />
+                    {pickerTags.map((tag) => (
+                      <button
+                        key={`option-${tag}`}
+                        type="button"
+                        className="chip"
+                        data-testid={`filter-tag-option-${tag}`}
+                        onClick={() => {
+                          toggleTagFilter(tag);
+                          setTagPickerSearch("");
+                        }}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </>

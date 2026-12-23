@@ -456,6 +456,19 @@ test("Games filter groups keep Mode separate from Tags and toggle exclusive Mode
   expect(screen.queryByTestId("filter-status-all")).toBeNull();
   expect(screen.queryByTestId("filter-interest-all")).toBeNull();
   expect(screen.queryByTestId("filter-tag-all")).toBeNull();
+  expect(status.querySelector(".filter-label")?.textContent).toBe("Group Status");
+  expect(
+    status.querySelector(".filter-options")?.contains(screen.getByTestId("filter-status-watching")),
+  ).toBe(true);
+  expect(
+    tags.querySelector(".filter-options")?.contains(screen.getByTestId("games-tag-picker")),
+  ).toBe(true);
+  expect(
+    screen
+      .getByTestId("games-tag-picker")
+      .closest(".field-with-icon")
+      ?.querySelector(".field-icon"),
+  ).toBeTruthy();
 
   fireEvent.click(screen.getByTestId("filter-mode-coop"));
   await waitFor(() => {
