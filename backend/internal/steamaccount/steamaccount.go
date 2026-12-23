@@ -172,13 +172,20 @@ func (m *Module) Sync(ctx context.Context, userID int64) (Account, error) {
 	}
 	defer m.unlock(userID)
 
+	acct, err = m.q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
+		UserID:   userID,
+		Provider: providerSteam,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Account{}, ErrNotConnected
+		}
+		return Account{}, err
+	}
+
 	lib, syncErr := m.steam.GetOwnedGames(ctx, acct.ExternalID)
 	if syncErr != nil {
-		_ = m.q.UpdatePlatformAccountSyncStatus(ctx, gendb.UpdatePlatformAccountSyncStatusParams{
-			LastSyncStatus: statusError,
-			UserID:         userID,
-			Provider:       providerSteam,
-		})
+		m.markSyncErrorIfUnchanged(ctx, userID, acct.ExternalID)
 		return Account{}, ErrLibraryFetch
 	}
 
@@ -274,13 +281,19 @@ func (m *Module) RefreshDue(ctx context.Context) (int, error) {
 }
 
 func (m *Module) refreshOne(ctx context.Context, acct gendb.PlatformAccount) (int, error) {
+	acct, err := m.q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
+		UserID:   acct.UserID,
+		Provider: providerSteam,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		return 0, err
+	}
 	lib, syncErr := m.steam.GetOwnedGames(ctx, acct.ExternalID)
 	if syncErr != nil {
-		_ = m.q.UpdatePlatformAccountSyncStatus(ctx, gendb.UpdatePlatformAccountSyncStatusParams{
-			LastSyncStatus: statusError,
-			UserID:         acct.UserID,
-			Provider:       providerSteam,
-		})
+		m.markSyncErrorIfUnchanged(ctx, acct.UserID, acct.ExternalID)
 		return 0, nil
 	}
 	tx, err := m.db.BeginTx(ctx, nil)
@@ -510,6 +523,21 @@ func (m *Module) tryLock(userID int64) bool {
 
 func (m *Module) unlock(userID int64) {
 	m.locks.Delete(userID)
+}
+
+func (m *Module) markSyncErrorIfUnchanged(ctx context.Context, userID int64, steamID string) {
+	cur, err := m.q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
+		UserID:   userID,
+		Provider: providerSteam,
+	})
+	if err != nil || cur.ExternalID != steamID {
+		return
+	}
+	_ = m.q.UpdatePlatformAccountSyncStatus(ctx, gendb.UpdatePlatformAccountSyncStatusParams{
+		LastSyncStatus: statusError,
+		UserID:         userID,
+		Provider:       providerSteam,
+	})
 }
 
 func (m *Module) nowString() string {

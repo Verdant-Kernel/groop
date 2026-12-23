@@ -469,6 +469,76 @@ func TestSyncAbortsWhenSteamIDChangesDuringFetch(t *testing.T) {
 	}
 }
 
+func TestSyncFailedFetchDoesNotMarkErrorOnSwitchedSteamID(t *testing.T) {
+	h := newHarness(t, true)
+	userID := h.user("ada@localhost")
+	if _, err := h.mod.ConnectDEV(context.Background(), userID, "ada@localhost"); err != nil {
+		t.Fatal(err)
+	}
+	h.now = h.now.Add(10 * time.Minute)
+	h.steam.setSyncErr(errors.New("steam upstream 503"))
+	h.steam.onFetch = func() {
+		if _, err := h.db.Exec(`UPDATE platform_accounts SET external_id = ? WHERE user_id = ? AND provider = 'steam'`, "76561198000000999", userID); err != nil {
+			t.Errorf("switch steam id: %v", err)
+		}
+	}
+	if _, err := h.mod.Sync(context.Background(), userID); !errors.Is(err, steamaccount.ErrLibraryFetch) {
+		t.Fatalf("sync err=%v, want library fetch", err)
+	}
+	externalID, status, _, ok := h.accountStatus(userID)
+	if !ok || externalID != "76561198000000999" || status == "error" {
+		t.Fatalf("switched account externalID=%s status=%s, want new id and not error", externalID, status)
+	}
+}
+
+func TestRefreshDueFailedFetchDoesNotMarkErrorOnSwitchedSteamID(t *testing.T) {
+	h := newHarness(t, true)
+	userID := h.user("ada@localhost")
+	if _, err := h.mod.ConnectDEV(context.Background(), userID, "ada@localhost"); err != nil {
+		t.Fatal(err)
+	}
+	h.ageAccount(userID, 8*24*time.Hour)
+	h.steam.setSyncErr(errors.New("steam upstream 503"))
+	h.steam.onFetch = func() {
+		if _, err := h.db.Exec(`UPDATE platform_accounts SET external_id = ? WHERE user_id = ? AND provider = 'steam'`, "76561198000000999", userID); err != nil {
+			t.Errorf("switch steam id: %v", err)
+		}
+	}
+	if _, err := h.mod.RefreshDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	externalID, status, _, ok := h.accountStatus(userID)
+	if !ok || externalID != "76561198000000999" || status == "error" {
+		t.Fatalf("switched account externalID=%s status=%s, want new id and not error", externalID, status)
+	}
+}
+
+func TestRefreshDueSkipsPersistWhenSteamIDChangesDuringFetch(t *testing.T) {
+	h := newHarness(t, true)
+	userID := h.user("ada@localhost")
+	if _, err := h.mod.ConnectDEV(context.Background(), userID, "ada@localhost"); err != nil {
+		t.Fatal(err)
+	}
+	h.ageAccount(userID, 8*24*time.Hour)
+	h.steam.onFetch = func() {
+		if _, err := h.db.Exec(`UPDATE platform_accounts SET external_id = ? WHERE user_id = ? AND provider = 'steam'`, "76561198000000999", userID); err != nil {
+			t.Errorf("switch steam id: %v", err)
+		}
+	}
+	h.steam.setLibrary(publicLibrary("Stellaris", 281990, 12))
+	refreshed, err := h.mod.RefreshDue(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed != 0 {
+		t.Fatalf("refreshed=%d, want 0 after SteamID switch", refreshed)
+	}
+	games := h.steamGames(userID)
+	if len(games) != 1 || games[0] != "HELLDIVERS 2" {
+		t.Fatalf("changed steam id must not persist fetched library, got %v", games)
+	}
+}
+
 func TestEnrichRunsAfterPersistAndFailureDoesNotUndoSync(t *testing.T) {
 	h := newHarness(t, true)
 	userID := h.user("ada@localhost")

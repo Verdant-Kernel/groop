@@ -278,9 +278,6 @@ func (s *Server) unlinkPlatformAccount(ctx context.Context, in *platformProvider
 		return nil, huma.Error404NotFound("unknown platform provider")
 	}
 	if err := s.steamLib.Unlink(ctx, user.ID); err != nil {
-		if errors.Is(err, steamaccount.ErrInProgress) {
-			return nil, huma.Error429TooManyRequests("Steam sync is already in progress")
-		}
 		return nil, mapSteamError(err, "unlink failed")
 	}
 	return &emptyOutput{}, nil
