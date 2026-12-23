@@ -1,6 +1,8 @@
 .PHONY: install gen check dev dev-live docker-build pr-media
 
 PR_MEDIA_BUCKET ?= vk-repo-media
+UI_PORT ?= 3000
+PORT ?= 8080
 
 install:
 	cd frontend && bun install
@@ -17,6 +19,7 @@ check: gen
 	bash .github/scripts/production-cd.test.sh
 	bash .github/scripts/cancel-stale-cd.test.sh
 	bash .github/scripts/pr-media-guardrail.test.sh
+	bash .github/scripts/pr-evidence-guardrail.test.sh
 	bash scripts/bootstrap-wizard.test.sh
 	bash scripts/custom-domain-wizard.test.sh
 	bash scripts/credentials-wizard.test.sh
@@ -28,6 +31,7 @@ check: gen
 	bash scripts/update-allowed-emails.test.sh
 	bash scripts/pr-media.test.sh
 	bash scripts/openapi-gen.test.sh
+	bash scripts/free-dev-ports.test.sh
 
 pr-media:
 	@PR_MEDIA_BUCKET="$(PR_MEDIA_BUCKET)" bash scripts/pr-media.sh
@@ -36,10 +40,11 @@ pr-media:
 DEV_FILE ?= $(shell if [ -f .env.local ]; then echo .env.local; elif [ -f .env ]; then echo .env; fi)
 
 dev:
+	@echo "UI http://localhost:$(UI_PORT)  API http://127.0.0.1:$(PORT)"
 	@set -e; \
 	trap 'kill 0' INT TERM EXIT; \
-	(cd backend && $(if $(DEV_FILE),GROOP_ENV_FILE=$(DEV_FILE) )go run ./cmd/server) & \
-	(cd frontend && bun --hot ./dev.ts) & \
+	(cd backend && PORT=$(PORT) $(if $(DEV_FILE),GROOP_ENV_FILE=$(DEV_FILE) )go run ./cmd/server) & \
+	(cd frontend && UI_PORT=$(UI_PORT) API_PORT=$(PORT) bun --hot ./dev.ts) & \
 	wait
 
 dev-live:

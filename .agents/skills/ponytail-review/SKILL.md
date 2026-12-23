@@ -67,6 +67,7 @@ This is a report the user asked for, so give it in full.
 - Propose the smallest fix that works. Prefer fixes that delete code. Never
   add layers, frameworks or config the problem does not need.
 - No style taste, no "consider", no vague worries.
+- When the change alters the UI, apply `CODING_STANDARDS.md`: read `docs/design.md` and the Evidence stills, and report layout that misses those documents.
 
 ## 4. Output
 
