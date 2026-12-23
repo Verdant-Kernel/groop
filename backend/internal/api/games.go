@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -17,9 +16,7 @@ import (
 
 const (
 	enrichBatchSize   = 8
-	steamRefreshBatch = 2
 	stageRefreshBatch = 8
-	steamRefreshAge   = 7 * 24 * time.Hour
 )
 
 var errSourceDisabled = errors.New("metadata source disabled")
@@ -400,48 +397,6 @@ func fetchSource(ctx context.Context, src ports.MetadataSource, games []ports.Ga
 		return map[int64]ports.SourceRecord{}, nil
 	}
 	return got, nil
-}
-
-func (s *Server) refreshDueSteamAccounts(ctx context.Context) (int, error) {
-	if s.steam == nil {
-		return 0, nil
-	}
-	cutoff := s.now().UTC().Add(-steamRefreshAge).Format(time.RFC3339)
-	rows, err := s.q.ListSteamAccountsDueForRefresh(ctx, gendb.ListSteamAccountsDueForRefreshParams{
-		LastSyncedAt: sql.NullString{String: cutoff, Valid: true},
-		Limit:        steamRefreshBatch,
-	})
-	if err != nil {
-		return 0, err
-	}
-	refreshed := 0
-	for _, acct := range rows {
-		lib, syncErr := s.steam.GetOwnedGames(ctx, acct.ExternalID)
-		if syncErr != nil {
-			_ = s.q.UpdatePlatformAccountSyncStatus(ctx, gendb.UpdatePlatformAccountSyncStatusParams{
-				LastSyncStatus: "error",
-				UserID:         acct.UserID,
-				Provider:       providerSteam,
-			})
-			continue
-		}
-		tx, txErr := s.db.BeginTx(ctx, nil)
-		if txErr != nil {
-			return refreshed, txErr
-		}
-		q := s.q.WithTx(tx)
-		nowStr := s.now().UTC().Format(time.RFC3339)
-		if _, persistErr := persistSteamSyncTx(ctx, q, acct.UserID, acct.ExternalID, acct.DisplayName, nowStr, lib); persistErr != nil {
-			_ = tx.Rollback()
-			return refreshed, persistErr
-		}
-		if err := tx.Commit(); err != nil {
-			return refreshed, err
-		}
-		s.enrichOwnedBatch(ctx, acct.UserID)
-		refreshed++
-	}
-	return refreshed, nil
 }
 
 func (s *Server) groupOwners(ctx context.Context, groupID int64) (map[int64][]GameOwnerBody, error) {

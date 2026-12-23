@@ -14,7 +14,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -28,23 +27,24 @@ import (
 	"github.com/Verdant-Kernel/groop/backend/internal/config"
 	gendb "github.com/Verdant-Kernel/groop/backend/internal/db/gen"
 	"github.com/Verdant-Kernel/groop/backend/internal/ports"
+	"github.com/Verdant-Kernel/groop/backend/internal/steamaccount"
 	"github.com/Verdant-Kernel/groop/backend/internal/web"
 )
 
 // Server holds dependencies for HTTP handlers.
 type Server struct {
-	cfg          config.Config
-	db           *sql.DB
-	q            *gendb.Queries
-	login        map[string]ports.AuthProvider
-	steam        ports.SteamProvider
-	pcgw         ports.MetadataSource
-	igdb         ports.MetadataSource
-	discover     ports.GameDiscoverer
-	steamStore   ports.MetadataSource
-	now          func() time.Time
-	steamSyncing sync.Map
-	secure       bool
+	cfg        config.Config
+	db         *sql.DB
+	q          *gendb.Queries
+	login      map[string]ports.AuthProvider
+	steam      ports.SteamProvider
+	pcgw       ports.MetadataSource
+	igdb       ports.MetadataSource
+	discover   ports.GameDiscoverer
+	steamStore ports.MetadataSource
+	now        func() time.Time
+	steamLib   *steamaccount.Module
+	secure     bool
 }
 
 // Option configures optional Server dependencies.
@@ -110,6 +110,12 @@ func newServer(cfg config.Config, sqlDB *sql.DB, login map[string]ports.AuthProv
 		if opt != nil {
 			opt(s)
 		}
+	}
+	if sqlDB != nil {
+		s.steamLib = steamaccount.New(sqlDB, s.steam, func(ctx context.Context, userID int64) error {
+			s.enrichOwnedBatch(ctx, userID)
+			return nil
+		}, s.now, cfg.DevMode)
 	}
 	return s
 }
@@ -563,7 +569,7 @@ func (s *Server) internalSync(ctx context.Context, in *InternalSyncInput) (*Inte
 		return nil, huma.Error500InternalServerError("sync start failed")
 	}
 
-	steamN, steamErr := s.refreshDueSteamAccounts(ctx)
+	steamN, steamErr := s.steamLib.RefreshDue(ctx)
 	enriched, enrichErr := s.enrichUnenrichedBatch(ctx)
 	stages, transitions, stageErr := s.refreshPreReleaseBatch(ctx)
 	status := "ok"
