@@ -202,6 +202,43 @@ test("now option drives Steam sync cooldown timestamps", async () => {
   expect(synced.data?.syncedGameCount).toBe(3);
 });
 
+test("Games list mock filters tags, Mode, Unset interest, and needsInfo", async () => {
+  adapter = installTestApiAdapter({
+    signedIn: ada,
+    initialCustomTags: { 1: { 1: ["short-session"] } },
+    initialStandingInterest: { 1: { 1: "keen" } },
+    initialCorrections: { 8: { multiplayerViaMod: true, onlineCoopMax: 4 } },
+  });
+
+  const andTags = await listGroupGames({
+    path: { id: 1 },
+    query: { tags: "TPS,short-session" },
+  });
+  expect(andTags.data?.map((game) => game.id)).toEqual([1]);
+
+  const spaced = await listGroupGames({
+    path: { id: 1 },
+    query: { tag: "Grand Strategy" },
+  });
+  expect(spaced.data?.map((game) => game.id)).toEqual([4]);
+
+  const coop = await listGroupGames({ path: { id: 1 }, query: { mode: "coop" } });
+  expect(coop.data?.map((game) => game.id).sort((a, b) => a - b)).toEqual([1, 8, 9]);
+
+  const pvp = await listGroupGames({ path: { id: 1 }, query: { mode: "pvp" } });
+  expect(pvp.data?.map((game) => game.id)).toEqual([4]);
+
+  const unset = await listGroupGames({ path: { id: 1 }, query: { interest: "unset" } });
+  expect(unset.data?.some((game) => game.id === 1)).toBe(false);
+  expect(unset.data?.some((game) => game.id === 4)).toBe(true);
+
+  const needs = await listGroupGames({
+    path: { id: 1 },
+    query: { needsInfo: true, mode: "coop", tags: "TPS", interest: "unset", q: "helldivers" },
+  });
+  expect(needs.data?.map((game) => game.id)).toEqual([4]);
+});
+
 test("Session Finder mock ranks Okay and returns other roster Standing Interest", async () => {
   adapter = installTestApiAdapter({ signedIn: ada });
 

@@ -134,6 +134,8 @@ type listGroupGamesInput struct {
 	Status              string      `query:"status"`
 	Interest            string      `query:"interest"`
 	Tag                 string      `query:"tag"`
+	Tags                string      `query:"tags"`
+	Mode                string      `query:"mode"`
 	ShowDismissed       bool        `query:"showDismissed"`
 	NeedsInfo           bool        `query:"needsInfo"`
 }
@@ -169,7 +171,8 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 	query := strings.ToLower(strings.TrimSpace(in.Q))
 	status := strings.ToLower(strings.TrimSpace(in.Status))
 	interest := strings.ToLower(strings.TrimSpace(in.Interest))
-	tag := normalizeCustomTag(in.Tag)
+	tags := gamesListTags(in.Tags, in.Tag)
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
 	showDismissed := in.ShowDismissed || status == "dismissed"
 	out := make([]GroupGameListItem, 0, len(items))
 	for _, item := range items {
@@ -198,12 +201,24 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 		if interest != "" && !matchesOptionalFilter(item.StandingInterest, interest) {
 			continue
 		}
-		if tag != "" && !hasCustomTag(item.CustomTags, tag) {
+		if (mode == "coop" || mode == "pvp") && !finderModeOK(item, mode) {
+			continue
+		}
+		if !finderTagsOK(item, tags) {
 			continue
 		}
 		out = append(out, item)
 	}
 	return &listGroupGamesOutput{Body: out}, nil
+}
+
+func gamesListTags(tagsCSV, alias string) []string {
+	tags := splitCSV(tagsCSV)
+	alias = strings.ToLower(strings.TrimSpace(alias))
+	if alias == "" || containsCSV(tags, alias) {
+		return tags
+	}
+	return append(tags, alias)
 }
 
 func (s *Server) getGroupGame(ctx context.Context, in *groupGameInput) (*groupGameDetailOutput, error) {

@@ -111,6 +111,149 @@ func TestGroupCurationIsIsolatedAcrossGroups(t *testing.T) {
 	}
 }
 
+func TestGroupGamesListFiltersMultipleTagsWithAND(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	stellaris := ownershipGameID(t, srv.URL, ada, "Stellaris")
+	addGameTag(t, srv.URL, ada, 1, hell, "short-session")
+
+	andTags := listCuratedGames(t, srv.URL, ada, 1, "tags="+url.QueryEscape("TPS,short-session"))
+	if findGameByID(andTags, hell) == nil {
+		t.Fatal("multi-tag AND should keep Helldivers with TPS and short-session")
+	}
+	if findGameByID(andTags, stellaris) != nil {
+		t.Fatal("multi-tag AND should drop Stellaris")
+	}
+
+	spaced := listCuratedGames(t, srv.URL, ada, 1, "tags="+url.QueryEscape("Grand Strategy"))
+	if findGameByID(spaced, stellaris) == nil {
+		t.Fatal("metadata tag with a space should match Stellaris")
+	}
+	if findGameByID(spaced, hell) != nil {
+		t.Fatal("Grand Strategy should drop Helldivers")
+	}
+
+	mixed := listCuratedGames(t, srv.URL, ada, 1, "tags="+url.QueryEscape("tps,GRAND STRATEGY"))
+	if findGameByID(mixed, hell) != nil || findGameByID(mixed, stellaris) != nil {
+		t.Fatal("AND across metadata tags that no Game shares should match nothing")
+	}
+}
+
+func TestGroupGamesListSingularTagAliasesOneTagFilter(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	stellaris := ownershipGameID(t, srv.URL, ada, "Stellaris")
+	addGameTag(t, srv.URL, ada, 1, hell, "short-session")
+
+	custom := listCuratedGames(t, srv.URL, ada, 1, "tag=short-session")
+	if findGameByID(custom, hell) == nil || findGameByID(custom, stellaris) != nil {
+		t.Fatal("singular tag should keep the Custom Tag Game")
+	}
+
+	metadata := listCuratedGames(t, srv.URL, ada, 1, "tag="+url.QueryEscape("Grand Strategy"))
+	if findGameByID(metadata, stellaris) == nil || findGameByID(metadata, hell) != nil {
+		t.Fatal("singular tag should match a metadata tag with a space")
+	}
+}
+
+func TestGroupGamesListFiltersModeWithSessionFinderRules(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	civ := ownershipGameID(t, srv.URL, blake, "Sid Meier's Civilization VI")
+	subnautica := ownershipGameID(t, srv.URL, ada, "Subnautica")
+
+	coop := listCuratedGames(t, srv.URL, ada, 1, "mode=coop")
+	if findGameByID(coop, hell) == nil || findGameByID(coop, civ) != nil {
+		t.Fatal("Co-op Mode should keep Helldivers and drop Civilization VI")
+	}
+
+	pvp := listCuratedGames(t, srv.URL, ada, 1, "mode=pvp")
+	if findGameByID(pvp, civ) == nil || findGameByID(pvp, hell) != nil {
+		t.Fatal("PvP Mode should keep Civilization VI and drop Helldivers")
+	}
+
+	putCorrection(t, srv.URL, ada, subnautica, map[string]any{
+		"multiplayerViaMod": true,
+		"onlineCoopMax":     4,
+	})
+	modded := listCuratedGames(t, srv.URL, ada, 1, "mode=coop")
+	if findGameByID(modded, subnautica) == nil {
+		t.Fatal("multiplayerViaMod should make Subnautica match Co-op")
+	}
+
+	starminer := ownershipGameID(t, srv.URL, blake, "Starminer")
+	andMode := listCuratedGames(t, srv.URL, ada, 1, "mode=coop&tags=TPS")
+	if findGameByID(andMode, hell) == nil || findGameByID(andMode, starminer) != nil {
+		t.Fatal("Mode and tags should AND together")
+	}
+}
+
+func TestGroupGamesListUnsetInterestAndMemberIsolation(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	blake := devLogin(t, srv.URL, "blake")
+	_ = devConnectSteam(t, srv.URL, ada)
+	_ = devConnectSteam(t, srv.URL, blake)
+
+	hell := ownershipGameID(t, srv.URL, ada, "HELLDIVERS 2")
+	stellaris := ownershipGameID(t, srv.URL, ada, "Stellaris")
+	patchGameInterest(t, srv.URL, ada, 1, hell, "keen")
+	patchGameInterest(t, srv.URL, blake, 1, stellaris, "okay")
+
+	adaUnset := listCuratedGames(t, srv.URL, ada, 1, "interest=unset")
+	if findGameByID(adaUnset, hell) != nil {
+		t.Fatal("Unset Standing Interest should drop Ada's Keen Game")
+	}
+	if findGameByID(adaUnset, stellaris) == nil {
+		t.Fatal("Unset Standing Interest should keep Games Ada has not marked, including Blake's Okay")
+	}
+
+	blakeKeen := listCuratedGames(t, srv.URL, blake, 1, "interest=keen")
+	if findGameByID(blakeKeen, hell) != nil {
+		t.Fatal("interest=keen must not leak Ada's Standing Interest to Blake")
+	}
+
+	blakeListed := findCuratedGame(t, listCuratedGames(t, srv.URL, blake, 1, ""), hell)
+	if blakeListed.StandingInterest != nil {
+		t.Fatalf("Blake list interest=%v, want unset for Helldivers", blakeListed.StandingInterest)
+	}
+
+	patchGameInterest(t, srv.URL, ada, 1, stellaris, "okay")
+	adaOkay := listCuratedGames(t, srv.URL, ada, 1, "interest=unset")
+	if findGameByID(adaOkay, stellaris) != nil {
+		t.Fatal("setting Okay should remove a Game from the Unset filter")
+	}
+}
+
+func TestGroupGamesNeedsInfoShortCircuitsOtherFilters(t *testing.T) {
+	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+
+	stellaris := ownershipGameID(t, srv.URL, ada, "Stellaris")
+	patchGameInterest(t, srv.URL, ada, 1, stellaris, "keen")
+
+	needs := listCuratedGames(t, srv.URL, ada, 1, "needsInfo=true&mode=coop&tags="+url.QueryEscape("TPS")+"&interest=unset&q=helldivers")
+	if findGameByID(needs, stellaris) == nil {
+		t.Fatal("needsInfo=true should still list Stellaris when other Games filters would drop it")
+	}
+}
+
 func TestStandingInterestIsRemovedWhenMemberLeavesGroup(t *testing.T) {
 	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
 	ada := devLogin(t, srv.URL, "ada")

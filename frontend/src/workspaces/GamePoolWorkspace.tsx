@@ -17,6 +17,7 @@ import type {
   GroupGameDetailBody,
   GroupGameListItem,
   GroupListItem,
+  ListGroupGamesData,
   UpdateGroupGameStatusInputBodyWritable,
   UpdateStandingInterestInputBodyWritable,
 } from "../api/gen/types.gen";
@@ -68,6 +69,129 @@ function omitDraft<T>(prev: Record<number, T>, gameId: number): Record<number, T
   return next;
 }
 
+const GAME_ROW_LEAVE_MS = 180;
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function gamesListTags(tagsCSV: string | undefined, alias: string | undefined): string[] {
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (const part of (tagsCSV ?? "").split(",")) {
+    const value = part.trim().toLowerCase();
+    if (!value || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    tags.push(value);
+  }
+  const one = (alias ?? "").trim().toLowerCase();
+  if (one && !seen.has(one)) {
+    tags.push(one);
+  }
+  return tags;
+}
+
+function gamesModeOK(game: GroupGameListItem, mode: string): boolean {
+  const modes = game.modes ?? [];
+  const hasMode = (...wants: string[]) =>
+    modes.some((item) => wants.some((want) => item.trim().toLowerCase() === want));
+  if (mode === "coop") {
+    return !game.singlePlayerOnly && (Boolean(game.multiplayerViaMod) || hasMode("coop", "co-op"));
+  }
+  return !game.singlePlayerOnly && hasMode("pvp", "competitive");
+}
+
+function gameHasListTag(game: GroupGameListItem, want: string): boolean {
+  return (
+    (game.customTags ?? []).some((tag) => tag.toLowerCase() === want) ||
+    (game.tags ?? []).some((tag) => tag.toLowerCase() === want)
+  );
+}
+
+function defaultVisiblePool(
+  games: GroupGameListItem[],
+  showSinglePlayer: boolean,
+  showDismissed: boolean,
+): GroupGameListItem[] {
+  return games.filter(
+    (game) =>
+      (showSinglePlayer || !game.singlePlayerOnly) &&
+      (showDismissed || game.groupStatus !== "dismissed"),
+  );
+}
+
+function collectUniqueTags(values: string[]): string[] {
+  const labels = new Map<string, string>();
+  for (const value of values) {
+    const label = value.trim();
+    const key = label.toLowerCase();
+    if (!key || labels.has(key)) {
+      continue;
+    }
+    labels.set(key, label);
+  }
+  return [...labels.values()];
+}
+
+function popularMetadataTags(games: GroupGameListItem[]): string[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const game of games) {
+    for (const label of collectUniqueTags(game.tags ?? [])) {
+      const key = label.toLowerCase();
+      const current = counts.get(key);
+      if (current) {
+        current.count += 1;
+      } else {
+        counts.set(key, { label, count: 1 });
+      }
+    }
+  }
+  return [...counts.values()]
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label))
+    .slice(0, 5)
+    .map((item) => item.label);
+}
+
+function tagSelected(selected: string[], tag: string): boolean {
+  const key = tag.toLowerCase();
+  return selected.some((item) => item.toLowerCase() === key);
+}
+
+function listItemFromDetail(detail: GroupGameDetailBody): GroupGameListItem {
+  return {
+    cap: detail.cap,
+    coverUrl: detail.coverUrl,
+    customTags: detail.customTags,
+    enrichmentStatus: detail.enrichmentStatus,
+    freeToPlay: detail.freeToPlay,
+    groupStatus: detail.groupStatus,
+    id: detail.id,
+    manualOwnedByMe: detail.manualOwnedByMe,
+    modNote: detail.modNote,
+    modes: detail.modes,
+    modesSource: detail.modesSource,
+    multiplayerViaMod: detail.multiplayerViaMod,
+    name: detail.name,
+    ownedByMe: detail.ownedByMe,
+    ownerCount: detail.ownerCount,
+    owners: detail.owners,
+    recentTransition: detail.recentTransition,
+    releaseDate: detail.releaseDate,
+    releaseStage: detail.releaseStage,
+    singleCopyFriendsPass: detail.singleCopyFriendsPass,
+    singlePlayerOnly: detail.singlePlayerOnly,
+    standingInterest: detail.standingInterest,
+    steamAppId: detail.steamAppId,
+    tags: detail.tags,
+  };
+}
+
 export function GamePoolWorkspace({
   activeGroup,
   view,
@@ -88,8 +212,10 @@ export function GamePoolWorkspace({
   const [showDismissed, setShowDismissed] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [interestFilter, setInterestFilter] = useState("");
-  const [tagFilter, setTagFilter] = useState("");
-  const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
+  const [modeFilter, setModeFilter] = useState("");
+  const [tagFilters, setTagFilters] = useState<string[]>([]);
+  const [tagPickerSearch, setTagPickerSearch] = useState("");
+  const [gamesPool, setGamesPool] = useState<GroupGameListItem[]>([]);
   const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
   const [gamesBusy, setGamesBusy] = useState(false);
   const [gamesLoading, setGamesLoading] = useState(true);
@@ -107,8 +233,16 @@ export function GamePoolWorkspace({
   const [correctionViaMod, setCorrectionViaMod] = useState(false);
   const [correctionModNote, setCorrectionModNote] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const [leavingGameIds, setLeavingGameIds] = useState<number[]>([]);
   const mountedRef = useRef(false);
   const gamesGenRef = useRef(0);
+  const poolGenRef = useRef(0);
+  const localSaveGenRef = useRef(0);
+  const localGameSavesRef = useRef<Record<number, { gen: number; game: GroupGameListItem }>>({});
+  const listLoadDoneGenRef = useRef(0);
+  const interestSaveGenRef = useRef<Record<number, number>>({});
+  const interestSaveChainRef = useRef<Record<number, Promise<void>>>({});
+  const leaveTimersRef = useRef<Record<number, number>>({});
   const upcomingGenRef = useRef(0);
   const needsInfoGenRef = useRef(0);
   const detailGenRef = useRef(0);
@@ -126,41 +260,95 @@ export function GamePoolWorkspace({
 
   const groupId = activeGroup?.id ?? null;
 
-  const customTagChoices = [
-    ...new Set(knownCustomTags.concat(tagFilter ? [tagFilter] : [])),
-  ].sort();
-
   function stale(genRef: { current: number }, gen: number) {
     return !mountedRef.current || genRef.current !== gen;
   }
 
+  const currentGamesListQuery = useCallback((): NonNullable<ListGroupGamesData["query"]> => {
+    return {
+      q: gamesSearch || undefined,
+      includeSinglePlayer: showSinglePlayer,
+      status: statusFilter || undefined,
+      interest: interestFilter || undefined,
+      mode: modeFilter || undefined,
+      tags: tagFilters.length > 0 ? tagFilters.join(",") : undefined,
+      showDismissed,
+    };
+  }, [
+    gamesSearch,
+    showSinglePlayer,
+    statusFilter,
+    interestFilter,
+    modeFilter,
+    tagFilters,
+    showDismissed,
+  ]);
+  const gamesQueryRef = useRef(currentGamesListQuery);
+  gamesQueryRef.current = currentGamesListQuery;
+
+  function overlayLocalSaves(games: GroupGameListItem[], startedAt: number) {
+    return games.map((game) => {
+      const local = localGameSavesRef.current[game.id];
+      return local && local.gen > startedAt ? local.game : game;
+    });
+  }
+
+  const loadGamesPool = useCallback(async (id: number) => {
+    const gen = ++poolGenRef.current;
+    const saveAtStart = localSaveGenRef.current;
+    const result = await listGroupGames({
+      path: { id },
+      query: { includeSinglePlayer: true, showDismissed: true },
+    });
+    if (stale(poolGenRef, gen)) {
+      return;
+    }
+    if (result.data) {
+      setGamesPool(overlayLocalSaves(result.data, saveAtStart));
+      return;
+    }
+    if (result.error) {
+      onErrorRef.current(errorDetail(result.error, "Could not load Games"));
+    }
+  }, []);
+
   const loadGroupGames = useCallback(
     async (id: number) => {
       const gen = ++gamesGenRef.current;
+      const saveAtStart = localSaveGenRef.current;
       setGamesLoading(true);
       try {
+        const query = currentGamesListQuery();
         const result = await listGroupGames({
           path: { id },
-          query: {
-            q: gamesSearch || undefined,
-            includeSinglePlayer: showSinglePlayer,
-            status: statusFilter || undefined,
-            interest: interestFilter || undefined,
-            tag: tagFilter || undefined,
-            showDismissed,
-          },
+          query,
         });
         if (stale(gamesGenRef, gen)) {
           return;
         }
         if (result.data) {
-          setGroupGames(result.data);
-          const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
-          if (!statusFilter && !interestFilter && !tagFilter) {
-            setKnownCustomTags(tags);
-          } else {
-            setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
+          for (const timer of Object.values(leaveTimersRef.current)) {
+            window.clearTimeout(timer);
           }
+          leaveTimersRef.current = {};
+          setLeavingGameIds([]);
+          const next = overlayLocalSaves(result.data, saveAtStart).filter((game) =>
+            gameMatchesCurrentFilters(game),
+          );
+          const seen = new Set(next.map((game) => game.id));
+          for (const local of Object.values(localGameSavesRef.current)) {
+            if (
+              local.gen > saveAtStart &&
+              !seen.has(local.game.id) &&
+              gameMatchesCurrentFilters(local.game)
+            ) {
+              next.push(local.game);
+              seen.add(local.game.id);
+            }
+          }
+          next.sort((left, right) => left.name.localeCompare(right.name));
+          setGroupGames(next);
+          listLoadDoneGenRef.current = gen;
           return;
         }
         setGroupGames([]);
@@ -173,7 +361,7 @@ export function GamePoolWorkspace({
         }
       }
     },
-    [gamesSearch, showSinglePlayer, statusFilter, interestFilter, tagFilter, showDismissed],
+    [currentGamesListQuery],
   );
 
   const loadUpcoming = useCallback(async (id: number) => {
@@ -243,8 +431,110 @@ export function GamePoolWorkspace({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      for (const timer of Object.values(leaveTimersRef.current)) {
+        window.clearTimeout(timer);
+      }
+      leaveTimersRef.current = {};
     };
   }, []);
+
+  function gameMatchesCurrentFilters(
+    game: GroupGameListItem,
+    options?: { ignoreInterest?: boolean },
+  ) {
+    const query = gamesQueryRef.current();
+    const q = (query.q ?? "").trim().toLowerCase();
+    if (q && !game.name.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (!query.includeSinglePlayer && game.singlePlayerOnly) {
+      return false;
+    }
+    const status = (query.status ?? "").trim().toLowerCase();
+    const dismissedVisible = Boolean(query.showDismissed) || status === "dismissed";
+    if (!dismissedVisible && game.groupStatus === "dismissed") {
+      return false;
+    }
+    if (status === "unset") {
+      if (game.groupStatus) {
+        return false;
+      }
+    } else if (status && game.groupStatus !== status) {
+      return false;
+    }
+    if (!options?.ignoreInterest) {
+      const interest = (query.interest ?? "").trim().toLowerCase();
+      if (interest === "unset") {
+        if (game.standingInterest) {
+          return false;
+        }
+      } else if (interest && game.standingInterest !== interest) {
+        return false;
+      }
+    }
+    const mode = (query.mode ?? "").trim().toLowerCase();
+    if ((mode === "coop" || mode === "pvp") && !gamesModeOK(game, mode)) {
+      return false;
+    }
+    const tags = gamesListTags(query.tags, query.tag);
+    return tags.every((tag) => gameHasListTag(game, tag));
+  }
+
+  const unsetCount = gamesPool.filter(
+    (game) => gameMatchesCurrentFilters(game, { ignoreInterest: true }) && !game.standingInterest,
+  ).length;
+  const visiblePool = defaultVisiblePool(gamesPool, showSinglePlayer, showDismissed);
+  const popularTags = popularMetadataTags(visiblePool);
+  const customTagChoices = collectUniqueTags(
+    gamesPool.flatMap((game) => game.customTags ?? []),
+  ).sort((left, right) => left.localeCompare(right));
+  const shortcutTagKeys = new Set(
+    [...popularTags, ...customTagChoices].map((tag) => tag.toLowerCase()),
+  );
+  const pickerOnlySelected = tagFilters.filter((tag) => !shortcutTagKeys.has(tag.toLowerCase()));
+  const pickerQuery = tagPickerSearch.trim().toLowerCase();
+  const pickerTags = collectUniqueTags([
+    ...visiblePool.flatMap((game) => game.tags ?? []),
+    ...visiblePool.flatMap((game) => game.customTags ?? []),
+  ])
+    .filter((tag) => !tagSelected(tagFilters, tag))
+    .filter((tag) => Boolean(pickerQuery) && tag.toLowerCase().includes(pickerQuery))
+    .sort((left, right) => left.localeCompare(right));
+
+  function toggleTagFilter(tag: string) {
+    setTagFilters((prev) =>
+      tagSelected(prev, tag)
+        ? prev.filter((item) => item.toLowerCase() !== tag.toLowerCase())
+        : [...prev, tag],
+    );
+  }
+
+  function dropLeavingGame(gameId: number) {
+    setGroupGames((prev) => prev.filter((game) => game.id !== gameId));
+    setLeavingGameIds((prev) => prev.filter((id) => id !== gameId));
+    delete leaveTimersRef.current[gameId];
+  }
+
+  function leaveGamesList(gameId: number) {
+    if (prefersReducedMotion()) {
+      dropLeavingGame(gameId);
+      return;
+    }
+    const row = document.querySelector<HTMLElement>(`[data-game-row="${gameId}"]`);
+    if (row) {
+      row.style.maxHeight = `${row.scrollHeight}px`;
+    }
+    setLeavingGameIds((prev) => (prev.includes(gameId) ? prev : [...prev, gameId]));
+    if (leaveTimersRef.current[gameId] != null) {
+      return;
+    }
+    leaveTimersRef.current[gameId] = window.setTimeout(() => {
+      if (!mountedRef.current) {
+        return;
+      }
+      dropLeavingGame(gameId);
+    }, GAME_ROW_LEAVE_MS);
+  }
 
   useEffect(() => {
     if (hidden || groupId == null || view !== "games") {
@@ -255,6 +545,16 @@ export function GamePoolWorkspace({
       gamesGenRef.current += 1;
     };
   }, [hidden, groupId, view, loadGroupGames, reloadTick]);
+
+  useEffect(() => {
+    if (hidden || groupId == null || view !== "games") {
+      return;
+    }
+    void loadGamesPool(groupId);
+    return () => {
+      poolGenRef.current += 1;
+    };
+  }, [hidden, groupId, view, loadGamesPool, showSinglePlayer, showDismissed, reloadTick]);
 
   useEffect(() => {
     if (hidden || groupId == null || view !== "upcoming") {
@@ -390,7 +690,69 @@ export function GamePoolWorkspace({
       return;
     }
     applyOpenGame(selectedGame.id, result.data);
+    localSaveGenRef.current += 1;
+    localGameSavesRef.current[selectedGame.id] = {
+      gen: localSaveGenRef.current,
+      game: listItemFromDetail(result.data),
+    };
     await reloadAfterChange(selectedGame.id);
+  }
+
+  async function handleRowStandingInterest(
+    gameId: number,
+    interest: UpdateStandingInterestInputBodyWritable["interest"] | null,
+  ) {
+    if (groupId == null) {
+      return;
+    }
+    const gen = (interestSaveGenRef.current[gameId] ?? 0) + 1;
+    interestSaveGenRef.current[gameId] = gen;
+    const listGenAtSave = gamesGenRef.current;
+    const previous = interestSaveChainRef.current[gameId] ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    interestSaveChainRef.current[gameId] = previous.then(() => current);
+    await previous;
+    try {
+      if (!mountedRef.current || interestSaveGenRef.current[gameId] !== gen) {
+        return;
+      }
+      onErrorRef.current(null);
+      const result = await setOrClearStandingInterest(groupId, gameId, interest);
+      if (!mountedRef.current) {
+        return;
+      }
+      if (!result.data) {
+        if (interestSaveGenRef.current[gameId] === gen) {
+          onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
+        }
+        return;
+      }
+      const updated = listItemFromDetail(result.data);
+      localSaveGenRef.current += 1;
+      localGameSavesRef.current[gameId] = { gen: localSaveGenRef.current, game: updated };
+      setGroupGames((prev) => {
+        if (prev.some((game) => game.id === gameId)) {
+          return prev.map((game) => (game.id === gameId ? updated : game));
+        }
+        if (!gameMatchesCurrentFilters(updated)) {
+          return prev;
+        }
+        return [...prev, updated].sort((left, right) => left.name.localeCompare(right.name));
+      });
+      setGamesPool((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
+      if (!gameMatchesCurrentFilters(updated)) {
+        if (listLoadDoneGenRef.current > listGenAtSave) {
+          dropLeavingGame(gameId);
+        } else {
+          leaveGamesList(gameId);
+        }
+      }
+    } finally {
+      release();
+    }
   }
 
   async function handleAddCustomTag() {
@@ -767,88 +1129,161 @@ export function GamePoolWorkspace({
                   Show dismissed: {showDismissed ? "on" : "off"}
                 </button>
               </div>
-              <div className="filter-row" data-testid="games-filters">
-                <button
-                  type="button"
-                  className={statusFilter === "" ? "chip active" : "chip"}
-                  aria-pressed={statusFilter === ""}
-                  data-testid="filter-status-all"
-                  onClick={() => setStatusFilter("")}
-                >
-                  All statuses
-                </button>
-                {GROUP_STATUSES.map((status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
-                    aria-pressed={statusFilter === status}
-                    data-testid={`filter-status-${status}`}
-                    onClick={() => setStatusFilter(status)}
-                  >
-                    {formatDomainLabel(status)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={statusFilter === "unset" ? "chip active" : "chip"}
-                  aria-pressed={statusFilter === "unset"}
-                  data-testid="filter-status-unset"
-                  onClick={() => setStatusFilter("unset")}
-                >
-                  Untracked
-                </button>
-                <button
-                  type="button"
-                  className={interestFilter === "" ? "chip active" : "chip"}
-                  aria-pressed={interestFilter === ""}
-                  data-testid="filter-interest-all"
-                  onClick={() => setInterestFilter("")}
-                >
-                  All Standing Interest
-                </button>
-                {STANDING_INTERESTS.map((interest) => (
-                  <button
-                    key={interest}
-                    type="button"
-                    className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
-                    aria-pressed={interestFilter === interest}
-                    data-testid={`filter-interest-${interest}`}
-                    onClick={() => setInterestFilter(interest)}
-                  >
-                    {formatDomainLabel(interest)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={interestFilter === "unset" ? "chip active" : "chip"}
-                  aria-pressed={interestFilter === "unset"}
-                  data-testid="filter-interest-unset"
-                  onClick={() => setInterestFilter("unset")}
-                >
-                  Unset
-                </button>
-                <button
-                  type="button"
-                  className={tagFilter === "" ? "chip active" : "chip"}
-                  aria-pressed={tagFilter === ""}
-                  data-testid="filter-tag-all"
-                  onClick={() => setTagFilter("")}
-                >
-                  All tags
-                </button>
-                {customTagChoices.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    className={tagFilter === tag ? "chip active" : "chip"}
-                    aria-pressed={tagFilter === tag}
-                    data-testid={`filter-tag-${tag}`}
-                    onClick={() => setTagFilter(tag)}
-                  >
-                    {tag}
-                  </button>
-                ))}
+              <div className="filter-bar" data-testid="games-filters">
+                <div className="filter-group" data-testid="games-filter-status">
+                  <span className="filter-label">Group Status</span>
+                  <div className="filter-options">
+                    {GROUP_STATUSES.map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
+                        aria-pressed={statusFilter === status}
+                        data-testid={`filter-status-${status}`}
+                        onClick={() => setStatusFilter((prev) => (prev === status ? "" : status))}
+                      >
+                        {formatDomainLabel(status)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={statusFilter === "unset" ? "chip active" : "chip"}
+                      aria-pressed={statusFilter === "unset"}
+                      data-testid="filter-status-unset"
+                      onClick={() => setStatusFilter((prev) => (prev === "unset" ? "" : "unset"))}
+                    >
+                      Untracked
+                    </button>
+                  </div>
+                </div>
+                <div className="filter-group" data-testid="games-filter-interest">
+                  <span className="filter-label">Standing Interest</span>
+                  <div className="filter-options">
+                    {STANDING_INTERESTS.map((interest) => (
+                      <button
+                        key={interest}
+                        type="button"
+                        className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
+                        aria-pressed={interestFilter === interest}
+                        data-testid={`filter-interest-${interest}`}
+                        onClick={() =>
+                          setInterestFilter((prev) => (prev === interest ? "" : interest))
+                        }
+                      >
+                        {formatDomainLabel(interest)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={interestFilter === "unset" ? "chip active" : "chip"}
+                      aria-pressed={interestFilter === "unset"}
+                      data-testid="filter-interest-unset"
+                      onClick={() => setInterestFilter((prev) => (prev === "unset" ? "" : "unset"))}
+                    >
+                      Unset
+                    </button>
+                    <button
+                      type="button"
+                      className={interestFilter === "unset" ? "chip active" : "chip"}
+                      aria-pressed={interestFilter === "unset"}
+                      data-testid="filter-interest-unset-count"
+                      onClick={() => setInterestFilter("unset")}
+                    >
+                      {unsetCount} unset
+                    </button>
+                  </div>
+                </div>
+                <div className="filter-group" data-testid="games-filter-mode">
+                  <span className="filter-label">Mode</span>
+                  <div className="filter-options">
+                    <button
+                      type="button"
+                      className={modeFilter === "coop" ? "chip active" : "chip"}
+                      aria-pressed={modeFilter === "coop"}
+                      data-testid="filter-mode-coop"
+                      onClick={() => setModeFilter((prev) => (prev === "coop" ? "" : "coop"))}
+                    >
+                      Co-op
+                    </button>
+                    <button
+                      type="button"
+                      className={modeFilter === "pvp" ? "chip active" : "chip"}
+                      aria-pressed={modeFilter === "pvp"}
+                      data-testid="filter-mode-pvp"
+                      onClick={() => setModeFilter((prev) => (prev === "pvp" ? "" : "pvp"))}
+                    >
+                      PvP
+                    </button>
+                  </div>
+                </div>
+                <div className="filter-group" data-testid="games-filter-tags">
+                  <span className="filter-label">Tags</span>
+                  <div className="filter-options">
+                    {popularTags.map((tag) => (
+                      <button
+                        key={`popular-${tag}`}
+                        type="button"
+                        className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
+                        aria-pressed={tagSelected(tagFilters, tag)}
+                        data-testid={`filter-tag-${tag}`}
+                        onClick={() => toggleTagFilter(tag)}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                    {customTagChoices
+                      .filter(
+                        (tag) =>
+                          !popularTags.some(
+                            (popular) => popular.toLowerCase() === tag.toLowerCase(),
+                          ),
+                      )
+                      .map((tag) => (
+                        <button
+                          key={`custom-${tag}`}
+                          type="button"
+                          className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
+                          aria-pressed={tagSelected(tagFilters, tag)}
+                          data-testid={`filter-tag-${tag}`}
+                          onClick={() => toggleTagFilter(tag)}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    <SearchField
+                      testId="games-tag-picker"
+                      value={tagPickerSearch}
+                      placeholder="Find a tag…"
+                      onChange={setTagPickerSearch}
+                    />
+                    {pickerTags.map((tag) => (
+                      <button
+                        key={`option-${tag}`}
+                        type="button"
+                        className="chip"
+                        data-testid={`filter-tag-option-${tag}`}
+                        onClick={() => {
+                          toggleTagFilter(tag);
+                          setTagPickerSearch("");
+                        }}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                    {pickerOnlySelected.map((tag) => (
+                      <button
+                        key={`selected-${tag}`}
+                        type="button"
+                        className="chip active"
+                        aria-pressed={true}
+                        data-testid={`filter-selected-tag-${tag}`}
+                        onClick={() => toggleTagFilter(tag)}
+                      >
+                        {tag} ×
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </>
           )}
@@ -1136,10 +1571,18 @@ export function GamePoolWorkspace({
               ) : groupGames.length > 0 ? (
                 <ul className="games-list" data-testid="games-list">
                   {groupGames.map((game) => (
-                    <li key={game.id}>
+                    <li
+                      key={game.id}
+                      data-game-row={game.id}
+                      className={
+                        leavingGameIds.includes(game.id)
+                          ? "game-row games-catalog-row leaving"
+                          : "game-row games-catalog-row"
+                      }
+                    >
                       <button
                         type="button"
-                        className="game-row"
+                        className="game-open"
                         data-testid={`game-row-${game.id}`}
                         onClick={() => void openGame(game.id)}
                       >
@@ -1195,6 +1638,30 @@ export function GamePoolWorkspace({
                           </span>
                         </span>
                       </button>
+                      <span className="game-interest-actions">
+                        {STANDING_INTERESTS.map((interest) => (
+                          <button
+                            key={interest}
+                            type="button"
+                            className={`chip interest-${interest}${game.standingInterest === interest ? " active" : ""}`}
+                            aria-pressed={game.standingInterest === interest}
+                            data-testid={`game-row-${interest}-${game.id}`}
+                            onClick={() => void handleRowStandingInterest(game.id, interest)}
+                          >
+                            {formatDomainLabel(interest)}
+                          </button>
+                        ))}
+                        {game.standingInterest ? (
+                          <button
+                            type="button"
+                            className="chip"
+                            data-testid={`game-row-clear-interest-${game.id}`}
+                            onClick={() => void handleRowStandingInterest(game.id, null)}
+                          >
+                            Clear
+                          </button>
+                        ) : null}
+                      </span>
                     </li>
                   ))}
                 </ul>

@@ -116,7 +116,8 @@ h1 {
 
 .group-switcher,
 .group-switcher-menu input,
-.settings-row input {
+.settings-row input,
+.filter-group input {
   width: 100%;
   border: 1px solid var(--rule-12);
   background: var(--bg-elevated);
@@ -618,6 +619,14 @@ h2 {
   accent-color: var(--violet-tile);
 }
 
+.games-toolbar {
+  align-items: stretch;
+}
+
+.games-toolbar .btn {
+  align-self: flex-start;
+}
+
 .games-toolbar input,
 .games-toolbar .field-with-icon,
 .games-toolbar .games-search,
@@ -687,6 +696,32 @@ h2 {
   gap: 8px;
   align-items: center;
   margin-top: 12px;
+}
+
+.filter-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.filter-label {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.filter-group .field-with-icon {
+  flex: 0 1 220px;
+  width: auto;
+  min-width: 180px;
 }
 
 .roster-pill {
@@ -909,6 +944,57 @@ h2 {
   cursor: pointer;
 }
 
+.games-catalog-row {
+  cursor: default;
+}
+
+.game-open {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.game-interest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.games-catalog-row.leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation: games-row-leave 180ms ease forwards;
+}
+
+@keyframes games-row-leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin: 0;
+    border-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .games-catalog-row.leaving {
+    animation: none;
+  }
+}
+
 .game-cover {
   display: block;
   width: 72px;
@@ -1099,6 +1185,21 @@ h2 {
   .discover-actions {
     margin-left: 0;
     width: 100%;
+  }
+
+  .games-catalog-row {
+    flex-wrap: wrap;
+  }
+
+  .game-interest-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .filter-group .field-with-icon {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
   }
 
   .game-detail-hero {

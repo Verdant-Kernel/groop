@@ -1236,6 +1236,8 @@ export type ListGroupGamesData = {
     status?: string;
     interest?: string;
     tag?: string;
+    tags?: string;
+    mode?: string;
     showDismissed?: boolean;
     needsInfo?: boolean;
   };
