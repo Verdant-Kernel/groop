@@ -11,7 +11,7 @@ make install
 make dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The UI is on port 3000 and proxies `/api` to the Go server on port 8080. `http://127.0.0.1:3000` redirects to `localhost` so OAuth cookies stay on one host. In development mode, sign in with a seeded persona such as Ada. API docs are at [http://localhost:3000/docs](http://localhost:3000/docs).
+Open [http://localhost:3000](http://localhost:3000). The UI is on port 3000 and proxies `/api` to the Go server on port 8080. `http://127.0.0.1:3000` redirects to `localhost` so OAuth cookies stay on one host. In development mode, sign in with a seeded persona such as Ada. API docs are at [http://localhost:3000/docs](http://localhost:3000/docs). Override the ports with `make dev UI_PORT=3001 PORT=8081`. Live OAuth still needs callback URLs that match the UI origin.
 
 Copy `.env.example` to `.env.local` for mocked local development. `make dev` loads `.env.local`, then legacy `.env`, and leaves already-exported variables unchanged. Defaults match `.env.example` (`DEV_MODE=true`, SQLite at `backend/data/groop.db`).
 
@@ -27,7 +27,7 @@ Use `http://localhost:3000` callbacks for Google, Discord, and Steam. Steam libr
 
 ## Checks
 
-`make check` needs `sqlc` and `golangci-lint` v2 on `PATH`, plus `make install`.
+`make check` needs `sqlc`, `golangci-lint` v2, and OpenTofu 1.12.3 on `PATH`, plus `make install`.
 
 ```bash
 make check
@@ -112,5 +112,5 @@ Keep the production email allowlist in gitignored `.env.allowed-emails`, one add
 - `scripts/pcgw-sync-setup-wizard.sh` — write laptop PCGamingWiki sync keys into gitignored `.env.live`
 - `scripts/pcgw-sync.sh` — confirm and drain the production PCGamingWiki queue from a laptop
 - `scripts/update-allowed-emails.sh` — production email allowlist from `.env.allowed-emails`
-- `AGENTS.md` — architecture and coding rules
+- `AGENTS.md` — coding-agent rules
 - `decisions.md` — recorded design choices
