@@ -961,7 +961,6 @@ h2 {
 @keyframes games-row-leave {
   from {
     opacity: 1;
-    max-height: 240px;
   }
   to {
     opacity: 0;

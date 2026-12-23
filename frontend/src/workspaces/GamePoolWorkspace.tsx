@@ -237,6 +237,10 @@ export function GamePoolWorkspace({
   const mountedRef = useRef(false);
   const gamesGenRef = useRef(0);
   const poolGenRef = useRef(0);
+  const poolLocalSaveRef = useRef(0);
+  const listLoadDoneGenRef = useRef(0);
+  const interestSaveGenRef = useRef<Record<number, number>>({});
+  const interestSaveChainRef = useRef<Record<number, Promise<void>>>({});
   const leaveTimersRef = useRef<Record<number, number>>({});
   const upcomingGenRef = useRef(0);
   const needsInfoGenRef = useRef(0);
@@ -278,21 +282,26 @@ export function GamePoolWorkspace({
     tagFilters,
     showDismissed,
   ]);
+  const gamesQueryRef = useRef(currentGamesListQuery);
+  gamesQueryRef.current = currentGamesListQuery;
 
   const loadGamesPool = useCallback(async (id: number) => {
     const gen = ++poolGenRef.current;
+    const saveAtStart = poolLocalSaveRef.current;
     const result = await listGroupGames({
       path: { id },
       query: { includeSinglePlayer: true, showDismissed: true },
     });
-    if (stale(poolGenRef, gen)) {
+    if (stale(poolGenRef, gen) || poolLocalSaveRef.current !== saveAtStart) {
       return;
     }
     if (result.data) {
       setGamesPool(result.data);
       return;
     }
-    setGamesPool([]);
+    if (result.error) {
+      onErrorRef.current(errorDetail(result.error, "Could not load Games"));
+    }
   }, []);
 
   const loadGroupGames = useCallback(
@@ -315,6 +324,7 @@ export function GamePoolWorkspace({
           leaveTimersRef.current = {};
           setLeavingGameIds([]);
           setGroupGames(result.data);
+          listLoadDoneGenRef.current = gen;
           return;
         }
         setGroupGames([]);
@@ -408,7 +418,7 @@ export function GamePoolWorkspace({
     game: GroupGameListItem,
     options?: { ignoreInterest?: boolean },
   ) {
-    const query = currentGamesListQuery();
+    const query = gamesQueryRef.current();
     const q = (query.q ?? "").trim().toLowerCase();
     if (q && !game.name.toLowerCase().includes(q)) {
       return false;
@@ -452,7 +462,7 @@ export function GamePoolWorkspace({
   const visiblePool = defaultVisiblePool(gamesPool, showSinglePlayer, showDismissed);
   const popularTags = popularMetadataTags(visiblePool);
   const customTagChoices = collectUniqueTags(
-    visiblePool.flatMap((game) => game.customTags ?? []),
+    gamesPool.flatMap((game) => game.customTags ?? []),
   ).sort((left, right) => left.localeCompare(right));
   const shortcutTagKeys = new Set(
     [...popularTags, ...customTagChoices].map((tag) => tag.toLowerCase()),
@@ -464,7 +474,7 @@ export function GamePoolWorkspace({
     ...visiblePool.flatMap((game) => game.customTags ?? []),
   ])
     .filter((tag) => !tagSelected(tagFilters, tag))
-    .filter((tag) => !pickerQuery || tag.toLowerCase().includes(pickerQuery))
+    .filter((tag) => Boolean(pickerQuery) && tag.toLowerCase().includes(pickerQuery))
     .sort((left, right) => left.localeCompare(right));
 
   function toggleTagFilter(tag: string) {
@@ -486,6 +496,10 @@ export function GamePoolWorkspace({
       dropLeavingGame(gameId);
       return;
     }
+    const row = document.querySelector<HTMLElement>(`[data-game-row="${gameId}"]`);
+    if (row) {
+      row.style.maxHeight = `${row.scrollHeight}px`;
+    }
     setLeavingGameIds((prev) => (prev.includes(gameId) ? prev : [...prev, gameId]));
     if (leaveTimersRef.current[gameId] != null) {
       return;
@@ -503,12 +517,20 @@ export function GamePoolWorkspace({
       return;
     }
     void loadGroupGames(groupId);
-    void loadGamesPool(groupId);
     return () => {
       gamesGenRef.current += 1;
+    };
+  }, [hidden, groupId, view, loadGroupGames, reloadTick]);
+
+  useEffect(() => {
+    if (hidden || groupId == null || view !== "games") {
+      return;
+    }
+    void loadGamesPool(groupId);
+    return () => {
       poolGenRef.current += 1;
     };
-  }, [hidden, groupId, view, loadGroupGames, loadGamesPool, reloadTick]);
+  }, [hidden, groupId, view, loadGamesPool, showSinglePlayer, showDismissed, reloadTick]);
 
   useEffect(() => {
     if (hidden || groupId == null || view !== "upcoming") {
@@ -654,20 +676,42 @@ export function GamePoolWorkspace({
     if (groupId == null) {
       return;
     }
-    onErrorRef.current(null);
-    const result = await setOrClearStandingInterest(groupId, gameId, interest);
-    if (!mountedRef.current) {
-      return;
-    }
-    if (!result.data) {
-      onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
-      return;
-    }
-    const updated = listItemFromDetail(result.data);
-    setGroupGames((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
-    setGamesPool((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
-    if (!gameMatchesCurrentFilters(updated)) {
-      leaveGamesList(gameId);
+    const gen = (interestSaveGenRef.current[gameId] ?? 0) + 1;
+    interestSaveGenRef.current[gameId] = gen;
+    const listGenAtSave = gamesGenRef.current;
+    const previous = interestSaveChainRef.current[gameId] ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    interestSaveChainRef.current[gameId] = previous.then(() => current);
+    await previous;
+    try {
+      if (!mountedRef.current || interestSaveGenRef.current[gameId] !== gen) {
+        return;
+      }
+      onErrorRef.current(null);
+      const result = await setOrClearStandingInterest(groupId, gameId, interest);
+      if (!mountedRef.current || interestSaveGenRef.current[gameId] !== gen) {
+        return;
+      }
+      if (!result.data) {
+        onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
+        return;
+      }
+      const updated = listItemFromDetail(result.data);
+      poolLocalSaveRef.current += 1;
+      setGroupGames((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
+      setGamesPool((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
+      if (!gameMatchesCurrentFilters(updated)) {
+        if (listLoadDoneGenRef.current > listGenAtSave) {
+          dropLeavingGame(gameId);
+        } else {
+          leaveGamesList(gameId);
+        }
+      }
+    } finally {
+      release();
     }
   }
 
@@ -1091,13 +1135,14 @@ export function GamePoolWorkspace({
                     className={interestFilter === "unset" ? "chip active" : "chip"}
                     aria-pressed={interestFilter === "unset"}
                     data-testid="filter-interest-unset"
-                    onClick={() => setInterestFilter("unset")}
+                    onClick={() => setInterestFilter((prev) => (prev === "unset" ? "" : "unset"))}
                   >
                     Unset
                   </button>
                   <button
                     type="button"
-                    className="chip"
+                    className={interestFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={interestFilter === "unset"}
                     data-testid="filter-interest-unset-count"
                     onClick={() => setInterestFilter("unset")}
                   >
@@ -1161,6 +1206,7 @@ export function GamePoolWorkspace({
                       key={`selected-${tag}`}
                       type="button"
                       className="chip active"
+                      aria-pressed={true}
                       data-testid={`filter-selected-tag-${tag}`}
                       onClick={() => toggleTagFilter(tag)}
                     >
@@ -1477,6 +1523,7 @@ export function GamePoolWorkspace({
                   {groupGames.map((game) => (
                     <li
                       key={game.id}
+                      data-game-row={game.id}
                       className={
                         leavingGameIds.includes(game.id)
                           ? "game-row games-catalog-row leaving"
