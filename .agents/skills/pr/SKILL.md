@@ -163,10 +163,11 @@ UI-changing PRs require Before and After viewport-only stills (`.png` or `.webp`
 
 Capture each changed screen and each new interaction state (hover only if the change is hover). Sign in as a seeded persona such as Ada. Use the issue screenshot or `main` as Before when it already shows the old UI. Never capture full-desktop screens, personal data, emails, credentials, or real user records.
 
-1. Run `make dev` with clean, seeded `DEV_MODE` fixtures.
-2. Capture viewport-only stills (and optional ≤ 15s silent clips) into `/tmp/pr-media/`.
+1. Run `make dev` with clean, seeded `DEV_MODE` fixtures. If ports 3000 or 8080 are busy, start with `eval "$(bash scripts/free-dev-ports.sh)"` and `make dev UI_PORT="$UI_PORT" PORT="$PORT"`, then open `http://localhost:$UI_PORT`.
+2. Capture viewport-only stills (and optional ≤ 15s silent clips) into `/tmp/pr-media/`. Busy default ports are not a reason to skip stills.
 3. Run `make pr-media PREFIX=<branch-or-issue> FILES="/tmp/pr-media/..."` to upload into shared bucket `vk-repo-media` under `groop/<prefix>/`, then copy the printed Markdown snippets into the PR `## Evidence` section.
-4. Verify `git status` contains no untracked or staged media binaries before pushing.
+4. After a later UI fix, recapture those stills and replace the Evidence links.
+5. Verify `git status` contains no untracked or staged media binaries before pushing.
 
 Keep tests in Evidence as well.
 

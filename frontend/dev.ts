@@ -1,10 +1,15 @@
 import homepage from "./index.html";
+import { frontendDevPorts } from "./dev-config";
 import { localhostRedirect } from "./local-host";
 
-const apiOrigin = "http://127.0.0.1:8080";
+const { uiPort, apiPort } = frontendDevPorts();
+const apiOrigin = `http://127.0.0.1:${apiPort}`;
+
+console.log(`Groop UI http://localhost:${uiPort} (API ${apiOrigin})`);
 
 Bun.serve({
   development: true,
+  port: uiPort,
   routes: {
     "/": homepage,
     "/games": homepage,
