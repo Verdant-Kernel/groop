@@ -1069,6 +1069,167 @@ test("Games list shows a loading indicator while fetching and searching", async 
   });
 });
 
+test("Games rows show Keen, Okay, and Pass and hide Clear until Standing Interest is set", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  expect(screen.getByTestId("game-row-keen-1").textContent).toBe("Keen");
+  expect(screen.getByTestId("game-row-okay-1").textContent).toBe("Okay");
+  expect(screen.getByTestId("game-row-pass-1").textContent).toBe("Pass");
+  expect(screen.queryByTestId("game-row-clear-interest-1")).toBeNull();
+});
+
+test("Games row Keen, Okay, and Pass set Standing Interest without opening Game detail", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).toContain("Keen");
+    expect(screen.getByTestId("game-row-keen-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+  expect(screen.getByTestId("game-row-clear-interest-1")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("game-row-okay-4"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4").textContent).toContain("Okay");
+    expect(screen.getByTestId("game-row-okay-4").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("game-row-pass-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9").textContent).toContain("Pass");
+    expect(screen.getByTestId("game-row-pass-9").getAttribute("aria-pressed")).toBe("true");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+});
+
+test("prefers-reduced-motion removes a leaving Games row immediately", async () => {
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = ((query: string) =>
+    ({
+      matches: query.includes("prefers-reduced-motion: reduce"),
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent() {
+        return false;
+      },
+    }) as MediaQueryList) as typeof window.matchMedia;
+  try {
+    install();
+    render(<Host activeGroup={groupOne} view="games" />);
+    await waitFor(() => {
+      expect(screen.getByTestId("game-row-1")).toBeDefined();
+    });
+    fireEvent.click(screen.getByTestId("filter-interest-unset"));
+    await waitFor(() => {
+      expect(screen.getByTestId("game-row-1")).toBeDefined();
+    });
+    fireEvent.click(screen.getByTestId("game-row-keen-1"));
+    await waitFor(() => {
+      const row = screen.queryByTestId("game-row-1");
+      expect(row === null || (row.textContent ?? "").includes("Keen")).toBe(true);
+    });
+    expect(screen.queryByTestId("game-row-1")).toBeNull();
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  } finally {
+    window.matchMedia = originalMatchMedia;
+  }
+});
+
+test("marking Standing Interest removes a Game from the Unset-filtered list", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("filter-interest-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-unset").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("game-row-1")).toBeNull();
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+});
+
+test("clicking a Games row still opens Game detail and keeps Group Status after marking interest", async () => {
+  install({
+    initialGroupStatus: { 1: { 9: "backlog" } },
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9").textContent).toContain("Backlog");
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9").textContent).toContain("Keen");
+    expect(screen.getByTestId("game-row-9").textContent).toContain("Backlog");
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("game-row-9"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail")).toBeDefined();
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("Starminer");
+    expect(screen.getByTestId("game-detail-status").textContent).toContain("Backlog");
+    expect(screen.getByTestId("game-detail-interest").textContent).toContain("Keen");
+  });
+});
+
+test("clicking the selected Games row Keen chip leaves Standing Interest set", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-keen-1").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).toContain("Keen");
+    expect(screen.getByTestId("game-row-keen-1").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("game-row-clear-interest-1")).toBeDefined();
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+});
+
+test("Games row Clear returns Standing Interest to unset and then hides", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-clear-interest-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-clear-interest-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).not.toContain("Keen");
+    expect(screen.getByTestId("game-row-keen-1").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByTestId("game-row-clear-interest-1")).toBeNull();
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+});
+
 test("failed Games fetch clears the loading indicator", async () => {
   const installed = install();
   wrapFetch(installed, async (request, next) => {

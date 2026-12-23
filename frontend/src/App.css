@@ -909,6 +909,58 @@ h2 {
   cursor: pointer;
 }
 
+.games-catalog-row {
+  cursor: default;
+}
+
+.game-open {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.game-interest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.games-catalog-row.leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation: games-row-leave 180ms ease forwards;
+}
+
+@keyframes games-row-leave {
+  from {
+    opacity: 1;
+    max-height: 240px;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin: 0;
+    border-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .games-catalog-row.leaving {
+    animation: none;
+  }
+}
+
 .game-cover {
   display: block;
   width: 72px;
@@ -1097,6 +1149,15 @@ h2 {
   }
 
   .discover-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .games-catalog-row {
+    flex-wrap: wrap;
+  }
+
+  .game-interest-actions {
     margin-left: 0;
     width: 100%;
   }
