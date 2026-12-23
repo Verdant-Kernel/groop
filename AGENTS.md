@@ -52,7 +52,7 @@ This repository is a single-repo full-stack web application designed for autonom
   - `frontend/src/api/gen/**` (owned by `@hey-api/openapi-ts`)
   - Whenever you change SQL queries or Go API handlers/schemas, run `make gen` immediately.
 - **Definition of Done**: No task is complete until `make check` exits with code `0`.
-- **UI work**: Read `docs/design.md` and reuse `frontend/src/ui.tsx` (`SearchField` and shared chips) before adding a control.
+- **UI work**: Read `docs/design.md`. Reuse `SearchField` from `frontend/src/ui.tsx` before adding a search or filter field.
 - **Setup wizards**: If the ticket adds a human-only secret, dashboard, or production mount, the same PR commits a `/wizard` script. See `docs/agents/wizards.md`.
 - **Keep Domain Scope Minimal During Bootstrap**: Do not invent complex domain tables or business logic during initial scaffolding. Stick to core infrastructure tables (`users`, `user_identities`, `sync_runs`) and health/auth/example endpoints until domain requirements are specified.
 

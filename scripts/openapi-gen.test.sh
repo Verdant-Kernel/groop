@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAKEFILE="$ROOT/Makefile"
 BIN="$ROOT/frontend/node_modules/.bin/openapi-ts"
-HIDDEN="$BIN.retro-hidden"
+HIDDEN="$BIN.hidden"
 
 fail() {
   echo "FAIL $1" >&2
