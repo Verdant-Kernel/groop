@@ -332,11 +332,22 @@ export function GamePoolWorkspace({
           }
           leaveTimersRef.current = {};
           setLeavingGameIds([]);
-          setGroupGames(
-            overlayLocalSaves(result.data, saveAtStart).filter((game) =>
-              gameMatchesCurrentFilters(game),
-            ),
+          const next = overlayLocalSaves(result.data, saveAtStart).filter((game) =>
+            gameMatchesCurrentFilters(game),
           );
+          const seen = new Set(next.map((game) => game.id));
+          for (const local of Object.values(localGameSavesRef.current)) {
+            if (
+              local.gen > saveAtStart &&
+              !seen.has(local.game.id) &&
+              gameMatchesCurrentFilters(local.game)
+            ) {
+              next.push(local.game);
+              seen.add(local.game.id);
+            }
+          }
+          next.sort((left, right) => left.name.localeCompare(right.name));
+          setGroupGames(next);
           listLoadDoneGenRef.current = gen;
           return;
         }
@@ -722,7 +733,15 @@ export function GamePoolWorkspace({
       const updated = listItemFromDetail(result.data);
       localSaveGenRef.current += 1;
       localGameSavesRef.current[gameId] = { gen: localSaveGenRef.current, game: updated };
-      setGroupGames((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
+      setGroupGames((prev) => {
+        if (prev.some((game) => game.id === gameId)) {
+          return prev.map((game) => (game.id === gameId ? updated : game));
+        }
+        if (!gameMatchesCurrentFilters(updated)) {
+          return prev;
+        }
+        return [...prev, updated].sort((left, right) => left.name.localeCompare(right.name));
+      });
       setGamesPool((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
       if (!gameMatchesCurrentFilters(updated)) {
         if (listLoadDoneGenRef.current > listGenAtSave) {

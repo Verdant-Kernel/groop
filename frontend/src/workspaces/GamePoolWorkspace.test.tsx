@@ -1763,6 +1763,154 @@ test("late Unset list reload does not restore a Game marked while that list was 
   expect(screen.queryByTestId("game-row-1")).toBeNull();
 });
 
+test("late Keen list reload keeps a Game marked while that list was loading", async () => {
+  const installed = install({
+    initialStandingInterest: { 1: { 1: "keen" } },
+  });
+  let holdKeenList = false;
+  let releaseKeenList: (() => void) | undefined;
+  const keenListGate = new Promise<void>((resolve) => {
+    releaseKeenList = resolve;
+  });
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("interest") === "keen" &&
+      holdKeenList
+    ) {
+      const response = await next(request);
+      await keenListGate;
+      return response;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  holdKeenList = true;
+  fireEvent.click(screen.getByTestId("filter-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-keen").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-4"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4").textContent).toContain("Keen");
+  });
+  releaseKeenList?.();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 30);
+  });
+  expect(screen.getByTestId("game-row-4")).toBeDefined();
+  expect(screen.getByTestId("game-row-4").textContent).toContain("Keen");
+  expect(screen.getByTestId("game-row-1")).toBeDefined();
+});
+
+test("a Keen save that finishes after a late Keen list still shows the marked Game", async () => {
+  const installed = install({
+    initialStandingInterest: { 1: { 1: "keen" } },
+  });
+  let holdKeenList = false;
+  let holdSave = false;
+  let releaseKeenList: (() => void) | undefined;
+  let releaseSave: (() => void) | undefined;
+  const keenListGate = new Promise<void>((resolve) => {
+    releaseKeenList = resolve;
+  });
+  const saveGate = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("interest") === "keen" &&
+      holdKeenList
+    ) {
+      const response = await next(request);
+      await keenListGate;
+      return response;
+    }
+    if (
+      request.method === "PATCH" &&
+      url.pathname === "/api/groups/1/games/4/interest" &&
+      holdSave
+    ) {
+      await saveGate;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  holdKeenList = true;
+  holdSave = true;
+  fireEvent.click(screen.getByTestId("filter-interest-keen"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-keen").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-4"));
+  releaseKeenList?.();
+  await waitFor(() => {
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  releaseSave?.();
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+    expect(screen.getByTestId("game-row-4").textContent).toContain("Keen");
+  });
+  expect(screen.getByTestId("game-row-1")).toBeDefined();
+});
+
+test("late Unset list reload shows a Game cleared while that list was loading", async () => {
+  const installed = install({
+    initialStandingInterest: { 1: { 4: "keen" } },
+  });
+  let holdUnsetList = false;
+  let releaseUnsetList: (() => void) | undefined;
+  const unsetListGate = new Promise<void>((resolve) => {
+    releaseUnsetList = resolve;
+  });
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("interest") === "unset" &&
+      holdUnsetList
+    ) {
+      const response = await next(request);
+      await unsetListGate;
+      return response;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4").textContent).toContain("Keen");
+  });
+  holdUnsetList = true;
+  fireEvent.click(screen.getByTestId("filter-interest-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-unset").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("game-row-clear-interest-4"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4").textContent).not.toContain("Keen");
+  });
+  releaseUnsetList?.();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 30);
+  });
+  expect(screen.getByTestId("game-row-4")).toBeDefined();
+  expect(screen.getByTestId("game-row-4").textContent).not.toContain("Keen");
+});
+
 test("a failed second interest click keeps the successful first Standing Interest", async () => {
   const installed = install();
   let releaseFirst: (() => void) | undefined;
