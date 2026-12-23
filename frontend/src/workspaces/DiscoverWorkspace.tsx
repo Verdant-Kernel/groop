@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorDetail } from "../api/client";
 import { listGroupDiscover, trackDiscoverGame } from "../api/gen/sdk.gen";
 import type { DiscoverHitBody, GroupListItem } from "../api/gen/types.gen";
@@ -27,12 +27,20 @@ export function DiscoverWorkspace({
   const [stage, setStage] = useState<"" | "upcoming" | "early_access" | "released">("");
   const [busy, setBusy] = useState(false);
   const groupIdRef = useRef<number | null>(activeGroup?.id ?? null);
+  const mountedRef = useRef(false);
   groupIdRef.current = activeGroup?.id ?? null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const refreshNeedsInfo = useCallback(
     async (groupId: number) => {
       const result = await fetchNeedsInfoCount(groupId);
-      if (groupIdRef.current !== groupId) {
+      if (!mountedRef.current || groupIdRef.current !== groupId) {
         return;
       }
       onNeedsInfoCountChange(result.count);
@@ -56,7 +64,7 @@ export function DiscoverWorkspace({
           releaseStage: stage || undefined,
         },
       });
-      if (groupIdRef.current !== groupId) {
+      if (!mountedRef.current || groupIdRef.current !== groupId) {
         return;
       }
       if (result.data) {
@@ -108,7 +116,11 @@ export function DiscoverWorkspace({
               onClick={() => {
                 onError(null);
                 setBusy(true);
-                void loadDiscover(activeGroup.id).finally(() => setBusy(false));
+                void loadDiscover(activeGroup.id).finally(() => {
+                  if (mountedRef.current) {
+                    setBusy(false);
+                  }
+                });
               }}
             >
               Search
@@ -219,6 +231,9 @@ export function DiscoverWorkspace({
                               body: { igdbId: hit.igdbId, status },
                             })
                               .then((result) => {
+                                if (!mountedRef.current) {
+                                  return;
+                                }
                                 if (!result.data) {
                                   onError(errorDetail(result.error, "Could not Track Game"));
                                   return;
@@ -226,7 +241,11 @@ export function DiscoverWorkspace({
                                 void refreshNeedsInfo(activeGroup.id);
                                 return loadDiscover(activeGroup.id);
                               })
-                              .finally(() => setBusy(false));
+                              .finally(() => {
+                                if (mountedRef.current) {
+                                  setBusy(false);
+                                }
+                              });
                           }}
                         >
                           {label}

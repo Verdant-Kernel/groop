@@ -148,6 +148,7 @@ export type InstalledTestApiAdapter = {
   requests: TestApiRequest[];
   sessions: Record<number, GroupSessionBody>;
   playLogs: Record<number, PlayLogBody[]>;
+  hold: (match: (request: TestApiRequest) => boolean) => () => void;
   restore: () => void;
 };
 
@@ -403,6 +404,8 @@ function anyCapGreaterThanOne(
 export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTestApiAdapter {
   const previousFetch = client.getConfig().fetch;
   const requests: TestApiRequest[] = [];
+  let holdMatch: ((request: TestApiRequest) => boolean) | undefined;
+  let holdGate: Promise<void> | undefined;
   const now = options?.now ?? Date.now;
   let user = options?.signedIn ?? null;
   const devUsers = options?.devUsers ?? true;
@@ -690,7 +693,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     const path = url.pathname;
     const method = request.method.toUpperCase();
     const raw = await request.clone().text();
-    requests.push({ method, path, search: url.search });
+    const recorded = { method, path, search: url.search };
+    requests.push(recorded);
+    if (holdMatch?.(recorded) && holdGate) {
+      await holdGate;
+    }
 
     // 1. Auth & dev personas
     if (path === "/api/health") {
@@ -1649,6 +1656,18 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     requests,
     sessions,
     playLogs,
+    hold(match) {
+      let release = () => {};
+      holdGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      holdMatch = match;
+      return () => {
+        holdMatch = undefined;
+        holdGate = undefined;
+        release();
+      };
+    },
     restore() {
       client.setConfig({ fetch: previousFetch });
     },
