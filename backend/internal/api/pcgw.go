@@ -82,7 +82,9 @@ func (s *Server) listPCGWQueue(ctx context.Context, in *pcgwQueueInput) (*pcgwQu
 		return nil, huma.Error500InternalServerError("queue lookup failed")
 	}
 	for _, row := range rows {
-		if metadata.PCGWTerminal(metadata.ParseRecord(nullString(row.SourcePcgamingwiki))) {
+		raw := nullString(row.SourcePcgamingwiki)
+		rec := metadata.ParseRecord(raw)
+		if metadata.PCGWTerminal(rec) && (rec.NotFound || metadata.RecordHasCompanyFields(raw)) {
 			continue
 		}
 		out.Body.Games = append(out.Body.Games, pcgwQueueGame{
@@ -177,6 +179,6 @@ func applyPCGWUpload(ctx context.Context, q *gendb.Queries, now func() time.Time
 
 func pcgwRecordHasFacts(rec ports.SourceRecord) bool {
 	return rec.IGDBID != 0 || rec.OnlineMax != nil || rec.OnlineCoopMax != nil || rec.LanMax != nil || rec.LocalMax != nil ||
-		len(rec.Modes) > 0 || rec.FreeToPlay != nil || rec.CoverURL != "" || rec.Description != "" || len(rec.Tags) > 0 || len(rec.Genres) > 0 ||
-		rec.ReleaseStage != "" || rec.ReleaseDate != "" || rec.SinglePlayerOnly != nil
+		len(rec.Modes) > 0 || rec.FreeToPlay != nil || rec.CoverURL != "" || rec.Description != "" || rec.Developer != "" || rec.Publisher != "" ||
+		len(rec.Tags) > 0 || len(rec.Genres) > 0 || rec.ReleaseStage != "" || rec.ReleaseDate != "" || rec.SinglePlayerOnly != nil
 }

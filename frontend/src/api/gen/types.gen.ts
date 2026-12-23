@@ -147,6 +147,7 @@ export type GroupGameDetailBody = {
   coverUrl: string;
   customTags: Array<string> | null;
   description?: string;
+  developer?: string;
   enrichmentStatus: string;
   freeToPlay: boolean;
   groupStatus?: string;
@@ -160,6 +161,7 @@ export type GroupGameDetailBody = {
   ownedByMe: boolean;
   ownerCount: number;
   owners: Array<GameOwnerBody> | null;
+  publisher?: string;
   recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;
@@ -446,6 +448,7 @@ export type SourceRecord = {
   checked?: boolean;
   coverUrl?: string;
   description?: string;
+  developer?: string;
   freeToPlay?: boolean;
   genres?: Array<string> | null;
   igdbId?: number;
@@ -455,6 +458,7 @@ export type SourceRecord = {
   notFound?: boolean;
   onlineCoopMax?: number;
   onlineMax?: number;
+  publisher?: string;
   releaseDate?: string;
   releaseStage?: string;
   singlePlayerOnly?: boolean;
@@ -622,6 +626,7 @@ export type GroupGameDetailBodyWritable = {
   coverUrl: string;
   customTags: Array<string> | null;
   description?: string;
+  developer?: string;
   enrichmentStatus: string;
   freeToPlay: boolean;
   groupStatus?: string;
@@ -635,6 +640,7 @@ export type GroupGameDetailBodyWritable = {
   ownedByMe: boolean;
   ownerCount: number;
   owners: Array<GameOwnerBody> | null;
+  publisher?: string;
   recentTransition?: StageTransitionBody;
   releaseDate?: string;
   releaseStage: string;

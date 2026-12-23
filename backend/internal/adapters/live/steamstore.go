@@ -32,10 +32,12 @@ func NewSteamStore() *SteamStoreProvider {
 type steamAppDetails struct {
 	Success bool `json:"success"`
 	Data    *struct {
-		Name             string `json:"name"`
-		IsFree           bool   `json:"is_free"`
-		HeaderImage      string `json:"header_image"`
-		ShortDescription string `json:"short_description"`
+		Name             string   `json:"name"`
+		IsFree           bool     `json:"is_free"`
+		HeaderImage      string   `json:"header_image"`
+		ShortDescription string   `json:"short_description"`
+		Developers       []string `json:"developers"`
+		Publishers       []string `json:"publishers"`
 		Categories       []struct {
 			Description string `json:"description"`
 		} `json:"categories"`
@@ -100,6 +102,8 @@ func (p *SteamStoreProvider) fetchOne(ctx context.Context, appID int64) (ports.S
 	rec := ports.SourceRecord{
 		CoverURL:    data.HeaderImage,
 		Description: html.UnescapeString(strings.TrimSpace(data.ShortDescription)),
+		Developer:   joinNames(data.Developers),
+		Publisher:   joinNames(data.Publishers),
 		FreeToPlay: func() *bool {
 			v := data.IsFree
 			return &v
@@ -147,6 +151,17 @@ func (p *SteamStoreProvider) fetchOne(ctx context.Context, appID int64) (ports.S
 	}
 	rec.ReleaseDate = data.ReleaseDate.Date
 	return rec, true, nil
+}
+
+func joinNames(items []string) string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			out = append(out, item)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func appendUnique(items []string, value string) []string {

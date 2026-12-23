@@ -83,6 +83,56 @@ export function buildNeedsInfoCorrectionInput(
   };
 }
 
+const RELEASE_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+export function formatReleaseDate(raw: string): string {
+  const value = raw.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (iso) {
+    return formatDayMonthYear(Number(iso[3]), Number(iso[2]), iso[1]) ?? raw;
+  }
+  const monthFirst =
+    /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),?\s+(\d{4})$/i.exec(value);
+  if (monthFirst) {
+    return (
+      formatDayMonthYear(Number(monthFirst[2]), monthIndex(monthFirst[1]), monthFirst[3]) ?? raw
+    );
+  }
+  const dayFirst =
+    /^(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.?,?\s+(\d{4})$/i.exec(value);
+  if (dayFirst) {
+    return formatDayMonthYear(Number(dayFirst[1]), monthIndex(dayFirst[2]), dayFirst[3]) ?? raw;
+  }
+  return raw;
+}
+
+function monthIndex(name: string): number {
+  return (
+    RELEASE_MONTHS.findIndex((month) => month.toLowerCase() === name.slice(0, 3).toLowerCase()) + 1
+  );
+}
+
+function formatDayMonthYear(day: number, month: number, year: string): string | undefined {
+  const label = RELEASE_MONTHS[month - 1];
+  if (!label || day < 1 || day > 31) {
+    return undefined;
+  }
+  return `${day} ${label} ${year}`;
+}
+
 export function formatSourceRecord(record: SourceRecord): string {
   const parts: string[] = [];
   if (record.onlineCoopMax) {

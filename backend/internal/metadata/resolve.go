@@ -42,6 +42,10 @@ type Resolved struct {
 	CoverSource                 string
 	Description                 string
 	DescriptionSource           string
+	Developer                   string
+	DeveloperSource             string
+	Publisher                   string
+	PublisherSource             string
 	Tags                        []string
 	TagsSource                  string
 	ReleaseStage                string
@@ -147,6 +151,20 @@ func PCGWTerminal(rec ports.SourceRecord) bool {
 
 // RecordHasDescriptionField reports whether stored source JSON already includes description.
 func RecordHasDescriptionField(raw string) bool {
+	return recordHasField(raw, "description")
+}
+
+// RecordHasCompanyFields reports whether stored source JSON already includes developer and publisher.
+func RecordHasCompanyFields(raw string) bool {
+	return recordHasField(raw, "developer") && recordHasField(raw, "publisher")
+}
+
+// RecordNeedsCatalogRefresh reports whether stored source JSON is missing catalog fields added later.
+func RecordNeedsCatalogRefresh(raw string) bool {
+	return !RecordHasDescriptionField(raw) || !RecordHasCompanyFields(raw)
+}
+
+func recordHasField(raw, key string) bool {
 	if strings.TrimSpace(raw) == "" {
 		return false
 	}
@@ -154,7 +172,7 @@ func RecordHasDescriptionField(raw string) bool {
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		return false
 	}
-	_, ok := payload["description"]
+	_, ok := payload[key]
 	return ok
 }
 
@@ -173,6 +191,16 @@ func EncodeRecord(rec ports.SourceRecord) string {
 		return string(b)
 	}
 	payload["description"] = desc
+	developer, err := json.Marshal(rec.Developer)
+	if err != nil {
+		return string(b)
+	}
+	payload["developer"] = developer
+	publisher, err := json.Marshal(rec.Publisher)
+	if err != nil {
+		return string(b)
+	}
+	payload["publisher"] = publisher
 	out, err := json.Marshal(payload)
 	if err != nil {
 		return string(b)
@@ -200,6 +228,8 @@ func resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
 	}
 	out.CoverURL, out.CoverSource = pickString(pcgw.CoverURL, igdb.CoverURL, steam.CoverURL)
 	out.Description, out.DescriptionSource = pickString(pcgw.Description, igdb.Description, steam.Description)
+	out.Developer, out.DeveloperSource = pickString(pcgw.Developer, igdb.Developer, steam.Developer)
+	out.Publisher, out.PublisherSource = pickString(pcgw.Publisher, igdb.Publisher, steam.Publisher)
 	out.Tags, out.TagsSource = pickStrings(mergeTags(pcgw), mergeTags(igdb), mergeTags(steam))
 	if stage, src := pickString(pcgw.ReleaseStage, igdb.ReleaseStage, steam.ReleaseStage); stage != "" {
 		out.ReleaseStage = stage
