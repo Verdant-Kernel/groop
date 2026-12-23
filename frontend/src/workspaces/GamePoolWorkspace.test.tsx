@@ -123,28 +123,17 @@ const emptyDetailDraft: DetailCorrectionDraft = {
 type HostProps = {
   activeGroup: GroupListItem | null;
   view?: GamePoolView;
-  routedGameId?: number | null;
-  onOpenGameRoute?: GamePoolWorkspaceProps["onOpenGameRoute"];
-  onCloseGameRoute?: GamePoolWorkspaceProps["onCloseGameRoute"];
+  onOpenGame?: GamePoolWorkspaceProps["onOpenGame"];
+  onBack?: GamePoolWorkspaceProps["onBack"];
 };
 
-function Host({
-  activeGroup,
-  view: initialView = "games",
-  routedGameId: initialRouted = null,
-  onOpenGameRoute,
-  onCloseGameRoute,
-}: HostProps) {
+function Host({ activeGroup, view: initialView = "games", onOpenGame, onBack }: HostProps) {
   const [view, setView] = useState(initialView);
-  const [routedGameId, setRoutedGameId] = useState<number | null>(initialRouted);
   const [needsCount, setNeedsCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setView(initialView);
   }, [initialView]);
-  useEffect(() => {
-    setRoutedGameId(initialRouted);
-  }, [initialRouted]);
   return (
     <>
       <p data-testid="needs-info-count">{needsCount === null ? "" : String(needsCount)}</p>
@@ -157,16 +146,8 @@ function Host({
         key={activeGroup?.id ?? "no-group"}
         activeGroup={activeGroup}
         view={view}
-        routedGameId={routedGameId}
-        onOpenGameRoute={(groupId, gameId) => {
-          onOpenGameRoute?.(groupId, gameId);
-          setView("games");
-          setRoutedGameId(gameId);
-        }}
-        onCloseGameRoute={() => {
-          onCloseGameRoute?.();
-          setRoutedGameId(null);
-        }}
+        onOpenGame={onOpenGame}
+        onBack={onBack}
         onNeedsInfoCountChange={setNeedsCount}
         onError={setError}
       />
@@ -692,6 +673,92 @@ test("remounting GamePoolWorkspace by Group id drops Custom Tag choices and filt
   expect(screen.getByTestId("game-row-1")).toBeDefined();
 });
 
+test("clicking a Games row opens Game detail without a routing Host", async () => {
+  install();
+  render(
+    <GamePoolWorkspace
+      activeGroup={groupOne}
+      view="games"
+      onNeedsInfoCountChange={() => undefined}
+      onError={() => undefined}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Games");
+  expect(screen.queryByTestId("games-list")).toBeNull();
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-list")).toBeDefined();
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  expect(screen.queryByTestId("game-detail")).toBeNull();
+});
+
+test("Back from Game detail keeps Games search and invokes the caller's onBack", async () => {
+  install();
+  let backed = false;
+  render(
+    <GamePoolWorkspace
+      activeGroup={groupOne}
+      view="games"
+      onBack={() => {
+        backed = true;
+      }}
+      onNeedsInfoCountChange={() => undefined}
+      onError={() => undefined}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByTestId("games-search")).toBeDefined();
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("games-search"), { target: { value: "hell" } });
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("filter-status-unset"));
+  fireEvent.click(screen.getByTestId("game-row-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.queryByTestId("games-search")).toBeNull();
+  fireEvent.click(screen.getByTestId("game-detail-back"));
+  await waitFor(() => {
+    expect(screen.getByTestId("games-search")).toBeDefined();
+  });
+  expect(backed).toBe(true);
+  expect((screen.getByTestId("games-search") as HTMLInputElement).value).toBe("hell");
+  expect(screen.getByTestId("filter-status-unset").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("game-row-1")).toBeDefined();
+});
+
+test("caller Game id and Back label open Game detail from a non-Games list view", async () => {
+  install();
+  render(
+    <GamePoolWorkspace
+      activeGroup={groupOne}
+      view="upcoming"
+      gameId={1}
+      backLabel="Back to Session Finder"
+      onNeedsInfoCountChange={() => undefined}
+      onError={() => undefined}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByTestId("game-detail-name").textContent).toContain("HELLDIVERS 2");
+  });
+  expect(screen.getByTestId("game-detail-back").textContent).toContain("Back to Session Finder");
+  expect(screen.queryByTestId("view-upcoming")).toBeNull();
+  expect(screen.queryByTestId("games-list")).toBeNull();
+});
+
 test("Game detail shows thumbnail, description, and Steam page apart from Group properties", async () => {
   install();
   render(<Host activeGroup={groupOne} view="games" />);
@@ -872,7 +939,7 @@ test("Upcoming lists expected dates and stage transitions and opens Game detail"
     <Host
       activeGroup={groupOne}
       view="upcoming"
-      onOpenGameRoute={(groupId, gameId) => {
+      onOpenGame={(groupId, gameId) => {
         opened.push([groupId, gameId]);
       }}
     />,
@@ -1023,9 +1090,6 @@ test("late Group 1 Needs Info response does not overwrite Group 2 count after re
       key={1}
       activeGroup={groupOne}
       view="needs-info"
-      routedGameId={null}
-      onOpenGameRoute={() => undefined}
-      onCloseGameRoute={() => undefined}
       onNeedsInfoCountChange={(count) => {
         counts.push(count);
       }}
@@ -1047,9 +1111,6 @@ test("late Group 1 Needs Info response does not overwrite Group 2 count after re
       key={2}
       activeGroup={groupTwo}
       view="needs-info"
-      routedGameId={null}
-      onOpenGameRoute={() => undefined}
-      onCloseGameRoute={() => undefined}
       onNeedsInfoCountChange={(count) => {
         counts.push(count);
       }}
@@ -1090,11 +1151,9 @@ test("failed Game row click reports onError and does not open the Game route", a
     <GamePoolWorkspace
       activeGroup={groupOne}
       view="games"
-      routedGameId={null}
-      onOpenGameRoute={(groupId, gameId) => {
+      onOpenGame={(groupId, gameId) => {
         opened.push([groupId, gameId]);
       }}
-      onCloseGameRoute={() => undefined}
       onNeedsInfoCountChange={() => undefined}
       onError={(message) => {
         errors.push(message);
@@ -1178,9 +1237,6 @@ test("inline parent callbacks do not reload Games or Needs Info in a loop", asyn
         <GamePoolWorkspace
           activeGroup={groupOne}
           view="games"
-          routedGameId={null}
-          onOpenGameRoute={() => undefined}
-          onCloseGameRoute={() => undefined}
           onNeedsInfoCountChange={(next) => {
             setCount(next);
             setTicks((value) => value + 1);
@@ -1250,7 +1306,7 @@ test("late Metadata Correction reload keeps the newer Games search and stays on 
   });
 });
 
-test("detailOnly failed Game load still shows Back to Session Finder", async () => {
+test("failed Game load still shows the caller's Back label", async () => {
   install();
   const previous = client.getConfig().fetch;
   client.setConfig({
@@ -1275,11 +1331,9 @@ test("detailOnly failed Game load still shows Back to Session Finder", async () 
       <GamePoolWorkspace
         activeGroup={groupOne}
         view="games"
-        detailOnly
-        gameDetailBackLabel="Back to Session Finder"
-        routedGameId={999}
-        onOpenGameRoute={() => undefined}
-        onCloseGameRoute={() => {
+        gameId={999}
+        backLabel="Back to Session Finder"
+        onBack={() => {
           closed = true;
         }}
         onNeedsInfoCountChange={() => undefined}
@@ -1301,15 +1355,13 @@ test("detailOnly failed Game load still shows Back to Session Finder", async () 
   }
 });
 
-test("deep-linked routedGameId opens Game detail and null closes it", async () => {
+test("caller Game id opens Game detail and null closes it", async () => {
   install();
   const { rerender } = render(
     <GamePoolWorkspace
       activeGroup={groupOne}
       view="games"
-      routedGameId={1}
-      onOpenGameRoute={() => undefined}
-      onCloseGameRoute={() => undefined}
+      gameId={1}
       onNeedsInfoCountChange={() => undefined}
       onError={() => undefined}
     />,
@@ -1321,9 +1373,7 @@ test("deep-linked routedGameId opens Game detail and null closes it", async () =
     <GamePoolWorkspace
       activeGroup={groupOne}
       view="games"
-      routedGameId={null}
-      onOpenGameRoute={() => undefined}
-      onCloseGameRoute={() => undefined}
+      gameId={null}
       onNeedsInfoCountChange={() => undefined}
       onError={() => undefined}
     />,
@@ -1713,9 +1763,6 @@ test("failed Games fetch clears the loading indicator", async () => {
     <GamePoolWorkspace
       activeGroup={groupOne}
       view="games"
-      routedGameId={null}
-      onOpenGameRoute={() => undefined}
-      onCloseGameRoute={() => undefined}
       onNeedsInfoCountChange={() => undefined}
       onError={(message) => {
         errors.push(message);

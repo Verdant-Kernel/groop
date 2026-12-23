@@ -1464,3 +1464,118 @@ test("Discover searches IGDB with filters, annotates Group pool rows, and Tracks
   });
   expect(screen.queryByTestId("discover-row-1942")).toBeNull();
 });
+
+test("switching Group while Discover results are showing clears the previous hits", async () => {
+  install({ signedIn: ada, groups: twoGroups });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-discover")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "helldivers" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-in-group-119133")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("group-switcher"));
+  fireEvent.click(screen.getByTestId("group-option-2"));
+  await waitFor(() => {
+    expect(screen.getByTestId("group-switcher").textContent).toContain("Weekend");
+  });
+  expect(screen.getByTestId("view-discover")).toBeDefined();
+  expect(screen.queryByTestId("discover-row-119133")).toBeNull();
+  expect(screen.queryByTestId("discover-in-group-119133")).toBeNull();
+  expect(screen.getByTestId("discover-empty")).toBeDefined();
+});
+
+test("sign-out clears Discover results", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-discover")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "helldivers" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-119133")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("sign-out"));
+  await waitFor(() => {
+    expect(screen.getByTestId("sign-in-screen")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("dev-user-ada"));
+  await waitFor(() => {
+    expect(screen.getByTestId("app-shell")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  expect(screen.queryByTestId("discover-row-119133")).toBeNull();
+  expect(screen.getByTestId("discover-empty")).toBeDefined();
+});
+
+test("leaving Discover and returning in the same Group keeps the last search", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("nav-discover")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "helldivers" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-119133").textContent).toContain("HELLDIVERS 2");
+  });
+
+  fireEvent.click(screen.getByTestId("nav-games"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-games")).toBeDefined();
+  });
+  expect(screen.queryByTestId("view-discover")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-119133").textContent).toContain("HELLDIVERS 2");
+  });
+  expect((screen.getByTestId("discover-q") as HTMLInputElement).value).toBe("helldivers");
+  expect(screen.getByTestId("discover-in-group-119133")).toBeDefined();
+});
+
+test("Track from Discover refreshes sidebar Needs Info when the imported Game lacks player-count data", async () => {
+  install({ signedIn: ada });
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  });
+  fireEvent.click(screen.getByTestId("nav-discover"));
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "valheim" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-136625").textContent).toContain("Valheim");
+  });
+  fireEvent.click(screen.getByTestId("discover-track-watching-136625"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-in-group-136625").textContent).toContain("Watching");
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("2");
+  });
+});

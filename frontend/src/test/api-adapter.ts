@@ -148,6 +148,7 @@ export type InstalledTestApiAdapter = {
   requests: TestApiRequest[];
   sessions: Record<number, GroupSessionBody>;
   playLogs: Record<number, PlayLogBody[]>;
+  hold: (match: (request: TestApiRequest) => boolean) => () => void;
   restore: () => void;
 };
 
@@ -347,6 +348,29 @@ function amongUsListItem(status?: string): GroupGameListItem {
   };
 }
 
+function valheimListItem(status?: string): GroupGameListItem {
+  return {
+    id: 21,
+    name: "Valheim",
+    coverUrl: "",
+    releaseStage: "early_access",
+    tags: ["Survival"],
+    owners: [],
+    ownerCount: 0,
+    singlePlayerOnly: false,
+    freeToPlay: false,
+    singleCopyFriendsPass: false,
+    multiplayerViaMod: false,
+    cap: {},
+    modes: ["coop"],
+    enrichmentStatus: "ok",
+    ownedByMe: false,
+    manualOwnedByMe: false,
+    customTags: [],
+    groupStatus: status,
+  };
+}
+
 function defaultSources(releaseStage: string): SourceBreakdownBody[] {
   return [
     {
@@ -381,6 +405,8 @@ function anyCapGreaterThanOne(
 export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTestApiAdapter {
   const previousFetch = client.getConfig().fetch;
   const requests: TestApiRequest[] = [];
+  let holdMatch: ((request: TestApiRequest) => boolean) | undefined;
+  let holdGate: Promise<void> | undefined;
   const now = options?.now ?? Date.now;
   let user = options?.signedIn ?? null;
   const devUsers = options?.devUsers ?? true;
@@ -520,7 +546,7 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
   }
 
   function listedGames(groupId: number, currentUser: UserBody): GroupGameListItem[] {
-    return catalogGames().map((game) => {
+    const games = catalogGames().map((game) => {
       const override = gameOverrides[game.id];
       const base: GroupGameListItem = override
         ? { ...game, ...override, id: game.id }
@@ -559,6 +585,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       };
       return item;
     });
+    const valheimStatus = groupStatus.get(curationKey(groupId, 21));
+    if (valheimStatus) {
+      games.push(valheimListItem(valheimStatus));
+    }
+    return games;
   }
 
   function detailFromList(
@@ -665,7 +696,11 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     const path = url.pathname;
     const method = request.method.toUpperCase();
     const raw = await request.clone().text();
-    requests.push({ method, path, search: url.search });
+    const recorded = { method, path, search: url.search };
+    requests.push(recorded);
+    if (holdMatch?.(recorded) && holdGate) {
+      await holdGate;
+    }
 
     // 1. Auth & dev personas
     if (path === "/api/health") {
@@ -1212,7 +1247,8 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
           genres: ["Survival"],
           themes: [],
           modes: ["coop"],
-          inGroup: false,
+          inGroup: Boolean(groupStatus.get(curationKey(groupId, 21))),
+          groupStatus: groupStatus.get(curationKey(groupId, 21)),
           ownerCount: 0,
         },
       ].filter((hit) => {
@@ -1251,6 +1287,20 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const parsed = parseBody<{ igdbId?: number; status?: string }>(raw);
       if (parsed.igdbId === 1942 && parsed.status) {
         groupStatus.set(curationKey(groupId, 20), parsed.status);
+      }
+      if (parsed.igdbId === 136625 && parsed.status) {
+        groupStatus.set(curationKey(groupId, 21), parsed.status);
+        const listed = valheimListItem(parsed.status);
+        const body: TrackDiscoverGameResponses[200] = detailFromList(
+          {
+            ...listed,
+            groupStatus: groupStatus.get(curationKey(groupId, 21)) ?? parsed.status,
+            customTags: customTags.get(curationKey(groupId, 21)) ?? [],
+          },
+          currentUser,
+          [],
+        );
+        return jsonResponse(200, body);
       }
       const listed = amongUsListItem(parsed.status);
       const body: TrackDiscoverGameResponses[200] = detailFromList(
@@ -1609,6 +1659,18 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
     requests,
     sessions,
     playLogs,
+    hold(match) {
+      let release = () => {};
+      holdGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      holdMatch = match;
+      return () => {
+        holdMatch = undefined;
+        holdGate = undefined;
+        release();
+      };
+    },
     restore() {
       client.setConfig({ fetch: previousFetch });
     },
