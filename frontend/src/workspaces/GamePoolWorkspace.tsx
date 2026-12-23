@@ -237,7 +237,8 @@ export function GamePoolWorkspace({
   const mountedRef = useRef(false);
   const gamesGenRef = useRef(0);
   const poolGenRef = useRef(0);
-  const poolLocalSaveRef = useRef(0);
+  const localSaveGenRef = useRef(0);
+  const localGameSavesRef = useRef<Record<number, { gen: number; game: GroupGameListItem }>>({});
   const listLoadDoneGenRef = useRef(0);
   const interestSaveGenRef = useRef<Record<number, number>>({});
   const interestSaveChainRef = useRef<Record<number, Promise<void>>>({});
@@ -285,18 +286,25 @@ export function GamePoolWorkspace({
   const gamesQueryRef = useRef(currentGamesListQuery);
   gamesQueryRef.current = currentGamesListQuery;
 
+  function overlayLocalSaves(games: GroupGameListItem[], startedAt: number) {
+    return games.map((game) => {
+      const local = localGameSavesRef.current[game.id];
+      return local && local.gen > startedAt ? local.game : game;
+    });
+  }
+
   const loadGamesPool = useCallback(async (id: number) => {
     const gen = ++poolGenRef.current;
-    const saveAtStart = poolLocalSaveRef.current;
+    const saveAtStart = localSaveGenRef.current;
     const result = await listGroupGames({
       path: { id },
       query: { includeSinglePlayer: true, showDismissed: true },
     });
-    if (stale(poolGenRef, gen) || poolLocalSaveRef.current !== saveAtStart) {
+    if (stale(poolGenRef, gen)) {
       return;
     }
     if (result.data) {
-      setGamesPool(result.data);
+      setGamesPool(overlayLocalSaves(result.data, saveAtStart));
       return;
     }
     if (result.error) {
@@ -307,6 +315,7 @@ export function GamePoolWorkspace({
   const loadGroupGames = useCallback(
     async (id: number) => {
       const gen = ++gamesGenRef.current;
+      const saveAtStart = localSaveGenRef.current;
       setGamesLoading(true);
       try {
         const query = currentGamesListQuery();
@@ -323,7 +332,11 @@ export function GamePoolWorkspace({
           }
           leaveTimersRef.current = {};
           setLeavingGameIds([]);
-          setGroupGames(result.data);
+          setGroupGames(
+            overlayLocalSaves(result.data, saveAtStart).filter((game) =>
+              gameMatchesCurrentFilters(game),
+            ),
+          );
           listLoadDoneGenRef.current = gen;
           return;
         }
@@ -666,6 +679,11 @@ export function GamePoolWorkspace({
       return;
     }
     applyOpenGame(selectedGame.id, result.data);
+    localSaveGenRef.current += 1;
+    localGameSavesRef.current[selectedGame.id] = {
+      gen: localSaveGenRef.current,
+      game: listItemFromDetail(result.data),
+    };
     await reloadAfterChange(selectedGame.id);
   }
 
@@ -692,15 +710,18 @@ export function GamePoolWorkspace({
       }
       onErrorRef.current(null);
       const result = await setOrClearStandingInterest(groupId, gameId, interest);
-      if (!mountedRef.current || interestSaveGenRef.current[gameId] !== gen) {
+      if (!mountedRef.current) {
         return;
       }
       if (!result.data) {
-        onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
+        if (interestSaveGenRef.current[gameId] === gen) {
+          onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
+        }
         return;
       }
       const updated = listItemFromDetail(result.data);
-      poolLocalSaveRef.current += 1;
+      localSaveGenRef.current += 1;
+      localGameSavesRef.current[gameId] = { gen: localSaveGenRef.current, game: updated };
       setGroupGames((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
       setGamesPool((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
       if (!gameMatchesCurrentFilters(updated)) {

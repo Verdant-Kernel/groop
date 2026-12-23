@@ -1686,3 +1686,118 @@ test("failed Games fetch clears the loading indicator", async () => {
   expect(screen.queryByTestId("games-loading")).toBeNull();
   expect(screen.getByTestId("games-empty")).toBeDefined();
 });
+
+test("marking a Game before the first pool load finishes keeps Unset count and tag chips", async () => {
+  const installed = install();
+  let releasePool: (() => void) | undefined;
+  const poolGate = new Promise<void>((resolve) => {
+    releasePool = resolve;
+  });
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("includeSinglePlayer") === "true" &&
+      url.searchParams.get("showDismissed") === "true"
+    ) {
+      const response = await next(request);
+      await poolGate;
+      return response;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1").textContent).toContain("Keen");
+  });
+  releasePool?.();
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-unset-count").textContent).toBe("2 unset");
+    expect(screen.getByTestId("filter-tag-TPS")).toBeDefined();
+  });
+});
+
+test("late Unset list reload does not restore a Game marked while that list was loading", async () => {
+  const installed = install();
+  let holdUnsetList = false;
+  let releaseUnsetList: (() => void) | undefined;
+  const unsetListGate = new Promise<void>((resolve) => {
+    releaseUnsetList = resolve;
+  });
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/groups/1/games" &&
+      url.searchParams.get("interest") === "unset" &&
+      holdUnsetList
+    ) {
+      const response = await next(request);
+      await unsetListGate;
+      return response;
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  holdUnsetList = true;
+  fireEvent.click(screen.getByTestId("filter-interest-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-unset").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("game-row-1")).toBeNull();
+  });
+  releaseUnsetList?.();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 30);
+  });
+  expect(screen.queryByTestId("game-row-1")).toBeNull();
+});
+
+test("a failed second interest click keeps the successful first Standing Interest", async () => {
+  const installed = install();
+  let releaseFirst: (() => void) | undefined;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let interestSaves = 0;
+  wrapFetch(installed, async (request, next) => {
+    const url = new URL(request.url, "http://localhost");
+    if (request.method === "PATCH" && url.pathname === "/api/groups/1/games/1/interest") {
+      interestSaves += 1;
+      if (interestSaves === 1) {
+        await firstGate;
+        return next(request);
+      }
+      return new Response(JSON.stringify({ title: "Error", detail: "save failed" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return next(request);
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("game-row-keen-1"));
+  await waitFor(() => {
+    expect(interestSaves).toBe(1);
+  });
+  fireEvent.click(screen.getByTestId("game-row-okay-1"));
+  releaseFirst?.();
+  await waitFor(() => {
+    expect(screen.getByTestId("workspace-error").textContent).toBe("save failed");
+  });
+  expect(screen.getByTestId("game-row-1").textContent).toContain("Keen");
+  expect(screen.getByTestId("game-row-keen-1").getAttribute("aria-pressed")).toBe("true");
+});
