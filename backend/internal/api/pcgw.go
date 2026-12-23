@@ -217,6 +217,6 @@ func applyPCGWUpload(ctx context.Context, q *gendb.Queries, now func() time.Time
 
 func pcgwRecordHasFacts(rec ports.SourceRecord) bool {
 	return rec.IGDBID != 0 || rec.OnlineMax != nil || rec.OnlineCoopMax != nil || rec.LanMax != nil || rec.LocalMax != nil ||
-		len(rec.Modes) > 0 || rec.FreeToPlay != nil || rec.CoverURL != "" || rec.Description != "" || len(rec.Tags) > 0 || len(rec.Genres) > 0 ||
-		rec.ReleaseStage != "" || rec.ReleaseDate != "" || rec.SinglePlayerOnly != nil
+		len(rec.Modes) > 0 || rec.FreeToPlay != nil || rec.CoverURL != "" || rec.Description != "" || rec.Developer != "" || rec.Publisher != "" ||
+		len(rec.Tags) > 0 || len(rec.Genres) > 0 || rec.ReleaseStage != "" || rec.ReleaseDate != "" || rec.SinglePlayerOnly != nil
 }

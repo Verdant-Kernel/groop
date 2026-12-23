@@ -208,6 +208,7 @@ function catalogGames(): GroupGameListItem[] {
       steamAppId: 553850,
       coverUrl: "https://cdn.example/helldivers.jpg",
       releaseStage: "released",
+      releaseDate: "2024-02-08",
       tags: ["TPS"],
       owners,
       ownerCount: 2,
@@ -576,6 +577,8 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
         listed.id === 1
           ? "The Galaxy is at war. Dive, fight, and extract with up to four friends."
           : undefined,
+      developer: listed.id === 1 ? "Arrowhead Game Studios" : undefined,
+      publisher: listed.id === 1 ? "Sony Interactive Entertainment" : undefined,
     };
     if (correction) {
       detail.correction = correction;

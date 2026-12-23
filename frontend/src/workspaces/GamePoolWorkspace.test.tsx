@@ -13,6 +13,7 @@ import {
   buildDetailCorrectionInput,
   buildNeedsInfoCorrectionInput,
   diffBooleanOverride,
+  formatReleaseDate,
   formatSourceRecord,
   parseCap,
   type DetailCorrectionDraft,
@@ -193,6 +194,15 @@ test("diffBooleanOverride omits unchanged defaults and returns explicit true or 
   expect(diffBooleanOverride(true, true, true)).toBe(true);
   expect(diffBooleanOverride(false, false, false)).toBe(false);
   expect(diffBooleanOverride(false, true, false)).toBe(false);
+});
+
+test("formatReleaseDate uses day month year", () => {
+  expect(formatReleaseDate("2024-02-08")).toBe("8 Feb 2024");
+  expect(formatReleaseDate("2012-10-16")).toBe("16 Oct 2012");
+  expect(formatReleaseDate("Jan 23, 2018")).toBe("23 Jan 2018");
+  expect(formatReleaseDate("1 Jun, 2027")).toBe("1 Jun 2027");
+  expect(formatReleaseDate("16 Oct, 2012")).toBe("16 Oct 2012");
+  expect(formatReleaseDate("Coming soon")).toBe("Coming soon");
 });
 
 test("formatSourceRecord matches Game detail provenance copy", () => {
@@ -701,6 +711,13 @@ test("Game detail shows thumbnail, description, and Steam page apart from Group 
     "helldivers.jpg",
   );
   expect(screen.getByTestId("game-detail-description").textContent).toContain("Galaxy is at war");
+  expect(screen.getByTestId("game-detail-release-date").textContent).toContain("8 Feb 2024");
+  expect(screen.getByTestId("game-detail-developer").textContent).toContain(
+    "Arrowhead Game Studios",
+  );
+  expect(screen.getByTestId("game-detail-publisher").textContent).toContain(
+    "Sony Interactive Entertainment",
+  );
   expect((screen.getByTestId("game-detail-steam") as HTMLAnchorElement).href).toBe(
     "https://store.steampowered.com/app/553850",
   );

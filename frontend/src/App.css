@@ -1093,6 +1093,11 @@ h2 {
   width: fit-content;
 }
 
+.game-detail-fact {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
 .game-detail .settings-row {
   flex-direction: row;
   flex-wrap: nowrap;

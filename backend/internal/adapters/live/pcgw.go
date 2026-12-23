@@ -57,6 +57,8 @@ type pcgwRow struct {
 	CoverURL      string          `json:"Cover URL"`
 	Genres        json.RawMessage `json:"Genres"`
 	Released      json.RawMessage `json:"Released"`
+	Developers    json.RawMessage `json:"Developers"`
+	Publishers    json.RawMessage `json:"Publishers"`
 }
 
 type cargoQueryResponse struct {
@@ -89,7 +91,7 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 
 	gameRows, err := p.cargo(ctx, url.Values{
 		"tables": {"Game"},
-		"fields": {"Game._pageName=Page,Game.Steam_AppID,Game.Modes,Game.Cover_URL,Game.Genres,Game.Released"},
+		"fields": {"Game._pageName=Page,Game.Steam_AppID,Game.Modes,Game.Cover_URL,Game.Genres,Game.Released,Game.Developers,Game.Publishers"},
 		"where":  {where},
 		"limit":  {"50"},
 		"format": {"json"},
@@ -99,7 +101,7 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 	}
 	mpRows, err := p.cargo(ctx, url.Values{
 		"tables":  {"Game,Multiplayer"},
-		"fields":  {"Game._pageName=Page,Game.Steam_AppID,Game.Modes,Multiplayer.Online,Multiplayer.Online_players,Multiplayer.LAN_players,Multiplayer.Local_players,Game.Cover_URL,Game.Genres,Game.Released"},
+		"fields":  {"Game._pageName=Page,Game.Steam_AppID,Game.Modes,Multiplayer.Online,Multiplayer.Online_players,Multiplayer.LAN_players,Multiplayer.Local_players,Game.Cover_URL,Game.Genres,Game.Released,Game.Developers,Game.Publishers"},
 		"join_on": {"Game._pageID=Multiplayer._pageID"},
 		"where":   {where},
 		"limit":   {"50"},
@@ -117,6 +119,12 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 	}
 	for _, row := range mpRows {
 		rec := byPage[row.Page]
+		if rec.Developer == "" {
+			rec.Developer = strings.Join(parseStringList(row.Developers), ", ")
+		}
+		if rec.Publisher == "" {
+			rec.Publisher = strings.Join(parseStringList(row.Publishers), ", ")
+		}
 		applyPCGWMultiplayer(&rec, row)
 		byPage[row.Page] = rec
 		if len(pageApps[row.Page]) == 0 {
@@ -347,6 +355,8 @@ func pcgwRecord(row pcgwRow) ports.SourceRecord {
 		CoverURL:    strings.TrimSpace(row.CoverURL),
 		Genres:      parseStringList(row.Genres),
 		ReleaseDate: firstDate(row.Released),
+		Developer:   strings.Join(parseStringList(row.Developers), ", "),
+		Publisher:   strings.Join(parseStringList(row.Publishers), ", "),
 		Modes:       pcgwModes(row.Modes),
 	}
 	if rec.CoverURL != "" && strings.HasPrefix(rec.CoverURL, "//") {

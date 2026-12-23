@@ -74,17 +74,24 @@ type igdbMultiplayer struct {
 }
 
 type igdbGame struct {
-	ID               int64             `json:"id"`
-	Name             string            `json:"name"`
-	Summary          string            `json:"summary"`
-	Cover            *igdbCover        `json:"cover"`
-	Genres           []igdbNamed       `json:"genres"`
-	Themes           []igdbNamed       `json:"themes"`
-	GameModes        []int             `json:"game_modes"`
-	MultiplayerModes []igdbMultiplayer `json:"multiplayer_modes"`
-	FirstReleaseDate int64             `json:"first_release_date"`
-	GameStatus       int               `json:"game_status"`
-	Status           int               `json:"status"`
+	ID                int64                 `json:"id"`
+	Name              string                `json:"name"`
+	Summary           string                `json:"summary"`
+	Cover             *igdbCover            `json:"cover"`
+	Genres            []igdbNamed           `json:"genres"`
+	Themes            []igdbNamed           `json:"themes"`
+	GameModes         []int                 `json:"game_modes"`
+	MultiplayerModes  []igdbMultiplayer     `json:"multiplayer_modes"`
+	FirstReleaseDate  int64                 `json:"first_release_date"`
+	GameStatus        int                   `json:"game_status"`
+	Status            int                   `json:"status"`
+	InvolvedCompanies []igdbInvolvedCompany `json:"involved_companies"`
+}
+
+type igdbInvolvedCompany struct {
+	Developer bool      `json:"developer"`
+	Publisher bool      `json:"publisher"`
+	Company   igdbNamed `json:"company"`
 }
 
 // Fetch looks up the given Games on IGDB via Steam AppID batch queries.
@@ -166,7 +173,7 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 	}
 
 	gameQuery := fmt.Sprintf(
-		`fields name,summary,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
+		`fields name,summary,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status,involved_companies.developer,involved_companies.publisher,involved_companies.company.name; where id = (%s); limit 500;`,
 		strings.Join(igdbIDs, ","),
 	)
 	var igdbGames []igdbGame
@@ -192,7 +199,7 @@ func (p *IGDBProvider) Fetch(ctx context.Context, games []ports.GameRef) (map[in
 
 func (p *IGDBProvider) fetchByIGDBIDs(ctx context.Context, token string, igdbToLocal map[int64][]int64, igdbIDs []string, out map[int64]ports.SourceRecord) (map[int64]ports.SourceRecord, error) {
 	gameQuery := fmt.Sprintf(
-		`fields name,summary,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status; where id = (%s); limit 500;`,
+		`fields name,summary,cover.url,genres.name,themes.name,game_modes,multiplayer_modes.*,first_release_date,game_status,status,involved_companies.developer,involved_companies.publisher,involved_companies.company.name; where id = (%s); limit 500;`,
 		strings.Join(igdbIDs, ","),
 	)
 	var igdbGames []igdbGame
@@ -516,6 +523,21 @@ func igdbRecord(game igdbGame) ports.SourceRecord {
 	if game.FirstReleaseDate > 0 {
 		rec.ReleaseDate = time.Unix(game.FirstReleaseDate, 0).UTC().Format("2006-01-02")
 	}
+	var developers, publishers []string
+	for _, involved := range game.InvolvedCompanies {
+		name := strings.TrimSpace(involved.Company.Name)
+		if name == "" {
+			continue
+		}
+		if involved.Developer {
+			developers = append(developers, name)
+		}
+		if involved.Publisher {
+			publishers = append(publishers, name)
+		}
+	}
+	rec.Developer = strings.Join(developers, ", ")
+	rec.Publisher = strings.Join(publishers, ", ")
 	return rec
 }
 
