@@ -170,8 +170,3 @@ func finderCapOK(facts metadata.Resolved, mode string, playerCount int, includeU
 	}
 	return *cap >= playerCount
 }
-
-func finderModeCapBody(facts metadata.Resolved, mode string) GameCapBody {
-	cap := facts.ModeCap(mode)
-	return GameCapBody{Value: cap.Value, Source: cap.Source, Kind: cap.Kind}
-}

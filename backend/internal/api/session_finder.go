@@ -157,7 +157,8 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 			continue
 		}
 		keen, okay, pass := rosterInterestCounts(byGame[item.ID], roster)
-		item.Cap = finderModeCapBody(row.facts, mode)
+		cap := row.facts.ModeCap(mode)
+		item.Cap = GameCapBody{Value: cap.Value, Source: cap.Source, Kind: cap.Kind}
 		finderItem := SessionFinderItem{
 			GroupGameListItem: item,
 			RosterSize:        len(roster),
@@ -230,9 +231,9 @@ func finderModeOK(facts metadata.Resolved, mode string) bool {
 	case "singleplayer":
 		return facts.SinglePlayerOnly
 	case "coop":
-		return !facts.SinglePlayerOnly && (facts.MultiplayerViaMod || hasPlayMode(facts.Modes, "coop", "co-op"))
+		return !facts.SinglePlayerOnly && (facts.MultiplayerViaMod || facts.HasPlayMode("coop", "co-op"))
 	case "pvp":
-		return !facts.SinglePlayerOnly && hasPlayMode(facts.Modes, "pvp", "competitive")
+		return !facts.SinglePlayerOnly && facts.HasPlayMode("pvp", "competitive")
 	default:
 		return !facts.SinglePlayerOnly
 	}
@@ -388,17 +389,6 @@ func trackedPref(status *string) int {
 	default:
 		return 0
 	}
-}
-
-func hasPlayMode(modes []string, wants ...string) bool {
-	for _, mode := range modes {
-		for _, want := range wants {
-			if strings.EqualFold(strings.TrimSpace(mode), want) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func splitCSV(raw string) []string {

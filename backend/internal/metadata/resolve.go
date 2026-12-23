@@ -91,7 +91,7 @@ func (r Resolved) modeCapValue(mode string) *int {
 		if r.OnlineCoopMax != nil {
 			return r.OnlineCoopMax
 		}
-		if r.MultiplayerViaMod || hasPlayMode(r.Modes, "coop", "co-op") {
+		if r.MultiplayerViaMod || r.HasPlayMode("coop", "co-op") {
 			return maxCap(r.OnlineMax, r.LanMax, r.LocalMax, r.DisplayCap)
 		}
 		return r.DisplayCap
@@ -118,8 +118,9 @@ func maxCap(values ...*int) *int {
 	return best
 }
 
-func hasPlayMode(modes []string, wants ...string) bool {
-	for _, mode := range modes {
+// HasPlayMode reports whether Modes includes any of the wanted play modes.
+func (r Resolved) HasPlayMode(wants ...string) bool {
+	for _, mode := range r.Modes {
 		for _, want := range wants {
 			if strings.EqualFold(strings.TrimSpace(mode), want) {
 				return true
@@ -182,11 +183,11 @@ func EncodeRecord(rec ports.SourceRecord) string {
 // Facts is the single Game facts resolver: stored source records plus an
 // optional Metadata Correction yield effective facts with provenance.
 func Facts(pcgw, igdb, steam ports.SourceRecord, corr *Correction) Resolved {
-	return applyCorrection(Resolve(pcgw, igdb, steam), corr)
+	return applyCorrection(resolve(pcgw, igdb, steam), corr)
 }
 
-// Resolve applies PCGamingWiki > IGDB > Steam Store precedence.
-func Resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
+// resolve applies PCGamingWiki > IGDB > Steam Store precedence.
+func resolve(pcgw, igdb, steam ports.SourceRecord) Resolved {
 	out := Resolved{ReleaseStage: "released"}
 	out.OnlineMax, out.OnlineMaxSource = pickInt(pcgw.OnlineMax, igdb.OnlineMax, steam.OnlineMax)
 	out.OnlineCoopMax, out.OnlineCoopSource = pickInt(pcgw.OnlineCoopMax, igdb.OnlineCoopMax, steam.OnlineCoopMax)
