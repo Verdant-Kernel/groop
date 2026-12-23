@@ -373,82 +373,32 @@ func (s *Server) enrichGames(ctx context.Context, games []gendb.Game, force bool
 		return steamErr
 	}
 
-	nowStr := s.now().UTC().Format(time.RFC3339)
 	byID := map[int64]gendb.Game{}
 	for _, g := range games {
 		byID[g.ID] = g
 	}
 	for _, ref := range refs {
 		prev := byID[ref.ID]
-		pcgwRaw := prev.SourcePcgamingwiki
-		pcgwRec := metadata.ParseRecord(nullString(prev.SourcePcgamingwiki))
+		write := catalogWrite{}
 		if s.pcgw != nil && pcgwErr == nil {
-			pcgwRec = pcgw[ref.ID]
-			pcgwRaw = sql.NullString{String: metadata.EncodeRecord(pcgwRec), Valid: true}
+			rec := pcgw[ref.ID]
+			write.pcgw = &rec
 		}
 		igdbRec := igdb[ref.ID]
-		steamRec := steam[ref.ID]
 		if igdbErr != nil {
 			igdbRec = metadata.ParseRecord(nullString(prev.SourceIgdb))
 		}
+		write.igdb = &igdbRec
+		steamRec := steam[ref.ID]
 		if steamErr != nil {
 			steamRec = metadata.ParseRecord(nullString(prev.SourceSteamStore))
 		}
-		resolved := metadata.Resolve(pcgwRec, igdbRec, steamRec)
-		stage := resolved.ReleaseStage
-		if stage == "" {
-			stage = "released"
-		}
-		stageChanged := prev.StageChangedAt
-		if prev.ReleaseStage != "" && prev.EnrichmentStatus == "ok" && prev.ReleaseStage != stage {
-			stageChanged = sql.NullString{String: nowStr, Valid: true}
-			if err := s.q.InsertStageTransition(ctx, gendb.InsertStageTransitionParams{
-				GameID:    ref.ID,
-				FromStage: prev.ReleaseStage,
-				ToStage:   stage,
-				ChangedAt: nowStr,
-			}); err != nil {
-				return err
-			}
-		} else if !stageChanged.Valid {
-			stageChanged = sql.NullString{String: nowStr, Valid: true}
-		}
-		var igdbID sql.NullInt64
-		if igdbRec.IGDBID > 0 {
-			igdbID = sql.NullInt64{Int64: igdbRec.IGDBID, Valid: true}
-		} else {
-			igdbID = prev.IgdbID
-		}
-		single := int64(0)
-		if resolved.SinglePlayerOnly {
-			single = 1
-		}
-		cover := resolved.CoverURL
-		if cover == "" {
-			cover = prev.CoverUrl
-		}
-		var releaseDate sql.NullString
-		if resolved.ReleaseDate != "" {
-			releaseDate = sql.NullString{String: resolved.ReleaseDate, Valid: true}
-		}
-		status := "ok"
+		write.steam = &steamRec
+		write.enrichmentStatus = "ok"
 		if sourceFailed(s.igdb, igdbErr) || sourceFailed(s.steamStore, steamErr) {
-			status = "error"
+			write.enrichmentStatus = "error"
 		}
-		if err := s.q.SaveGameEnrichment(ctx, gendb.SaveGameEnrichmentParams{
-			IgdbID:             igdbID,
-			CoverUrl:           cover,
-			ReleaseStage:       stage,
-			ReleaseDate:        releaseDate,
-			StageChangedAt:     stageChanged,
-			IsSinglePlayerOnly: single,
-			EnrichmentStatus:   status,
-			EnrichedAt:         sql.NullString{String: nowStr, Valid: true},
-			SourcePcgamingwiki: pcgwRaw,
-			SourceIgdb:         sql.NullString{String: metadata.EncodeRecord(igdbRec), Valid: true},
-			SourceSteamStore:   sql.NullString{String: metadata.EncodeRecord(steamRec), Valid: true},
-			ID:                 ref.ID,
-		}); err != nil {
+		if err := writeCatalog(ctx, s.q, s.now, prev, write); err != nil {
 			return err
 		}
 	}
