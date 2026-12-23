@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -107,40 +106,11 @@ func (s *Server) listGroupUpcoming(ctx context.Context, in *listGroupUpcomingInp
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.groupGameItems(ctx, user.ID, in.ID)
+	rows, err := s.loadGroupGamePool(ctx, user.ID, in.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]GroupGameListItem, 0, len(items))
-	for _, item := range items {
-		if item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
-			continue
-		}
-		watching := item.GroupStatus != nil && *item.GroupStatus == "watching"
-		tracked := item.GroupStatus != nil
-		preRelease := item.ReleaseStage == "upcoming" || item.ReleaseStage == "early_access"
-		recentRelease := item.RecentTransition != nil
-		if watching || (tracked && (preRelease || recentRelease)) {
-			out = append(out, item)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if stageRank(out[i].ReleaseStage) != stageRank(out[j].ReleaseStage) {
-			return stageRank(out[i].ReleaseStage) < stageRank(out[j].ReleaseStage)
-		}
-		leftDate, rightDate := "", ""
-		if out[i].ReleaseDate != nil {
-			leftDate = *out[i].ReleaseDate
-		}
-		if out[j].ReleaseDate != nil {
-			rightDate = *out[j].ReleaseDate
-		}
-		if leftDate != rightDate {
-			return leftDate < rightDate
-		}
-		return out[i].Name < out[j].Name
-	})
-	return &listGroupGamesOutput{Body: out}, nil
+	return &listGroupGamesOutput{Body: selectUpcomingGames(rows)}, nil
 }
 
 func stageRank(stage string) int {
@@ -248,54 +218,6 @@ func (s *Server) removeGroupGameTag(ctx context.Context, in *removeGroupGameTagI
 		return nil, huma.Error500InternalServerError("custom tag update failed")
 	}
 	return &emptyOutput{}, nil
-}
-
-func (s *Server) groupGameItems(ctx context.Context, userID, groupID int64) ([]GroupGameListItem, error) {
-	rows, err := s.q.ListGroupPoolGames(ctx, gendb.ListGroupPoolGamesParams{GroupID: groupID, GroupID_2: groupID})
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	pending := make([]gendb.Game, 0, enrichBatchSize)
-	for _, row := range rows {
-		if row.EnrichmentStatus == "pending" {
-			pending = append(pending, row)
-			if len(pending) == enrichBatchSize {
-				break
-			}
-		}
-	}
-	if len(pending) > 0 {
-		_ = s.enrichGames(ctx, pending, false)
-		rows, err = s.q.ListGroupPoolGames(ctx, gendb.ListGroupPoolGamesParams{GroupID: groupID, GroupID_2: groupID})
-		if err != nil {
-			return nil, huma.Error500InternalServerError("game lookup failed")
-		}
-	}
-	owners, err := s.groupOwners(ctx, groupID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	manual, steamOwned, err := s.userOwnershipSets(ctx, userID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	corrections, err := s.correctionByGame(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("game lookup failed")
-	}
-	items := make([]GroupGameListItem, 0, len(rows))
-	for _, row := range rows {
-		var corr *gendb.GetMetadataCorrectionRow
-		if found, ok := corrections[row.ID]; ok {
-			value := found
-			corr = &value
-		}
-		items = append(items, groupGameFromRow(row, corr, owners[row.ID], steamOwned[row.ID] || manual[row.ID], manual[row.ID]))
-	}
-	if err := s.applyCuration(ctx, userID, groupID, items); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 func (s *Server) applyCuration(ctx context.Context, userID, groupID int64, items []GroupGameListItem) error {
