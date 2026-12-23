@@ -354,17 +354,245 @@ test("Games filtering covers search, single-player, dismissed, status, interest,
     expect(screen.getByTestId("game-row-9")).toBeDefined();
     expect(screen.queryByTestId("game-row-4")).toBeNull();
   });
-  fireEvent.click(screen.getByTestId("filter-status-all"));
+  fireEvent.click(screen.getByTestId("filter-status-backlog"));
   fireEvent.click(screen.getByTestId("filter-interest-keen"));
   await waitFor(() => {
     expect(screen.getByTestId("game-row-9")).toBeDefined();
     expect(screen.queryByTestId("game-row-4")).toBeNull();
   });
-  fireEvent.click(screen.getByTestId("filter-interest-all"));
+  fireEvent.click(screen.getByTestId("filter-interest-keen"));
   fireEvent.click(screen.getByTestId("filter-tag-optional-pvp"));
   await waitFor(() => {
     expect(screen.getByTestId("game-row-9")).toBeDefined();
     expect(screen.queryByTestId("game-row-4")).toBeNull();
+  });
+});
+
+test("Games Unset count covers matching Games with no Standing Interest and applies the Unset filter", async () => {
+  install({
+    initialGroupStatus: { 1: { 1: "dismissed", 9: "backlog" } },
+    initialStandingInterest: { 1: { 9: "keen" } },
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+  });
+  expect(screen.queryByTestId("game-row-1")).toBeNull();
+  expect(screen.getByTestId("filter-interest-unset-count").textContent).toBe("1 unset");
+
+  fireEvent.click(screen.getByTestId("show-dismissed"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.getByTestId("filter-interest-unset-count").textContent).toBe("2 unset");
+  });
+
+  fireEvent.click(screen.getByTestId("filter-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+    expect(screen.getByTestId("filter-interest-unset-count").textContent).toBe("0 unset");
+  });
+
+  fireEvent.click(screen.getByTestId("filter-status-backlog"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("filter-interest-unset-count"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-unset").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-9")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("filter-interest-unset"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-interest-unset").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("game-row-9")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("game-row-okay-4"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+    expect(screen.getByTestId("filter-interest-unset-count").textContent).toBe("1 unset");
+  });
+});
+
+test("Games filter groups keep Mode separate from Tags and toggle exclusive Mode chips", async () => {
+  install();
+  render(<Host activeGroup={groupOne} view="games" />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+
+  const filters = screen.getByTestId("games-filters");
+  expect(filters.textContent).not.toContain("Pool");
+  const status = screen.getByTestId("games-filter-status");
+  const interest = screen.getByTestId("games-filter-interest");
+  const mode = screen.getByTestId("games-filter-mode");
+  const tags = screen.getByTestId("games-filter-tags");
+  expect(status.compareDocumentPosition(interest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(interest.compareDocumentPosition(mode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(mode.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(mode.contains(screen.getByTestId("filter-mode-coop"))).toBe(true);
+  expect(mode.contains(screen.getByTestId("filter-mode-pvp"))).toBe(true);
+  expect(tags.contains(screen.getByTestId("filter-mode-coop"))).toBe(false);
+  expect(screen.queryByTestId("filter-status-all")).toBeNull();
+  expect(screen.queryByTestId("filter-interest-all")).toBeNull();
+  expect(screen.queryByTestId("filter-tag-all")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("filter-mode-coop"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-mode-coop").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("filter-mode-pvp"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-mode-pvp").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("filter-mode-coop").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+    expect(screen.queryByTestId("game-row-1")).toBeNull();
+  });
+
+  fireEvent.click(screen.getByTestId("filter-mode-pvp"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-mode-pvp").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+  });
+});
+
+test("Games popular metadata shortcuts rank from the visible pool and stay stable while filtering", async () => {
+  install({
+    initialGameOverrides: {
+      1: { tags: ["TPS", "Action", "Shooter"] },
+      4: { tags: ["Grand Strategy", "TPS"] },
+      9: { tags: ["Adventure", "TPS", "Indie"] },
+    },
+    initialCustomTags: { 1: { 9: ["optional-pvp"] } },
+    initialGroupStatus: { 1: { 1: "dismissed", 9: "backlog" } },
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-tag-TPS")).toBeDefined();
+  });
+  expect(screen.queryByTestId("filter-tag-Action")).toBeNull();
+  expect(screen.queryByTestId("filter-tag-Shooter")).toBeNull();
+  const tps = screen.getByTestId("filter-tag-TPS");
+  const adventure = screen.getByTestId("filter-tag-Adventure");
+  const grand = screen.getByTestId("filter-tag-Grand Strategy");
+  const indie = screen.getByTestId("filter-tag-Indie");
+  const custom = screen.getByTestId("filter-tag-optional-pvp");
+  expect(tps.compareDocumentPosition(adventure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(adventure.compareDocumentPosition(grand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(grand.compareDocumentPosition(indie) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(indie.compareDocumentPosition(custom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  fireEvent.click(screen.getByTestId("filter-status-backlog"));
+  fireEvent.change(screen.getByTestId("games-search"), { target: { value: "star" } });
+  fireEvent.click(screen.getByTestId("filter-mode-coop"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+  });
+  expect(screen.getByTestId("filter-tag-TPS")).toBeDefined();
+  expect(screen.queryByTestId("filter-tag-Action")).toBeNull();
+  expect(screen.getByTestId("filter-tag-Indie")).toBeDefined();
+
+  fireEvent.click(screen.getByTestId("show-dismissed"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-tag-Action")).toBeDefined();
+    expect(screen.queryByTestId("filter-tag-Shooter")).toBeNull();
+  });
+  const action = screen.getByTestId("filter-tag-Action");
+  expect(
+    screen.getByTestId("filter-tag-TPS").compareDocumentPosition(action) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("Games tag picker selects a remaining tag as a removable chip and ANDs with Mode", async () => {
+  install({
+    initialGameOverrides: {
+      1: { tags: ["TPS", "Action", "Shooter"] },
+      4: { tags: ["Grand Strategy", "TPS"] },
+      9: { tags: ["Adventure", "TPS", "Indie"] },
+    },
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("games-tag-picker")).toBeDefined();
+    expect(screen.getByTestId("filter-tag-option-Shooter")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("games-tag-picker"), { target: { value: "shoot" } });
+  expect(screen.getByTestId("filter-tag-option-Shooter")).toBeDefined();
+  expect(screen.queryByTestId("filter-tag-option-TPS")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("filter-tag-option-Shooter"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-selected-tag-Shooter").textContent).toContain("Shooter");
+    expect(screen.getByTestId("filter-selected-tag-Shooter").textContent).toContain("×");
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+    expect(screen.queryByTestId("game-row-9")).toBeNull();
+  });
+  expect(screen.queryByTestId("filter-tag-Shooter")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("filter-mode-pvp"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("game-row-1")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("filter-mode-pvp"));
+  await waitFor(() => {
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+  });
+
+  fireEvent.click(screen.getByTestId("filter-selected-tag-Shooter"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("filter-selected-tag-Shooter")).toBeNull();
+    expect(screen.getByTestId("game-row-4")).toBeDefined();
+    expect(screen.getByTestId("game-row-9")).toBeDefined();
+  });
+});
+
+test("Games selected tags disappear from the picker until they are removed", async () => {
+  install({
+    initialGameOverrides: {
+      1: { tags: ["TPS", "Action", "Shooter"] },
+      4: { tags: ["Grand Strategy", "TPS"] },
+      9: { tags: ["Adventure", "TPS", "Indie"] },
+    },
+    initialCustomTags: { 1: { 9: ["optional-pvp"] } },
+  });
+  render(<Host activeGroup={groupOne} view="games" />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-tag-option-Shooter")).toBeDefined();
+    expect(screen.getByTestId("filter-tag-option-optional-pvp")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("filter-tag-TPS"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("filter-tag-option-TPS")).toBeNull();
+    expect(screen.getByTestId("filter-tag-TPS").getAttribute("aria-pressed")).toBe("true");
+  });
+  fireEvent.click(screen.getByTestId("filter-tag-option-Shooter"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("filter-tag-option-Shooter")).toBeNull();
+    expect(screen.getByTestId("game-row-1")).toBeDefined();
+    expect(screen.queryByTestId("game-row-4")).toBeNull();
+  });
+  fireEvent.click(screen.getByTestId("filter-tag-TPS"));
+  await waitFor(() => {
+    expect(screen.getByTestId("filter-tag-option-TPS")).toBeDefined();
+    expect(screen.getByTestId("filter-selected-tag-Shooter")).toBeDefined();
   });
 });
 

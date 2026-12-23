@@ -689,6 +689,24 @@ h2 {
   margin-top: 12px;
 }
 
+.filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.filter-label {
+  color: var(--ink-muted);
+  font-size: 12px;
+  min-width: 7.5rem;
+}
+
+.filter-group input {
+  min-width: 10rem;
+}
+
 .roster-pill {
   display: inline-flex;
   align-items: center;

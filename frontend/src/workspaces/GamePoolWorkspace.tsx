@@ -114,6 +114,55 @@ function gameHasListTag(game: GroupGameListItem, want: string): boolean {
   );
 }
 
+function defaultVisiblePool(
+  games: GroupGameListItem[],
+  showSinglePlayer: boolean,
+  showDismissed: boolean,
+): GroupGameListItem[] {
+  return games.filter(
+    (game) =>
+      (showSinglePlayer || !game.singlePlayerOnly) &&
+      (showDismissed || game.groupStatus !== "dismissed"),
+  );
+}
+
+function collectUniqueTags(values: string[]): string[] {
+  const labels = new Map<string, string>();
+  for (const value of values) {
+    const label = value.trim();
+    const key = label.toLowerCase();
+    if (!key || labels.has(key)) {
+      continue;
+    }
+    labels.set(key, label);
+  }
+  return [...labels.values()];
+}
+
+function popularMetadataTags(games: GroupGameListItem[]): string[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const game of games) {
+    for (const label of collectUniqueTags(game.tags ?? [])) {
+      const key = label.toLowerCase();
+      const current = counts.get(key);
+      if (current) {
+        current.count += 1;
+      } else {
+        counts.set(key, { label, count: 1 });
+      }
+    }
+  }
+  return [...counts.values()]
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label))
+    .slice(0, 5)
+    .map((item) => item.label);
+}
+
+function tagSelected(selected: string[], tag: string): boolean {
+  const key = tag.toLowerCase();
+  return selected.some((item) => item.toLowerCase() === key);
+}
+
 function listItemFromDetail(detail: GroupGameDetailBody): GroupGameListItem {
   return {
     cap: detail.cap,
@@ -163,8 +212,10 @@ export function GamePoolWorkspace({
   const [showDismissed, setShowDismissed] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [interestFilter, setInterestFilter] = useState("");
-  const [tagFilter, setTagFilter] = useState("");
-  const [knownCustomTags, setKnownCustomTags] = useState<string[]>([]);
+  const [modeFilter, setModeFilter] = useState("");
+  const [tagFilters, setTagFilters] = useState<string[]>([]);
+  const [tagPickerSearch, setTagPickerSearch] = useState("");
+  const [gamesPool, setGamesPool] = useState<GroupGameListItem[]>([]);
   const [selectedGame, setSelectedGame] = useState<GroupGameDetailBody | null>(null);
   const [gamesBusy, setGamesBusy] = useState(false);
   const [gamesLoading, setGamesLoading] = useState(true);
@@ -185,6 +236,7 @@ export function GamePoolWorkspace({
   const [leavingGameIds, setLeavingGameIds] = useState<number[]>([]);
   const mountedRef = useRef(false);
   const gamesGenRef = useRef(0);
+  const poolGenRef = useRef(0);
   const leaveTimersRef = useRef<Record<number, number>>({});
   const upcomingGenRef = useRef(0);
   const needsInfoGenRef = useRef(0);
@@ -203,10 +255,6 @@ export function GamePoolWorkspace({
 
   const groupId = activeGroup?.id ?? null;
 
-  const customTagChoices = [
-    ...new Set(knownCustomTags.concat(tagFilter ? [tagFilter] : [])),
-  ].sort();
-
   function stale(genRef: { current: number }, gen: number) {
     return !mountedRef.current || genRef.current !== gen;
   }
@@ -217,10 +265,35 @@ export function GamePoolWorkspace({
       includeSinglePlayer: showSinglePlayer,
       status: statusFilter || undefined,
       interest: interestFilter || undefined,
-      tag: tagFilter || undefined,
+      mode: modeFilter || undefined,
+      tags: tagFilters.length > 0 ? tagFilters.join(",") : undefined,
       showDismissed,
     };
-  }, [gamesSearch, showSinglePlayer, statusFilter, interestFilter, tagFilter, showDismissed]);
+  }, [
+    gamesSearch,
+    showSinglePlayer,
+    statusFilter,
+    interestFilter,
+    modeFilter,
+    tagFilters,
+    showDismissed,
+  ]);
+
+  const loadGamesPool = useCallback(async (id: number) => {
+    const gen = ++poolGenRef.current;
+    const result = await listGroupGames({
+      path: { id },
+      query: { includeSinglePlayer: true, showDismissed: true },
+    });
+    if (stale(poolGenRef, gen)) {
+      return;
+    }
+    if (result.data) {
+      setGamesPool(result.data);
+      return;
+    }
+    setGamesPool([]);
+  }, []);
 
   const loadGroupGames = useCallback(
     async (id: number) => {
@@ -242,12 +315,6 @@ export function GamePoolWorkspace({
           leaveTimersRef.current = {};
           setLeavingGameIds([]);
           setGroupGames(result.data);
-          const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
-          if (!query.status && !query.interest && !query.tag) {
-            setKnownCustomTags(tags);
-          } else {
-            setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
-          }
           return;
         }
         setGroupGames([]);
@@ -337,7 +404,10 @@ export function GamePoolWorkspace({
     };
   }, []);
 
-  function gameMatchesCurrentFilters(game: GroupGameListItem) {
+  function gameMatchesCurrentFilters(
+    game: GroupGameListItem,
+    options?: { ignoreInterest?: boolean },
+  ) {
     const query = currentGamesListQuery();
     const q = (query.q ?? "").trim().toLowerCase();
     if (q && !game.name.toLowerCase().includes(q)) {
@@ -358,13 +428,15 @@ export function GamePoolWorkspace({
     } else if (status && game.groupStatus !== status) {
       return false;
     }
-    const interest = (query.interest ?? "").trim().toLowerCase();
-    if (interest === "unset") {
-      if (game.standingInterest) {
+    if (!options?.ignoreInterest) {
+      const interest = (query.interest ?? "").trim().toLowerCase();
+      if (interest === "unset") {
+        if (game.standingInterest) {
+          return false;
+        }
+      } else if (interest && game.standingInterest !== interest) {
         return false;
       }
-    } else if (interest && game.standingInterest !== interest) {
-      return false;
     }
     const mode = (query.mode ?? "").trim().toLowerCase();
     if ((mode === "coop" || mode === "pvp") && !gamesModeOK(game, mode)) {
@@ -372,6 +444,35 @@ export function GamePoolWorkspace({
     }
     const tags = gamesListTags(query.tags, query.tag);
     return tags.every((tag) => gameHasListTag(game, tag));
+  }
+
+  const unsetCount = gamesPool.filter(
+    (game) => gameMatchesCurrentFilters(game, { ignoreInterest: true }) && !game.standingInterest,
+  ).length;
+  const visiblePool = defaultVisiblePool(gamesPool, showSinglePlayer, showDismissed);
+  const popularTags = popularMetadataTags(visiblePool);
+  const customTagChoices = collectUniqueTags(
+    visiblePool.flatMap((game) => game.customTags ?? []),
+  ).sort((left, right) => left.localeCompare(right));
+  const shortcutTagKeys = new Set(
+    [...popularTags, ...customTagChoices].map((tag) => tag.toLowerCase()),
+  );
+  const pickerOnlySelected = tagFilters.filter((tag) => !shortcutTagKeys.has(tag.toLowerCase()));
+  const pickerQuery = tagPickerSearch.trim().toLowerCase();
+  const pickerTags = collectUniqueTags([
+    ...visiblePool.flatMap((game) => game.tags ?? []),
+    ...visiblePool.flatMap((game) => game.customTags ?? []),
+  ])
+    .filter((tag) => !tagSelected(tagFilters, tag))
+    .filter((tag) => !pickerQuery || tag.toLowerCase().includes(pickerQuery))
+    .sort((left, right) => left.localeCompare(right));
+
+  function toggleTagFilter(tag: string) {
+    setTagFilters((prev) =>
+      tagSelected(prev, tag)
+        ? prev.filter((item) => item.toLowerCase() !== tag.toLowerCase())
+        : [...prev, tag],
+    );
   }
 
   function dropLeavingGame(gameId: number) {
@@ -402,10 +503,12 @@ export function GamePoolWorkspace({
       return;
     }
     void loadGroupGames(groupId);
+    void loadGamesPool(groupId);
     return () => {
       gamesGenRef.current += 1;
+      poolGenRef.current += 1;
     };
-  }, [hidden, groupId, view, loadGroupGames, reloadTick]);
+  }, [hidden, groupId, view, loadGroupGames, loadGamesPool, reloadTick]);
 
   useEffect(() => {
     if (hidden || groupId == null || view !== "upcoming") {
@@ -562,6 +665,7 @@ export function GamePoolWorkspace({
     }
     const updated = listItemFromDetail(result.data);
     setGroupGames((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
+    setGamesPool((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
     if (!gameMatchesCurrentFilters(updated)) {
       leaveGamesList(gameId);
     }
@@ -941,88 +1045,149 @@ export function GamePoolWorkspace({
                   Show dismissed: {showDismissed ? "on" : "off"}
                 </button>
               </div>
-              <div className="filter-row" data-testid="games-filters">
-                <button
-                  type="button"
-                  className={statusFilter === "" ? "chip active" : "chip"}
-                  aria-pressed={statusFilter === ""}
-                  data-testid="filter-status-all"
-                  onClick={() => setStatusFilter("")}
-                >
-                  All statuses
-                </button>
-                {GROUP_STATUSES.map((status) => (
+              <div className="filter-bar" data-testid="games-filters">
+                <div className="filter-group" data-testid="games-filter-status">
+                  <span className="filter-label">Group Status</span>
+                  {GROUP_STATUSES.map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
+                      aria-pressed={statusFilter === status}
+                      data-testid={`filter-status-${status}`}
+                      onClick={() => setStatusFilter((prev) => (prev === status ? "" : status))}
+                    >
+                      {formatDomainLabel(status)}
+                    </button>
+                  ))}
                   <button
-                    key={status}
                     type="button"
-                    className={`${statusFilter === status ? "chip active" : "chip"} status-${status}`}
-                    aria-pressed={statusFilter === status}
-                    data-testid={`filter-status-${status}`}
-                    onClick={() => setStatusFilter(status)}
+                    className={statusFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={statusFilter === "unset"}
+                    data-testid="filter-status-unset"
+                    onClick={() => setStatusFilter((prev) => (prev === "unset" ? "" : "unset"))}
                   >
-                    {formatDomainLabel(status)}
+                    Untracked
                   </button>
-                ))}
-                <button
-                  type="button"
-                  className={statusFilter === "unset" ? "chip active" : "chip"}
-                  aria-pressed={statusFilter === "unset"}
-                  data-testid="filter-status-unset"
-                  onClick={() => setStatusFilter("unset")}
-                >
-                  Untracked
-                </button>
-                <button
-                  type="button"
-                  className={interestFilter === "" ? "chip active" : "chip"}
-                  aria-pressed={interestFilter === ""}
-                  data-testid="filter-interest-all"
-                  onClick={() => setInterestFilter("")}
-                >
-                  All Standing Interest
-                </button>
-                {STANDING_INTERESTS.map((interest) => (
+                </div>
+                <div className="filter-group" data-testid="games-filter-interest">
+                  <span className="filter-label">Standing Interest</span>
+                  {STANDING_INTERESTS.map((interest) => (
+                    <button
+                      key={interest}
+                      type="button"
+                      className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
+                      aria-pressed={interestFilter === interest}
+                      data-testid={`filter-interest-${interest}`}
+                      onClick={() =>
+                        setInterestFilter((prev) => (prev === interest ? "" : interest))
+                      }
+                    >
+                      {formatDomainLabel(interest)}
+                    </button>
+                  ))}
                   <button
-                    key={interest}
                     type="button"
-                    className={`${interestFilter === interest ? "chip active" : "chip"} interest-${interest}`}
-                    aria-pressed={interestFilter === interest}
-                    data-testid={`filter-interest-${interest}`}
-                    onClick={() => setInterestFilter(interest)}
+                    className={interestFilter === "unset" ? "chip active" : "chip"}
+                    aria-pressed={interestFilter === "unset"}
+                    data-testid="filter-interest-unset"
+                    onClick={() => setInterestFilter("unset")}
                   >
-                    {formatDomainLabel(interest)}
+                    Unset
                   </button>
-                ))}
-                <button
-                  type="button"
-                  className={interestFilter === "unset" ? "chip active" : "chip"}
-                  aria-pressed={interestFilter === "unset"}
-                  data-testid="filter-interest-unset"
-                  onClick={() => setInterestFilter("unset")}
-                >
-                  Unset
-                </button>
-                <button
-                  type="button"
-                  className={tagFilter === "" ? "chip active" : "chip"}
-                  aria-pressed={tagFilter === ""}
-                  data-testid="filter-tag-all"
-                  onClick={() => setTagFilter("")}
-                >
-                  All tags
-                </button>
-                {customTagChoices.map((tag) => (
                   <button
-                    key={tag}
                     type="button"
-                    className={tagFilter === tag ? "chip active" : "chip"}
-                    aria-pressed={tagFilter === tag}
-                    data-testid={`filter-tag-${tag}`}
-                    onClick={() => setTagFilter(tag)}
+                    className="chip"
+                    data-testid="filter-interest-unset-count"
+                    onClick={() => setInterestFilter("unset")}
                   >
-                    {tag}
+                    {unsetCount} unset
                   </button>
-                ))}
+                </div>
+                <div className="filter-group" data-testid="games-filter-mode">
+                  <span className="filter-label">Mode</span>
+                  <button
+                    type="button"
+                    className={modeFilter === "coop" ? "chip active" : "chip"}
+                    aria-pressed={modeFilter === "coop"}
+                    data-testid="filter-mode-coop"
+                    onClick={() => setModeFilter((prev) => (prev === "coop" ? "" : "coop"))}
+                  >
+                    Co-op
+                  </button>
+                  <button
+                    type="button"
+                    className={modeFilter === "pvp" ? "chip active" : "chip"}
+                    aria-pressed={modeFilter === "pvp"}
+                    data-testid="filter-mode-pvp"
+                    onClick={() => setModeFilter((prev) => (prev === "pvp" ? "" : "pvp"))}
+                  >
+                    PvP
+                  </button>
+                </div>
+                <div className="filter-group" data-testid="games-filter-tags">
+                  <span className="filter-label">Tags</span>
+                  {popularTags.map((tag) => (
+                    <button
+                      key={`popular-${tag}`}
+                      type="button"
+                      className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
+                      aria-pressed={tagSelected(tagFilters, tag)}
+                      data-testid={`filter-tag-${tag}`}
+                      onClick={() => toggleTagFilter(tag)}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                  {customTagChoices
+                    .filter(
+                      (tag) =>
+                        !popularTags.some((popular) => popular.toLowerCase() === tag.toLowerCase()),
+                    )
+                    .map((tag) => (
+                      <button
+                        key={`custom-${tag}`}
+                        type="button"
+                        className={tagSelected(tagFilters, tag) ? "chip active" : "chip"}
+                        aria-pressed={tagSelected(tagFilters, tag)}
+                        data-testid={`filter-tag-${tag}`}
+                        onClick={() => toggleTagFilter(tag)}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  {pickerOnlySelected.map((tag) => (
+                    <button
+                      key={`selected-${tag}`}
+                      type="button"
+                      className="chip active"
+                      data-testid={`filter-selected-tag-${tag}`}
+                      onClick={() => toggleTagFilter(tag)}
+                    >
+                      {tag} ×
+                    </button>
+                  ))}
+                  <input
+                    data-testid="games-tag-picker"
+                    value={tagPickerSearch}
+                    placeholder="Find a tag…"
+                    onChange={(event) => setTagPickerSearch(event.target.value)}
+                  />
+                  {pickerTags.map((tag) => (
+                    <button
+                      key={`option-${tag}`}
+                      type="button"
+                      className="chip"
+                      data-testid={`filter-tag-option-${tag}`}
+                      onClick={() => {
+                        toggleTagFilter(tag);
+                        setTagPickerSearch("");
+                      }}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
               </div>
             </>
           )}
