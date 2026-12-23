@@ -771,7 +771,6 @@ export function App() {
                 key={`finder:${user.id}:${activeGroup?.id ?? "no-group"}`}
                 userId={user.id}
                 activeGroup={activeGroup}
-                groupDetail={visibleGroupDetail}
                 hidden={showingFinderGame}
                 onOpenGame={(gameId) => {
                   if (activeGroup) {
