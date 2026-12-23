@@ -222,7 +222,7 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 		if !strings.Contains(r.URL.Query().Get("where"), "Steam_AppID") {
 			t.Errorf("query=%s", r.URL.RawQuery)
 		}
-		_, _ = w.Write([]byte(`[{"Page":"Deep Rock Galactic","Steam AppID":[548430],"Modes":["Singleplayer"," Multiplayer"],"Online":"true","Online players":4,"Cover URL":"https://images.pcgamingwiki.com/drg.png","Genres":["FPS"],"Released":["2020-05-13"],"Developers":["Ghost Ship Games"],"Publishers":["Coffee Stain Publishing"]}]`))
+		_, _ = w.Write([]byte(`[{"Page":"Deep Rock Galactic","Steam AppID":[548430],"Modes":["Singleplayer"," Multiplayer"],"Online":"true","Online players":4,"Cover URL":"https://images.pcgamingwiki.com/drg.png","Genres":["FPS"],"Released":["2020-05-13"],"Developers":["Company:Ghost Ship Games"],"Publishers":["Company:Coffee Stain Studios"]}]`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -243,7 +243,7 @@ func TestPCGamingWikiCargoExportBatch(t *testing.T) {
 	if rec.Developer != "Ghost Ship Games" {
 		t.Fatalf("developer=%q", rec.Developer)
 	}
-	if rec.Publisher != "Coffee Stain Publishing" {
+	if rec.Publisher != "Coffee Stain Studios" {
 		t.Fatalf("publisher=%q", rec.Publisher)
 	}
 }

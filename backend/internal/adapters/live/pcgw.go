@@ -120,10 +120,10 @@ func (p *PCGamingWikiProvider) Fetch(ctx context.Context, games []ports.GameRef)
 	for _, row := range mpRows {
 		rec := byPage[row.Page]
 		if rec.Developer == "" {
-			rec.Developer = strings.Join(parseStringList(row.Developers), ", ")
+			rec.Developer = joinCompanies(row.Developers)
 		}
 		if rec.Publisher == "" {
-			rec.Publisher = strings.Join(parseStringList(row.Publishers), ", ")
+			rec.Publisher = joinCompanies(row.Publishers)
 		}
 		applyPCGWMultiplayer(&rec, row)
 		byPage[row.Page] = rec
@@ -355,8 +355,8 @@ func pcgwRecord(row pcgwRow) ports.SourceRecord {
 		CoverURL:    strings.TrimSpace(row.CoverURL),
 		Genres:      parseStringList(row.Genres),
 		ReleaseDate: firstDate(row.Released),
-		Developer:   strings.Join(parseStringList(row.Developers), ", "),
-		Publisher:   strings.Join(parseStringList(row.Publishers), ", "),
+		Developer:   joinCompanies(row.Developers),
+		Publisher:   joinCompanies(row.Publishers),
 		Modes:       pcgwModes(row.Modes),
 	}
 	if rec.CoverURL != "" && strings.HasPrefix(rec.CoverURL, "//") {
@@ -484,6 +484,18 @@ func parsePlayerCount(raw json.RawMessage) *int {
 		}
 	}
 	return nil
+}
+
+func joinCompanies(raw json.RawMessage) string {
+	items := parseStringList(raw)
+	names := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.TrimSpace(strings.TrimPrefix(item, "Company:"))
+		if item != "" {
+			names = append(names, item)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 func parseStringList(raw json.RawMessage) []string {
