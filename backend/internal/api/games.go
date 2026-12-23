@@ -94,14 +94,6 @@ type GroupGameListItem struct {
 	StandingInterest      *string              `json:"standingInterest,omitempty"`
 	CustomTags            []string             `json:"customTags"`
 	RecentTransition      *StageTransitionBody `json:"recentTransition,omitempty"`
-	coopCap               *int
-	onlineCap             *int
-	lanCap                *int
-	localCap              *int
-	coopCapSource         string
-	onlineCapSource       string
-	lanCapSource          string
-	localCapSource        string
 }
 
 // StageTransitionBody is the latest automatic Release Stage change for a Game.
@@ -164,52 +156,21 @@ func (s *Server) listGroupGames(ctx context.Context, in *listGroupGamesInput) (*
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.groupGameItems(ctx, user.ID, in.ID)
+	rows, err := s.loadGroupGamePool(ctx, user.ID, in.ID)
 	if err != nil {
 		return nil, err
 	}
-	query := strings.ToLower(strings.TrimSpace(in.Q))
 	status := strings.ToLower(strings.TrimSpace(in.Status))
-	interest := strings.ToLower(strings.TrimSpace(in.Interest))
-	tags := gamesListTags(in.Tags, in.Tag)
-	mode := strings.ToLower(strings.TrimSpace(in.Mode))
-	showDismissed := in.ShowDismissed || status == "dismissed"
-	out := make([]GroupGameListItem, 0, len(items))
-	for _, item := range items {
-		if in.NeedsInfo {
-			if item.SinglePlayerOnly || item.Cap.Value != nil {
-				continue
-			}
-			if item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
-				continue
-			}
-			out = append(out, item)
-			continue
-		}
-		if !in.IncludeSinglePlayer && item.SinglePlayerOnly {
-			continue
-		}
-		if query != "" && !strings.Contains(strings.ToLower(item.Name), query) {
-			continue
-		}
-		if !showDismissed && item.GroupStatus != nil && *item.GroupStatus == "dismissed" {
-			continue
-		}
-		if status != "" && !matchesOptionalFilter(item.GroupStatus, status) {
-			continue
-		}
-		if interest != "" && !matchesOptionalFilter(item.StandingInterest, interest) {
-			continue
-		}
-		if (mode == "coop" || mode == "pvp") && !finderModeOK(item, mode) {
-			continue
-		}
-		if !finderTagsOK(item, tags) {
-			continue
-		}
-		out = append(out, item)
-	}
-	return &listGroupGamesOutput{Body: out}, nil
+	return &listGroupGamesOutput{Body: filterGroupGames(rows, groupGamesFilter{
+		query:               strings.ToLower(strings.TrimSpace(in.Q)),
+		includeSinglePlayer: in.IncludeSinglePlayer,
+		status:              status,
+		interest:            strings.ToLower(strings.TrimSpace(in.Interest)),
+		tags:                gamesListTags(in.Tags, in.Tag),
+		mode:                strings.ToLower(strings.TrimSpace(in.Mode)),
+		showDismissed:       in.ShowDismissed || status == "dismissed",
+		needsInfo:           in.NeedsInfo,
+	})}, nil
 }
 
 func gamesListTags(tagsCSV, alias string) []string {
@@ -516,7 +477,7 @@ func (s *Server) userOwnershipSets(ctx context.Context, userID int64) (map[int64
 func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameDetailBody {
 	resolved := resolveGame(row, corr)
 	return GroupGameDetailBody{
-		GroupGameListItem: groupGameFromRow(row, corr, owners, ownedByMe, manual),
+		GroupGameListItem: groupGameListItem(row, resolved, owners, ownedByMe, manual),
 		Description:       resolved.Description,
 		Sources: []SourceBreakdownBody{
 			{Source: metadata.SourcePCGamingWiki, Record: metadata.ParseRecord(nullString(row.SourcePcgamingwiki))},
@@ -539,11 +500,10 @@ func groupGameDetail(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owner
 	}
 }
 
-func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameListItem {
+func groupGameListItem(row gendb.Game, resolved metadata.Resolved, owners []GameOwnerBody, ownedByMe, manual bool) GroupGameListItem {
 	if owners == nil {
 		owners = []GameOwnerBody{}
 	}
-	resolved := resolveGame(row, corr)
 	item := GroupGameListItem{
 		ID:                    row.ID,
 		Name:                  row.Name,
@@ -567,14 +527,6 @@ func groupGameFromRow(row gendb.Game, corr *gendb.GetMetadataCorrectionRow, owne
 		EnrichmentStatus: row.EnrichmentStatus,
 		OwnedByMe:        ownedByMe,
 		ManualOwnedByMe:  manual,
-		coopCap:          resolved.OnlineCoopMax,
-		onlineCap:        resolved.OnlineMax,
-		lanCap:           resolved.LanMax,
-		localCap:         resolved.LocalMax,
-		coopCapSource:    resolved.OnlineCoopSource,
-		onlineCapSource:  resolved.OnlineMaxSource,
-		lanCapSource:     resolved.LanMaxSource,
-		localCapSource:   resolved.LocalMaxSource,
 	}
 	if item.CoverURL == "" {
 		item.CoverURL = row.CoverUrl

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/Verdant-Kernel/groop/backend/internal/metadata"
 )
 
 func (s *Server) registerSessionFinder(api huma.API) {
@@ -110,7 +112,7 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 	}
 	tags := splitCSV(in.Tags)
 
-	items, err := s.groupGameItems(ctx, user.ID, in.ID)
+	rows, err := s.loadGroupGamePool(ctx, user.ID, in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -134,12 +136,13 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 		return nil, err
 	}
 
-	out := make([]SessionFinderItem, 0, len(items))
-	for _, item := range items {
-		if !finderModeOK(item, mode) {
+	out := make([]SessionFinderItem, 0, len(rows))
+	for _, row := range rows {
+		item := row.item
+		if !finderModeOK(row.facts, mode) {
 			continue
 		}
-		if !finderCapOK(item, mode, playerCount, in.IncludeUnknownPlayerCount) {
+		if !finderCapOK(row.facts, mode, playerCount, in.IncludeUnknownPlayerCount) {
 			continue
 		}
 		if !finderStatusOK(item, statuses, in.ExcludePlaying, in.ExcludePlayed, in.ShowDismissed) {
@@ -154,7 +157,7 @@ func (s *Server) listSessionFinder(ctx context.Context, in *sessionFinderInput) 
 			continue
 		}
 		keen, okay, pass := rosterInterestCounts(byGame[item.ID], roster)
-		item.Cap = finderModeCap(item, mode)
+		item.Cap = finderModeCapBody(row.facts, mode)
 		finderItem := SessionFinderItem{
 			GroupGameListItem: item,
 			RosterSize:        len(roster),
@@ -222,84 +225,17 @@ func (s *Server) finderRoster(ctx context.Context, groupID int64, raw string) ([
 	return roster, nil
 }
 
-func finderModeOK(item GroupGameListItem, mode string) bool {
+func finderModeOK(facts metadata.Resolved, mode string) bool {
 	switch mode {
 	case "singleplayer":
-		return item.SinglePlayerOnly
+		return facts.SinglePlayerOnly
 	case "coop":
-		return !item.SinglePlayerOnly && (item.MultiplayerViaMod || hasPlayMode(item.Modes, "coop", "co-op"))
+		return !facts.SinglePlayerOnly && (facts.MultiplayerViaMod || hasPlayMode(facts.Modes, "coop", "co-op"))
 	case "pvp":
-		return !item.SinglePlayerOnly && hasPlayMode(item.Modes, "pvp", "competitive")
+		return !facts.SinglePlayerOnly && hasPlayMode(facts.Modes, "pvp", "competitive")
 	default:
-		return !item.SinglePlayerOnly
+		return !facts.SinglePlayerOnly
 	}
-}
-
-func finderCapOK(item GroupGameListItem, mode string, playerCount int, includeUnknown bool) bool {
-	if mode == "singleplayer" {
-		return true
-	}
-	cap := finderCapValue(item, mode)
-	if cap == nil {
-		return includeUnknown
-	}
-	return *cap >= playerCount
-}
-
-func finderCapValue(item GroupGameListItem, mode string) *int {
-	switch mode {
-	case "coop":
-		if item.coopCap != nil {
-			return item.coopCap
-		}
-		if item.MultiplayerViaMod || hasPlayMode(item.Modes, "coop", "co-op") {
-			return maxCap(item.onlineCap, item.lanCap, item.localCap, item.Cap.Value)
-		}
-		return item.Cap.Value
-	case "pvp":
-		if item.onlineCap != nil {
-			return item.onlineCap
-		}
-		return maxCap(item.lanCap, item.localCap, item.Cap.Value)
-	default:
-		return maxCap(item.coopCap, item.onlineCap, item.lanCap, item.localCap, item.Cap.Value)
-	}
-}
-
-func finderModeCap(item GroupGameListItem, mode string) GameCapBody {
-	value := finderCapValue(item, mode)
-	if value == nil {
-		return item.Cap
-	}
-	if item.Cap.Value != nil && *item.Cap.Value == *value {
-		return item.Cap
-	}
-	if item.coopCap != nil && *item.coopCap == *value {
-		return GameCapBody{Value: item.coopCap, Source: item.coopCapSource, Kind: "co-op"}
-	}
-	if item.onlineCap != nil && *item.onlineCap == *value {
-		return GameCapBody{Value: item.onlineCap, Source: item.onlineCapSource, Kind: "multiplayer"}
-	}
-	if item.lanCap != nil && *item.lanCap == *value {
-		return GameCapBody{Value: item.lanCap, Source: item.lanCapSource, Kind: "LAN"}
-	}
-	if item.localCap != nil && *item.localCap == *value {
-		return GameCapBody{Value: item.localCap, Source: item.localCapSource, Kind: "local"}
-	}
-	return item.Cap
-}
-
-func maxCap(values ...*int) *int {
-	var best *int
-	for _, value := range values {
-		if value == nil {
-			continue
-		}
-		if best == nil || *value > *best {
-			best = value
-		}
-	}
-	return best
 }
 
 func finderStatusOK(item GroupGameListItem, statuses []string, excludePlaying, excludePlayed, showDismissed bool) bool {
