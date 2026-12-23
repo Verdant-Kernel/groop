@@ -52,6 +52,7 @@ This repository is a single-repo full-stack web application designed for autonom
   - `frontend/src/api/gen/**` (owned by `@hey-api/openapi-ts`)
   - Whenever you change SQL queries or Go API handlers/schemas, run `make gen` immediately.
 - **Definition of Done**: No task is complete until `make check` exits with code `0`.
+- **UI work**: Read `docs/design.md` and reuse `frontend/src/ui.tsx` (`SearchField`) before adding a control.
 - **Setup wizards**: If the ticket adds a human-only secret, dashboard, or production mount, the same PR commits a `/wizard` script. See `docs/agents/wizards.md`.
 - **Keep Domain Scope Minimal During Bootstrap**: Do not invent complex domain tables or business logic during initial scaffolding. Stick to core infrastructure tables (`users`, `user_identities`, `sync_runs`) and health/auth/example endpoints until domain requirements are specified.
 
@@ -121,7 +122,7 @@ Create a root `Makefile` implementing these exact targets:
 - `make gen`:
   1. `cd backend && sqlc generate`
   2. `cd backend && go run ./cmd/server openapi > openapi.json`
-  3. `cd frontend && bunx @hey-api/openapi-ts`
+  3. `cd frontend && ./node_modules/.bin/openapi-ts` (requires `make install`; `make gen` fails if the pinned binary is missing)
 - `make check`:
   1. Runs `make gen`
   2. Backend checks: `cd backend && sqlc vet && golangci-lint run && go test -race ./...`
