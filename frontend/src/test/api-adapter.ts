@@ -288,6 +288,41 @@ function catalogGames(): GroupGameListItem[] {
   ];
 }
 
+function gamesListTags(tagsCSV: string | null, alias: string | null): string[] {
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (const part of (tagsCSV ?? "").split(",")) {
+    const value = part.trim().toLowerCase();
+    if (!value || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    tags.push(value);
+  }
+  const one = (alias ?? "").trim().toLowerCase();
+  if (one && !seen.has(one)) {
+    tags.push(one);
+  }
+  return tags;
+}
+
+function gamesModeOK(game: GroupGameListItem, mode: string): boolean {
+  const modes = game.modes ?? [];
+  const hasMode = (...wants: string[]) =>
+    modes.some((item) => wants.some((want) => item.trim().toLowerCase() === want));
+  if (mode === "coop") {
+    return !game.singlePlayerOnly && (Boolean(game.multiplayerViaMod) || hasMode("coop", "co-op"));
+  }
+  return !game.singlePlayerOnly && hasMode("pvp", "competitive");
+}
+
+function gameHasListTag(game: GroupGameListItem, want: string): boolean {
+  return (
+    (game.customTags ?? []).some((tag) => tag.toLowerCase() === want) ||
+    (game.tags ?? []).some((tag) => tag.toLowerCase() === want)
+  );
+}
+
 function amongUsListItem(status?: string): GroupGameListItem {
   return {
     id: 20,
@@ -978,28 +1013,42 @@ export function installTestApiAdapter(options?: TestApiSeedOptions): InstalledTe
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status") ?? "";
       const interest = url.searchParams.get("interest") ?? "";
-      const tag = url.searchParams.get("tag") ?? "";
+      const mode = (url.searchParams.get("mode") ?? "").trim().toLowerCase();
+      const tags = gamesListTags(url.searchParams.get("tags"), url.searchParams.get("tag"));
       const showDismissed =
         url.searchParams.get("showDismissed") === "true" || status === "dismissed";
-      const games = listedGames(groupId, currentUser)
-        .filter((game) => {
-          if (needsInfo) {
-            return !game.singlePlayerOnly && !game.cap.value && game.groupStatus !== "dismissed";
-          }
-          return includeSP || !game.singlePlayerOnly;
-        })
-        .filter((game) => !q || game.name.toLowerCase().includes(q))
-        .filter((game) => showDismissed || game.groupStatus !== "dismissed")
-        .filter(
-          (game) =>
-            !status || (status === "unset" ? !game.groupStatus : game.groupStatus === status),
-        )
-        .filter(
-          (game) =>
-            !interest ||
-            (interest === "unset" ? !game.standingInterest : game.standingInterest === interest),
-        )
-        .filter((game) => !tag || (game.customTags ?? []).includes(tag));
+      const games = listedGames(groupId, currentUser).filter((game) => {
+        if (needsInfo) {
+          return !game.singlePlayerOnly && !game.cap.value && game.groupStatus !== "dismissed";
+        }
+        if (!includeSP && game.singlePlayerOnly) {
+          return false;
+        }
+        if (q && !game.name.toLowerCase().includes(q)) {
+          return false;
+        }
+        if (!showDismissed && game.groupStatus === "dismissed") {
+          return false;
+        }
+        if (
+          status &&
+          (status === "unset" ? Boolean(game.groupStatus) : game.groupStatus !== status)
+        ) {
+          return false;
+        }
+        if (
+          interest &&
+          (interest === "unset"
+            ? Boolean(game.standingInterest)
+            : game.standingInterest !== interest)
+        ) {
+          return false;
+        }
+        if ((mode === "coop" || mode === "pvp") && !gamesModeOK(game, mode)) {
+          return false;
+        }
+        return tags.every((tag) => gameHasListTag(game, tag));
+      });
       const body: ListGroupGamesResponses[200] = games;
       return jsonResponse(200, body);
     }
