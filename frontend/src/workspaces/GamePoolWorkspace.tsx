@@ -68,6 +68,45 @@ function omitDraft<T>(prev: Record<number, T>, gameId: number): Record<number, T
   return next;
 }
 
+const GAME_ROW_LEAVE_MS = 180;
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function listItemFromDetail(detail: GroupGameDetailBody): GroupGameListItem {
+  return {
+    cap: detail.cap,
+    coverUrl: detail.coverUrl,
+    customTags: detail.customTags,
+    enrichmentStatus: detail.enrichmentStatus,
+    freeToPlay: detail.freeToPlay,
+    groupStatus: detail.groupStatus,
+    id: detail.id,
+    manualOwnedByMe: detail.manualOwnedByMe,
+    modNote: detail.modNote,
+    modes: detail.modes,
+    modesSource: detail.modesSource,
+    multiplayerViaMod: detail.multiplayerViaMod,
+    name: detail.name,
+    ownedByMe: detail.ownedByMe,
+    ownerCount: detail.ownerCount,
+    owners: detail.owners,
+    recentTransition: detail.recentTransition,
+    releaseDate: detail.releaseDate,
+    releaseStage: detail.releaseStage,
+    singleCopyFriendsPass: detail.singleCopyFriendsPass,
+    singlePlayerOnly: detail.singlePlayerOnly,
+    standingInterest: detail.standingInterest,
+    steamAppId: detail.steamAppId,
+    tags: detail.tags,
+  };
+}
+
 export function GamePoolWorkspace({
   activeGroup,
   view,
@@ -107,8 +146,10 @@ export function GamePoolWorkspace({
   const [correctionViaMod, setCorrectionViaMod] = useState(false);
   const [correctionModNote, setCorrectionModNote] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const [leavingGameIds, setLeavingGameIds] = useState<number[]>([]);
   const mountedRef = useRef(false);
   const gamesGenRef = useRef(0);
+  const leaveTimersRef = useRef<Record<number, number>>({});
   const upcomingGenRef = useRef(0);
   const needsInfoGenRef = useRef(0);
   const detailGenRef = useRef(0);
@@ -154,6 +195,11 @@ export function GamePoolWorkspace({
           return;
         }
         if (result.data) {
+          for (const timer of Object.values(leaveTimersRef.current)) {
+            window.clearTimeout(timer);
+          }
+          leaveTimersRef.current = {};
+          setLeavingGameIds([]);
           setGroupGames(result.data);
           const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
           if (!statusFilter && !interestFilter && !tagFilter) {
@@ -243,8 +289,67 @@ export function GamePoolWorkspace({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      for (const timer of Object.values(leaveTimersRef.current)) {
+        window.clearTimeout(timer);
+      }
+      leaveTimersRef.current = {};
     };
   }, []);
+
+  function gameMatchesCurrentFilters(game: GroupGameListItem) {
+    const q = gamesSearch.trim().toLowerCase();
+    if (q && !game.name.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (!showSinglePlayer && game.singlePlayerOnly) {
+      return false;
+    }
+    const dismissedVisible = showDismissed || statusFilter === "dismissed";
+    if (!dismissedVisible && game.groupStatus === "dismissed") {
+      return false;
+    }
+    if (statusFilter === "unset") {
+      if (game.groupStatus) {
+        return false;
+      }
+    } else if (statusFilter && game.groupStatus !== statusFilter) {
+      return false;
+    }
+    if (interestFilter === "unset") {
+      if (game.standingInterest) {
+        return false;
+      }
+    } else if (interestFilter && game.standingInterest !== interestFilter) {
+      return false;
+    }
+    if (tagFilter && !(game.customTags ?? []).includes(tagFilter)) {
+      return false;
+    }
+    return true;
+  }
+
+  function dropLeavingGame(gameId: number) {
+    setGroupGames((prev) => prev.filter((game) => game.id !== gameId));
+    setLeavingGameIds((prev) => prev.filter((id) => id !== gameId));
+    delete leaveTimersRef.current[gameId];
+  }
+
+  function leaveGamesList(gameId: number) {
+    if (prefersReducedMotion()) {
+      dropLeavingGame(gameId);
+      return;
+    }
+    setLeavingGameIds((prev) => (prev.includes(gameId) ? prev : [...prev, gameId]));
+    if (leaveTimersRef.current[gameId] != null) {
+      return;
+    }
+    leaveTimersRef.current[gameId] = window.setTimeout(() => {
+      if (!mountedRef.current) {
+        return;
+      }
+      dropLeavingGame(gameId);
+    }, GAME_ROW_LEAVE_MS);
+  }
 
   useEffect(() => {
     if (hidden || groupId == null || view !== "games") {
@@ -391,6 +496,29 @@ export function GamePoolWorkspace({
     }
     applyOpenGame(selectedGame.id, result.data);
     await reloadAfterChange(selectedGame.id);
+  }
+
+  async function handleRowStandingInterest(
+    gameId: number,
+    interest: UpdateStandingInterestInputBodyWritable["interest"] | null,
+  ) {
+    if (groupId == null) {
+      return;
+    }
+    onErrorRef.current(null);
+    const result = await setOrClearStandingInterest(groupId, gameId, interest);
+    if (!mountedRef.current) {
+      return;
+    }
+    if (!result.data) {
+      onErrorRef.current(errorDetail(result.error, "Could not update Standing Interest"));
+      return;
+    }
+    const updated = listItemFromDetail(result.data);
+    setGroupGames((prev) => prev.map((game) => (game.id === gameId ? updated : game)));
+    if (!gameMatchesCurrentFilters(updated)) {
+      leaveGamesList(gameId);
+    }
   }
 
   async function handleAddCustomTag() {
@@ -1136,10 +1264,17 @@ export function GamePoolWorkspace({
               ) : groupGames.length > 0 ? (
                 <ul className="games-list" data-testid="games-list">
                   {groupGames.map((game) => (
-                    <li key={game.id}>
+                    <li
+                      key={game.id}
+                      className={
+                        leavingGameIds.includes(game.id)
+                          ? "game-row games-catalog-row leaving"
+                          : "game-row games-catalog-row"
+                      }
+                    >
                       <button
                         type="button"
-                        className="game-row"
+                        className="game-open"
                         data-testid={`game-row-${game.id}`}
                         onClick={() => void openGame(game.id)}
                       >
@@ -1195,6 +1330,30 @@ export function GamePoolWorkspace({
                           </span>
                         </span>
                       </button>
+                      <span className="game-interest-actions">
+                        {STANDING_INTERESTS.map((interest) => (
+                          <button
+                            key={interest}
+                            type="button"
+                            className={`chip interest-${interest}${game.standingInterest === interest ? " active" : ""}`}
+                            aria-pressed={game.standingInterest === interest}
+                            data-testid={`game-row-${interest}-${game.id}`}
+                            onClick={() => void handleRowStandingInterest(game.id, interest)}
+                          >
+                            {formatDomainLabel(interest)}
+                          </button>
+                        ))}
+                        {game.standingInterest ? (
+                          <button
+                            type="button"
+                            className="chip"
+                            data-testid={`game-row-clear-interest-${game.id}`}
+                            onClick={() => void handleRowStandingInterest(game.id, null)}
+                          >
+                            Clear
+                          </button>
+                        ) : null}
+                      </span>
                     </li>
                   ))}
                 </ul>
