@@ -173,6 +173,59 @@ test("remounting DiscoverWorkspace by Group id clears hits and annotations", asy
   expect((screen.getByTestId("discover-q") as HTMLInputElement).value).toBe("");
 });
 
+test("late Discover Track after a Group switch does not change the new Group Needs Info count or error", async () => {
+  const installed = install({ groups: twoGroups });
+  const { rerender } = render(<Host activeGroup={groupOne} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("view-discover")).toBeDefined();
+  });
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "among" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-1942")).toBeDefined();
+  });
+  fireEvent.click(screen.getByTestId("discover-track-watching-1942"));
+  await waitFor(() => {
+    expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  });
+
+  fireEvent.change(screen.getByTestId("discover-q"), { target: { value: "valheim" } });
+  fireEvent.click(screen.getByTestId("discover-search"));
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-row-136625")).toBeDefined();
+  });
+
+  const trackCountBefore = installed.requests.filter(
+    (request) => request.method === "POST" && request.path === "/api/groups/1/discover/track",
+  ).length;
+  const releaseTrack = installed.hold(
+    (request) => request.method === "POST" && request.path === "/api/groups/1/discover/track",
+  );
+  fireEvent.click(screen.getByTestId("discover-track-watching-136625"));
+  await waitFor(() => {
+    expect(
+      installed.requests.filter(
+        (request) => request.method === "POST" && request.path === "/api/groups/1/discover/track",
+      ).length,
+    ).toBe(trackCountBefore + 1);
+  });
+
+  rerender(<Host activeGroup={groupTwo} />);
+  await waitFor(() => {
+    expect(screen.getByTestId("discover-empty")).toBeDefined();
+  });
+  expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  expect(screen.queryByTestId("workspace-error")).toBeNull();
+
+  releaseTrack();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 30);
+  });
+  expect(screen.getByTestId("needs-info-count").textContent).toBe("1");
+  expect(screen.queryByTestId("workspace-error")).toBeNull();
+});
+
 test("hiding Discover and showing it again keeps the last search", async () => {
   install();
   const { rerender } = render(<Host activeGroup={groupOne} />);
