@@ -17,6 +17,7 @@ import type {
   GroupGameDetailBody,
   GroupGameListItem,
   GroupListItem,
+  ListGroupGamesData,
   UpdateGroupGameStatusInputBodyWritable,
   UpdateStandingInterestInputBodyWritable,
 } from "../api/gen/types.gen";
@@ -75,6 +76,41 @@ function prefersReducedMotion() {
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function gamesListTags(tagsCSV: string | undefined, alias: string | undefined): string[] {
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (const part of (tagsCSV ?? "").split(",")) {
+    const value = part.trim().toLowerCase();
+    if (!value || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    tags.push(value);
+  }
+  const one = (alias ?? "").trim().toLowerCase();
+  if (one && !seen.has(one)) {
+    tags.push(one);
+  }
+  return tags;
+}
+
+function gamesModeOK(game: GroupGameListItem, mode: string): boolean {
+  const modes = game.modes ?? [];
+  const hasMode = (...wants: string[]) =>
+    modes.some((item) => wants.some((want) => item.trim().toLowerCase() === want));
+  if (mode === "coop") {
+    return !game.singlePlayerOnly && (Boolean(game.multiplayerViaMod) || hasMode("coop", "co-op"));
+  }
+  return !game.singlePlayerOnly && hasMode("pvp", "competitive");
+}
+
+function gameHasListTag(game: GroupGameListItem, want: string): boolean {
+  return (
+    (game.customTags ?? []).some((tag) => tag.toLowerCase() === want) ||
+    (game.tags ?? []).some((tag) => tag.toLowerCase() === want)
   );
 }
 
@@ -175,21 +211,26 @@ export function GamePoolWorkspace({
     return !mountedRef.current || genRef.current !== gen;
   }
 
+  const currentGamesListQuery = useCallback((): NonNullable<ListGroupGamesData["query"]> => {
+    return {
+      q: gamesSearch || undefined,
+      includeSinglePlayer: showSinglePlayer,
+      status: statusFilter || undefined,
+      interest: interestFilter || undefined,
+      tag: tagFilter || undefined,
+      showDismissed,
+    };
+  }, [gamesSearch, showSinglePlayer, statusFilter, interestFilter, tagFilter, showDismissed]);
+
   const loadGroupGames = useCallback(
     async (id: number) => {
       const gen = ++gamesGenRef.current;
       setGamesLoading(true);
       try {
+        const query = currentGamesListQuery();
         const result = await listGroupGames({
           path: { id },
-          query: {
-            q: gamesSearch || undefined,
-            includeSinglePlayer: showSinglePlayer,
-            status: statusFilter || undefined,
-            interest: interestFilter || undefined,
-            tag: tagFilter || undefined,
-            showDismissed,
-          },
+          query,
         });
         if (stale(gamesGenRef, gen)) {
           return;
@@ -202,7 +243,7 @@ export function GamePoolWorkspace({
           setLeavingGameIds([]);
           setGroupGames(result.data);
           const tags = [...new Set(result.data.flatMap((game) => game.customTags ?? []))].sort();
-          if (!statusFilter && !interestFilter && !tagFilter) {
+          if (!query.status && !query.interest && !query.tag) {
             setKnownCustomTags(tags);
           } else {
             setKnownCustomTags((prev) => [...new Set([...prev, ...tags])].sort());
@@ -219,7 +260,7 @@ export function GamePoolWorkspace({
         }
       }
     },
-    [gamesSearch, showSinglePlayer, statusFilter, interestFilter, tagFilter, showDismissed],
+    [currentGamesListQuery],
   );
 
   const loadUpcoming = useCallback(async (id: number) => {
@@ -297,35 +338,40 @@ export function GamePoolWorkspace({
   }, []);
 
   function gameMatchesCurrentFilters(game: GroupGameListItem) {
-    const q = gamesSearch.trim().toLowerCase();
+    const query = currentGamesListQuery();
+    const q = (query.q ?? "").trim().toLowerCase();
     if (q && !game.name.toLowerCase().includes(q)) {
       return false;
     }
-    if (!showSinglePlayer && game.singlePlayerOnly) {
+    if (!query.includeSinglePlayer && game.singlePlayerOnly) {
       return false;
     }
-    const dismissedVisible = showDismissed || statusFilter === "dismissed";
+    const status = (query.status ?? "").trim().toLowerCase();
+    const dismissedVisible = Boolean(query.showDismissed) || status === "dismissed";
     if (!dismissedVisible && game.groupStatus === "dismissed") {
       return false;
     }
-    if (statusFilter === "unset") {
+    if (status === "unset") {
       if (game.groupStatus) {
         return false;
       }
-    } else if (statusFilter && game.groupStatus !== statusFilter) {
+    } else if (status && game.groupStatus !== status) {
       return false;
     }
-    if (interestFilter === "unset") {
+    const interest = (query.interest ?? "").trim().toLowerCase();
+    if (interest === "unset") {
       if (game.standingInterest) {
         return false;
       }
-    } else if (interestFilter && game.standingInterest !== interestFilter) {
+    } else if (interest && game.standingInterest !== interest) {
       return false;
     }
-    if (tagFilter && !(game.customTags ?? []).includes(tagFilter)) {
+    const mode = (query.mode ?? "").trim().toLowerCase();
+    if ((mode === "coop" || mode === "pvp") && !gamesModeOK(game, mode)) {
       return false;
     }
-    return true;
+    const tags = gamesListTags(query.tags, query.tag);
+    return tags.every((tag) => gameHasListTag(game, tag));
   }
 
   function dropLeavingGame(gameId: number) {
