@@ -10,9 +10,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/Verdant-Kernel/groop/backend/internal/adapters/dev"
 	gendb "github.com/Verdant-Kernel/groop/backend/internal/db/gen"
-	"github.com/Verdant-Kernel/groop/backend/internal/ports"
+	"github.com/Verdant-Kernel/groop/backend/internal/steamaccount"
 )
 
 const (
@@ -21,7 +20,6 @@ const (
 	sourceManual         = "manual"
 	steamStateCookieName = "groop_steam_state"
 	steamStateTTL        = 10 * time.Minute
-	steamSyncCooldown    = 10 * time.Minute
 )
 
 func (s *Server) registerPlatform(api huma.API) {
@@ -203,10 +201,6 @@ func (s *Server) steamConnectStart(ctx context.Context, in *sessionInput) (*Redi
 	if !s.steamConfigured() {
 		return nil, huma.Error503ServiceUnavailable("Steam integration is not configured")
 	}
-	state, err := randomState()
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Steam connect failed")
-	}
 	returnBase := s.cfg.SteamReturnURL
 	if returnBase == "" {
 		returnBase = "http://localhost:3000/api/platform/steam/callback"
@@ -215,18 +209,13 @@ func (s *Server) steamConnectStart(ctx context.Context, in *sessionInput) (*Redi
 	if err != nil || returnURL.Scheme == "" || returnURL.Host == "" {
 		return nil, huma.Error500InternalServerError("invalid STEAM_RETURN_URL")
 	}
-	q := returnURL.Query()
-	q.Set("state", state)
-	returnURL.RawQuery = q.Encode()
-	realm := returnURL.Scheme + "://" + returnURL.Host
-
-	dest, err := s.steam.AuthorizationURL(returnURL.String(), realm)
+	started, err := s.steamLib.StartOpenID(returnURL.String())
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Steam connect failed")
+		return nil, mapSteamError(err, "Steam connect failed")
 	}
 	return &RedirectOutput{
-		Location:  dest,
-		SetCookie: []http.Cookie{steamStateCookie(state, s.secure)},
+		Location:  started.RedirectURL,
+		SetCookie: []http.Cookie{steamStateCookie(started.State, s.secure)},
 	}, nil
 }
 
@@ -238,25 +227,8 @@ func (s *Server) steamConnectCallback(ctx context.Context, in *SteamCallbackInpu
 	if !s.steamConfigured() {
 		return nil, huma.Error503ServiceUnavailable("Steam integration is not configured")
 	}
-	if !stateOK(in.State, in.StateCookie.Value) {
-		return nil, huma.Error400BadRequest("invalid steam state")
-	}
-	if !steamReturnToStateOK(in.rawQuery.Get("openid.return_to"), in.State, s.cfg.DevMode) {
-		return nil, huma.Error400BadRequest("invalid steam state")
-	}
-	if in.rawQuery.Get("openid.mode") != "id_res" {
-		return nil, huma.Error400BadRequest("Steam linking cancelled")
-	}
-	steamID, err := s.steam.VerifyOpenID(ctx, in.rawQuery)
-	if err != nil {
-		return nil, huma.Error502BadGateway("Steam verification failed")
-	}
-	displayName := steamID
-	if s.cfg.DevMode && steamID == dev.DevSteamSessionSentinel {
-		steamID, displayName = dev.SteamAccountForEmail(user.Email)
-	}
-	if _, err := s.connectAndSyncSteam(ctx, user.ID, steamID, displayName, true); err != nil {
-		return nil, err
+	if _, err := s.steamLib.FinishOpenID(ctx, user.ID, user.Email, in.State, in.StateCookie.Value, in.rawQuery); err != nil {
+		return nil, mapSteamError(err, "Steam link failed")
 	}
 	return &RedirectOutput{
 		Location:  "/?view=settings",
@@ -275,12 +247,11 @@ func (s *Server) devConnectSteam(ctx context.Context, in *sessionInput) (*platfo
 	if s.steam == nil {
 		return nil, huma.Error503ServiceUnavailable("Steam integration is not configured")
 	}
-	steamID, displayName := dev.SteamAccountForEmail(user.Email)
-	acct, err := s.connectAndSyncSteam(ctx, user.ID, steamID, displayName, false)
+	acct, err := s.steamLib.ConnectDEV(ctx, user.ID, user.Email)
 	if err != nil {
-		return nil, err
+		return nil, mapSteamError(err, "Steam link failed")
 	}
-	return &platformAccountOutput{Body: acct}, nil
+	return &platformAccountOutput{Body: platformAccountFromModule(acct)}, nil
 }
 
 func (s *Server) syncSteam(ctx context.Context, in *sessionInput) (*platformAccountOutput, error) {
@@ -291,215 +262,11 @@ func (s *Server) syncSteam(ctx context.Context, in *sessionInput) (*platformAcco
 	if s.steam == nil {
 		return nil, huma.Error503ServiceUnavailable("Steam integration is not configured")
 	}
-	acct, err := s.q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
-		UserID:   user.ID,
-		Provider: providerSteam,
-	})
+	acct, err := s.steamLib.Sync(ctx, user.ID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, huma.Error404NotFound("Steam Platform Account is not connected")
-		}
-		return nil, huma.Error500InternalServerError("platform lookup failed")
+		return nil, mapSteamError(err, "Steam sync failed")
 	}
-
-	now := s.now().UTC()
-	if nextAt := nextSteamSyncAt(acct.LastSyncedAt, acct.LastSyncStatus); nextAt != nil && now.Before(*nextAt) {
-		return nil, huma.Error429TooManyRequests("Steam sync is on a 10-minute cooldown")
-	}
-
-	if _, loaded := s.steamSyncing.LoadOrStore(user.ID, struct{}{}); loaded {
-		return nil, huma.Error429TooManyRequests("Steam sync is already in progress")
-	}
-	defer s.steamSyncing.Delete(user.ID)
-
-	lib, syncErr := s.steam.GetOwnedGames(ctx, acct.ExternalID)
-	if syncErr != nil {
-		_ = s.q.UpdatePlatformAccountSyncStatus(ctx, gendb.UpdatePlatformAccountSyncStatusParams{
-			LastSyncStatus: "error",
-			UserID:         user.ID,
-			Provider:       providerSteam,
-		})
-		return nil, huma.Error502BadGateway("Steam library sync failed")
-	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Steam sync failed")
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.q.WithTx(tx)
-
-	cur, err := q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
-		UserID:   user.ID,
-		Provider: providerSteam,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, huma.Error404NotFound("Steam Platform Account is not connected")
-		}
-		return nil, huma.Error500InternalServerError("Steam sync failed")
-	}
-	if cur.ExternalID != acct.ExternalID {
-		return nil, huma.Error409Conflict("Steam Platform Account changed during sync")
-	}
-
-	nowStr := s.now().UTC().Format(time.RFC3339)
-	body, err := persistSteamSyncTx(ctx, q, user.ID, cur.ExternalID, cur.DisplayName, nowStr, lib)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Steam sync failed")
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, huma.Error500InternalServerError("Steam sync failed")
-	}
-	s.enrichOwnedBatch(ctx, user.ID)
-	return &platformAccountOutput{Body: body}, nil
-}
-
-func (s *Server) connectAndSyncSteam(ctx context.Context, userID int64, steamID, displayName string, keepLinkOnSyncErr bool) (PlatformAccountBody, error) {
-	existingByExt, err := s.q.GetPlatformAccountByExternalID(ctx, gendb.GetPlatformAccountByExternalIDParams{
-		Provider:   providerSteam,
-		ExternalID: steamID,
-	})
-	if err == nil && existingByExt.UserID != userID {
-		return PlatformAccountBody{}, huma.Error409Conflict("Steam Platform Account is already linked to another User")
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-	}
-
-	if _, loaded := s.steamSyncing.LoadOrStore(userID, struct{}{}); loaded {
-		return PlatformAccountBody{}, huma.Error429TooManyRequests("Steam sync is already in progress")
-	}
-	defer s.steamSyncing.Delete(userID)
-
-	lib, syncErr := s.steam.GetOwnedGames(ctx, steamID)
-	if syncErr != nil && !keepLinkOnSyncErr {
-		return PlatformAccountBody{}, huma.Error502BadGateway("Steam library sync failed")
-	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.q.WithTx(tx)
-
-	byExt, err := q.GetPlatformAccountByExternalID(ctx, gendb.GetPlatformAccountByExternalIDParams{
-		Provider:   providerSteam,
-		ExternalID: steamID,
-	})
-	if err == nil && byExt.UserID != userID {
-		return PlatformAccountBody{}, huma.Error409Conflict("Steam Platform Account is already linked to another User")
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-	}
-
-	prev, prevErr := q.GetPlatformAccount(ctx, gendb.GetPlatformAccountParams{
-		UserID:   userID,
-		Provider: providerSteam,
-	})
-	if prevErr != nil && !errors.Is(prevErr, sql.ErrNoRows) {
-		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-	}
-	if prevErr == nil && prev.ExternalID != steamID {
-		if delErr := q.DeleteUserOwnershipBySource(ctx, gendb.DeleteUserOwnershipBySourceParams{
-			UserID: userID,
-			Source: sourceSteam,
-		}); delErr != nil {
-			return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-		}
-	}
-
-	if syncErr != nil {
-		saved, upsertErr := q.UpsertPlatformAccount(ctx, gendb.UpsertPlatformAccountParams{
-			UserID:         userID,
-			Provider:       providerSteam,
-			ExternalID:     steamID,
-			DisplayName:    displayName,
-			LastSyncStatus: "error",
-		})
-		if upsertErr != nil {
-			return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-		}
-		count, countErr := q.CountUserOwnershipBySource(ctx, gendb.CountUserOwnershipBySourceParams{
-			UserID: userID,
-			Source: sourceSteam,
-		})
-		if countErr != nil {
-			return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-		}
-		if err := tx.Commit(); err != nil {
-			return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-		}
-		return platformAccountBodyFrom(saved, count), nil
-	}
-
-	nowStr := s.now().UTC().Format(time.RFC3339)
-	body, err := persistSteamSyncTx(ctx, q, userID, steamID, displayName, nowStr, lib)
-	if err != nil {
-		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-	}
-	if err := tx.Commit(); err != nil {
-		return PlatformAccountBody{}, huma.Error500InternalServerError("Steam link failed")
-	}
-	s.enrichOwnedBatch(ctx, userID)
-	return body, nil
-}
-
-func persistSteamSyncTx(ctx context.Context, q *gendb.Queries, userID int64, steamID, displayName, nowStr string, lib ports.SteamLibrary) (PlatformAccountBody, error) {
-	status := "ok"
-	var privacyFlag int64
-	if lib.Private {
-		status = "private"
-		privacyFlag = 1
-	} else {
-		if err := q.DeleteUserOwnershipBySource(ctx, gendb.DeleteUserOwnershipBySourceParams{
-			UserID: userID,
-			Source: sourceSteam,
-		}); err != nil {
-			return PlatformAccountBody{}, err
-		}
-		for _, g := range lib.Games {
-			game, err := q.UpsertSteamGame(ctx, gendb.UpsertSteamGameParams{
-				SteamAppID: sql.NullInt64{Int64: g.AppID, Valid: true},
-				Name:       g.Name,
-			})
-			if err != nil {
-				return PlatformAccountBody{}, err
-			}
-			if err := q.UpsertUserGameOwnership(ctx, gendb.UpsertUserGameOwnershipParams{
-				UserID:          userID,
-				GameID:          game.ID,
-				Source:          sourceSteam,
-				PlaytimeMinutes: g.PlaytimeMinutes,
-				SyncedAt:        nowStr,
-			}); err != nil {
-				return PlatformAccountBody{}, err
-			}
-		}
-	}
-
-	saved, err := q.UpsertPlatformAccount(ctx, gendb.UpsertPlatformAccountParams{
-		UserID:         userID,
-		Provider:       providerSteam,
-		ExternalID:     steamID,
-		DisplayName:    displayName,
-		LastSyncedAt:   sql.NullString{String: nowStr, Valid: true},
-		LastSyncStatus: status,
-		PrivacyWarning: privacyFlag,
-	})
-	if err != nil {
-		return PlatformAccountBody{}, err
-	}
-	count, err := q.CountUserOwnershipBySource(ctx, gendb.CountUserOwnershipBySourceParams{
-		UserID: userID,
-		Source: sourceSteam,
-	})
-	if err != nil {
-		return PlatformAccountBody{}, err
-	}
-	return platformAccountBodyFrom(saved, count), nil
+	return &platformAccountOutput{Body: platformAccountFromModule(acct)}, nil
 }
 
 func (s *Server) unlinkPlatformAccount(ctx context.Context, in *platformProviderInput) (*emptyOutput, error) {
@@ -510,28 +277,8 @@ func (s *Server) unlinkPlatformAccount(ctx context.Context, in *platformProvider
 	if in.Provider != providerSteam {
 		return nil, huma.Error404NotFound("unknown platform provider")
 	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("unlink failed")
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.q.WithTx(tx)
-
-	if err := q.DeleteUserOwnershipBySource(ctx, gendb.DeleteUserOwnershipBySourceParams{
-		UserID: user.ID,
-		Source: in.Provider,
-	}); err != nil {
-		return nil, huma.Error500InternalServerError("unlink failed")
-	}
-	if err := q.DeletePlatformAccount(ctx, gendb.DeletePlatformAccountParams{
-		UserID:   user.ID,
-		Provider: in.Provider,
-	}); err != nil {
-		return nil, huma.Error500InternalServerError("unlink failed")
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, huma.Error500InternalServerError("unlink failed")
+	if err := s.steamLib.Unlink(ctx, user.ID); err != nil {
+		return nil, mapSteamError(err, "unlink failed")
 	}
 	return &emptyOutput{}, nil
 }
@@ -629,7 +376,7 @@ func platformAccountBodyFrom(acct gendb.PlatformAccount, syncedCount int64) Plat
 		lastSynced = &v
 	}
 	var nextSync *string
-	if t := nextSteamSyncAt(acct.LastSyncedAt, acct.LastSyncStatus); t != nil {
+	if t := steamaccount.NextSyncAt(acct.LastSyncedAt, acct.LastSyncStatus); t != nil {
 		v := t.Format(time.RFC3339)
 		nextSync = &v
 	}
@@ -645,16 +392,46 @@ func platformAccountBodyFrom(acct gendb.PlatformAccount, syncedCount int64) Plat
 	}
 }
 
-func nextSteamSyncAt(lastSynced sql.NullString, status string) *time.Time {
-	if !lastSynced.Valid || lastSynced.String == "" || status == "error" {
-		return nil
+func platformAccountFromModule(acct steamaccount.Account) PlatformAccountBody {
+	return PlatformAccountBody{
+		Provider:        acct.Provider,
+		ExternalID:      acct.ExternalID,
+		DisplayName:     acct.DisplayName,
+		LastSyncedAt:    acct.LastSyncedAt,
+		LastSyncStatus:  acct.LastSyncStatus,
+		PrivacyWarning:  acct.PrivacyWarning,
+		SyncedGameCount: acct.SyncedGameCount,
+		NextSyncAt:      acct.NextSyncAt,
 	}
-	t, err := time.Parse(time.RFC3339, lastSynced.String)
-	if err != nil {
-		return nil
+}
+
+func mapSteamError(err error, persistMsg string) error {
+	switch {
+	case errors.Is(err, steamaccount.ErrNotConfigured):
+		return huma.Error503ServiceUnavailable("Steam integration is not configured")
+	case errors.Is(err, steamaccount.ErrInvalidState):
+		return huma.Error400BadRequest("invalid steam state")
+	case errors.Is(err, steamaccount.ErrCancelled):
+		return huma.Error400BadRequest("Steam linking cancelled")
+	case errors.Is(err, steamaccount.ErrOpenID):
+		return huma.Error502BadGateway("Steam verification failed")
+	case errors.Is(err, steamaccount.ErrAlreadyLinked):
+		return huma.Error409Conflict("Steam Platform Account is already linked to another User")
+	case errors.Is(err, steamaccount.ErrNotConnected):
+		return huma.Error404NotFound("Steam Platform Account is not connected")
+	case errors.Is(err, steamaccount.ErrCooldown):
+		return huma.Error429TooManyRequests("Steam sync is on a 10-minute cooldown")
+	case errors.Is(err, steamaccount.ErrInProgress):
+		return huma.Error429TooManyRequests("Steam sync is already in progress")
+	case errors.Is(err, steamaccount.ErrLibraryFetch):
+		return huma.Error502BadGateway("Steam library sync failed")
+	case errors.Is(err, steamaccount.ErrAccountChanged):
+		return huma.Error409Conflict("Steam Platform Account changed during sync")
+	case errors.Is(err, steamaccount.ErrPersist):
+		return huma.Error500InternalServerError(persistMsg)
+	default:
+		return huma.Error500InternalServerError(persistMsg)
 	}
-	next := t.Add(steamSyncCooldown).UTC()
-	return &next
 }
 
 func ownershipItemFrom(id int64, steamAppID sql.NullInt64, name string, steamOwned, manualOwned bool, playtime int64) UserGameOwnershipItem {
@@ -677,17 +454,6 @@ func ownershipItemFrom(id int64, steamAppID sql.NullInt64, name string, steamOwn
 		Sources:         sources,
 		PlaytimeMinutes: playtime,
 	}
-}
-
-func steamReturnToStateOK(rawReturnTo, wantState string, devMode bool) bool {
-	if rawReturnTo == "" {
-		return devMode
-	}
-	parsed, err := url.Parse(rawReturnTo)
-	if err != nil {
-		return false
-	}
-	return stateOK(parsed.Query().Get("state"), wantState)
 }
 
 func steamStateCookie(value string, secure bool) http.Cookie {

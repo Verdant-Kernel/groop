@@ -442,6 +442,76 @@ func TestSteamPrivateLibraryDetectionAndDevModePersonas(t *testing.T) {
 	}
 }
 
+func TestUnlinkBusyWhileSteamSyncInFlight(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	steam := &blockingSteamProvider{
+		stubSteamProvider: stubSteamProvider{
+			steamID: "76561198000000001",
+			library: ports.SteamLibrary{
+				Games: []ports.SteamOwnedGame{{AppID: 553850, Name: "HELLDIVERS 2", PlaytimeMinutes: 40}},
+			},
+		},
+	}
+	cfg := testConfig(t, true)
+	srv := startServerWithOptions(t, cfg, stubGoogle("user@example.com"), api.WithSteam(steam), api.WithClock(func() time.Time { return now }))
+	ada := devLogin(t, srv.URL, "ada")
+	_ = devConnectSteam(t, srv.URL, ada)
+
+	now = now.Add(10 * time.Minute)
+	steam.started = make(chan struct{})
+	steam.release = make(chan struct{})
+	syncDone := make(chan int, 1)
+	go func() {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/platform/steam/sync", nil)
+		if err != nil {
+			syncDone <- 0
+			return
+		}
+		req.AddCookie(ada)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			syncDone <- 0
+			return
+		}
+		syncDone <- resp.StatusCode
+		_ = resp.Body.Close()
+	}()
+	<-steam.started
+
+	unlinkResp := doJSON(t, http.MethodDelete, srv.URL+"/api/platform/steam", ada, nil)
+	_ = unlinkResp.Body.Close()
+	if unlinkResp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("unlink during sync status=%d, want 429", unlinkResp.StatusCode)
+	}
+
+	close(steam.release)
+	if status := <-syncDone; status != http.StatusOK {
+		t.Fatalf("in-flight sync status=%d, want 200", status)
+	}
+	status := getPlatformStatus(t, srv.URL, ada)
+	if len(status.Accounts) != 1 {
+		t.Fatalf("busy unlink must leave the Platform Account, got %+v", status.Accounts)
+	}
+}
+
+type blockingSteamProvider struct {
+	stubSteamProvider
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingSteamProvider) GetOwnedGames(ctx context.Context, steamID string) (ports.SteamLibrary, error) {
+	if s.started != nil {
+		select {
+		case <-s.started:
+		default:
+			close(s.started)
+		}
+		<-s.release
+	}
+	return s.stubSteamProvider.GetOwnedGames(ctx, steamID)
+}
+
 func TestManualOwnershipAndUnlinkPreservesManual(t *testing.T) {
 	srv := startServer(t, testConfig(t, true), stubGoogle("user@example.com"))
 	ada := devLogin(t, srv.URL, "ada")
